@@ -155,7 +155,7 @@
     {/if}
     <div class="all">
       {#if !line.hidden && !line.out_of_character && !isPerson(line.from)}
-        <NotAgain {tired} text={line.text} bind:picking onlist={toList} />
+        <NotAgain {tired} text={line.text} isOnePerson={typeof line.from === "object"} bind:picking onlist={toList} />
       {/if}
       {@render row("edit", "Change the words", () => (draft = line.text))}
       {#if line.hidden}

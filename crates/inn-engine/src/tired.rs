@@ -15,6 +15,9 @@ const MOST_PHRASES: usize = 30;
 const LONGEST_PHRASE: usize = 120;
 /// Letters that are held back at most.
 const MOST_HELD: usize = 400;
+/// The same after words that stand alone, until somebody speaks on. Of 192 replies the
+/// middle one took 42 letters to it, and nine of ten at most 101.
+const MOST_BETWEEN: usize = 160;
 /// Openings that are offered of one reply, or a very long one would keep the page busy.
 const MOST_OFFERED: usize = 20;
 /// Entries that are cut one after the other.
@@ -55,6 +58,80 @@ const HANGS_ON: [&str; 61] = [
     "which", "too", "either", "then", "than", "though", "although", "so", "as", "of", "to", "for",
     "with", "without", "in", "on", "at", "from", "by", "about", "into", "like", "until", "while",
     "unless", "since", "not",
+];
+
+/// Tells of the words before it, so it cannot stand without them: "For you?" Tobin asks.
+const TELLS_OF_WORDS: [&str; 70] = [
+    "say",
+    "says",
+    "said",
+    "saying",
+    "ask",
+    "asks",
+    "asked",
+    "asking",
+    "tell",
+    "tells",
+    "told",
+    "repeat",
+    "repeats",
+    "repeated",
+    "repeating",
+    "echo",
+    "echoes",
+    "echoed",
+    "answer",
+    "answers",
+    "answered",
+    "reply",
+    "replies",
+    "replied",
+    "mutter",
+    "mutters",
+    "muttered",
+    "murmur",
+    "murmurs",
+    "murmured",
+    "mumble",
+    "mumbles",
+    "mumbled",
+    "whisper",
+    "whispers",
+    "whispered",
+    "call",
+    "calls",
+    "called",
+    "shout",
+    "shouts",
+    "shouted",
+    "tease",
+    "teases",
+    "teased",
+    "joke",
+    "jokes",
+    "joked",
+    "word",
+    "words",
+    "question",
+    "phrase",
+    "sentence",
+    "voice",
+    "tone",
+    "sounds",
+    "sounded",
+    "sound",
+    "quote",
+    "quotes",
+    "quip",
+    "quips",
+    "quipped",
+    "sagt",
+    "sagte",
+    "fragt",
+    "fragte",
+    "antwortet",
+    "murmelt",
+    "worte",
 ];
 
 const QUOTES: [char; 4] = ['"', '\u{201c}', '\u{201e}', '\u{ab}'];
@@ -102,10 +179,11 @@ pub fn same_tired(one: &str, other: &str) -> bool {
 
 /// What a finished reply opens with and a player could be tired of, each once and as it is
 /// written: "For you?" Whether speech stands between quotation marks or beside asterisks is
-/// told by the reply alone.
-pub fn openings(reply: &str) -> Vec<String> {
+/// told by the reply alone. Words that stand alone can only go where one person speaks.
+pub fn openings(reply: &str, is_one_person: bool) -> Vec<String> {
     let is_bare = !reply.contains(QUOTES) && reply.contains('*');
     let mut tired = Tired::with(Vec::new(), Vec::new(), true, is_bare);
+    tired.is_one_person = is_one_person;
     tired.push(reply);
     let mut all: Vec<String> = Vec::new();
     for one in tired.cut {
@@ -175,8 +253,16 @@ pub(crate) struct Tired {
     /// Speech stands bare beside what is done in asterisks.
     is_bare: bool,
     at: At,
+    /// What one person says and does. The narrator lets others speak on.
+    is_one_person: bool,
+    /// The quotation mark before `held`.
+    mark: Option<char>,
     /// The beginning of what somebody says, for as long as it could be a phrase.
     held: String,
+    /// What follows words that stand alone, until it is clear whether they can go.
+    after: String,
+    /// The last sign in this line that was let out. None at its beginning.
+    last: Option<char>,
     /// What was taken out, as it was written.
     pub cut: Vec<String>,
 }
@@ -196,6 +282,8 @@ enum At {
     /// Between quotation marks.
     Opens(char),
     Goes(char),
+    /// `held` is all that was said in one go. It can only go if more is said after it.
+    Alone,
 }
 
 enum Found {
@@ -203,6 +291,8 @@ enum Found {
     No,
     /// Up to here.
     Cut(usize),
+    /// Nothing else was said, and it ends like a sentence.
+    Alone,
 }
 
 impl Tired {
@@ -227,6 +317,7 @@ impl Tired {
             false,
             is_bare(scene, speaker),
         );
+        tired.is_one_person = matches!(speaker, Speaker::Character(_));
         let speaking = scene
             .cast
             .iter()
@@ -248,7 +339,11 @@ impl Tired {
             is_bare,
             labels: Vec::new(),
             at: At::Line,
+            is_one_person: false,
+            mark: None,
             held: String::new(),
+            after: String::new(),
+            last: None,
             cut: Vec::new(),
         }
     }
@@ -266,10 +361,117 @@ impl Tired {
 
     /// The reply has ended or was stopped. What was held could have gone on, so it stays.
     pub(crate) fn finish(&mut self) -> String {
-        std::mem::take(&mut self.held)
+        let mark = self.mark.take().map(String::from).unwrap_or_default();
+        mark + &std::mem::take(&mut self.held) + &std::mem::take(&mut self.after)
+    }
+
+    /// Whether words that stand alone wait for what comes after them.
+    pub(crate) fn waits(&self) -> bool {
+        self.at == At::Alone
+    }
+
+    /// It took too long, so the words stay.
+    pub(crate) fn let_go(&mut self) -> String {
+        let mut story = String::new();
+        if self.waits() {
+            self.keep(&mut story);
+        }
+        story
+    }
+
+    fn let_out(&mut self, text: &str, story: &mut String) {
+        for c in text.chars() {
+            if c == '\n' {
+                self.last = None;
+            } else if !c.is_whitespace() {
+                self.last = Some(c);
+            }
+        }
+        story.push_str(text);
+    }
+
+    fn keep(&mut self, story: &mut String) {
+        let after = std::mem::take(&mut self.after);
+        let held = self.finish();
+        self.let_out(&held, story);
+        self.at = At::Between;
+        for c in after.chars() {
+            self.read(c, story);
+        }
+    }
+
+    /// Whether what was said last can go, now that `after` has grown by a letter.
+    fn weigh(&mut self, story: &mut String) {
+        let after = self.after.trim_start();
+        let Some(first) = after.chars().next() else {
+            // Only the end of the line so far.
+            if self.after.chars().count() > MOST_BETWEEN {
+                self.keep(story);
+            }
+            return;
+        };
+        let is_done = first == '*';
+        let begins = first.is_alphanumeric() && !first.is_lowercase();
+        let ends_a_word = |c: char| !is_in_word(c);
+        let tells = || {
+            let known = |word: &String| TELLS_OF_WORDS.contains(&word.as_str());
+            words(after).iter().any(known)
+        };
+        if !(is_done || begins || first == '(' || QUOTES.contains(&first))
+            || self.after.chars().count() > MOST_BETWEEN
+            || (self.after.ends_with(ends_a_word) && tells())
+        {
+            return self.keep(story);
+        }
+        // Somebody speaks on once a word of it is there.
+        let last = self.after.chars().next_back().unwrap_or(' ');
+        if !last.is_alphanumeric() {
+            return;
+        }
+        let before = &self.after[..self.after.len() - last.len_utf8()];
+        let is_first = |from: usize| !before[from..].contains(char::is_alphanumeric);
+        let quotes = before.matches(QUOTES).count();
+        let speaks = if quotes > 0 {
+            before.rfind(QUOTES).is_some_and(is_first)
+        } else if self.is_bare {
+            let stars = before.matches('*').count();
+            stars.is_multiple_of(2) && is_first(before.rfind('*').unwrap_or(0))
+        } else {
+            false
+        };
+        if !speaks {
+            return;
+        }
+        if last.is_lowercase() {
+            return self.keep(story);
+        }
+        let held = std::mem::take(&mut self.held);
+        self.mark = None;
+        let said = held.trim_start();
+        self.let_out(&held[..held.len() - said.len()], story);
+        let said = said.trim_matches(|c: char| {
+            QUOTES.contains(&c) || c == '\u{201d}' || c == '\u{bb}' || c == ' '
+        });
+        self.cut.push(said.to_owned());
+        let after = std::mem::take(&mut self.after);
+        let rest = after.trim_start();
+        let is_fresh = self.last.is_none();
+        let after = if !is_fresh && after[..after.len() - rest.len()].contains('\n') {
+            after.as_str()
+        } else {
+            rest
+        };
+        self.at = if is_fresh { At::Line } else { At::Between };
+        for c in after.chars() {
+            self.read(c, story);
+        }
     }
 
     fn read(&mut self, c: char, story: &mut String) {
+        if self.at == At::Alone {
+            self.after.push(c);
+            return self.weigh(story);
+        }
         if self.at == At::Line {
             self.held.push(c);
             let held = self.held.as_str();
@@ -278,6 +480,7 @@ impl Tired {
             };
             if self.labels.iter().any(|label| label == held) {
                 self.at = begins;
+                // Not by `let_out`, because the line begins behind it.
                 story.push_str(&std::mem::take(&mut self.held));
             } else if !self.labels.iter().any(|label| label.starts_with(held)) {
                 self.at = if self.is_bare { begins } else { At::Between };
@@ -302,15 +505,27 @@ impl Tired {
         };
         let told = if c == '\n' { At::Line } else { At::Between };
         match self.at {
-            At::Line => {}
+            At::Line | At::Alone => {}
             At::Opens(end) if closes(end) => {
                 self.settle(true, story);
+                if self.at == At::Alone {
+                    if c == '\n' {
+                        // Never closed, so who knows where it ends.
+                        self.keep(story);
+                    } else {
+                        self.held.push(c);
+                        return;
+                    }
+                }
                 self.at = told;
             }
             At::Goes(end) if closes(end) => self.at = told,
             At::Goes(_) => {}
             At::Bare { .. } if c == '*' || c == '\n' || closing.is_some() => {
                 self.settle(true, story);
+                if self.at == At::Alone {
+                    return self.read(c, story);
+                }
                 self.at = match closing {
                     Some(end) => At::Opens(end),
                     None if c == '*' => At::Action,
@@ -339,7 +554,11 @@ impl Tired {
                 }
             }
         }
-        story.push(c);
+        if matches!(self.at, At::Opens(_)) {
+            self.mark = Some(c);
+        } else {
+            self.let_out(c.encode_utf8(&mut [0; 4]), story);
+        }
     }
 
     /// `is_whole`: nothing more comes of what is said here.
@@ -348,25 +567,41 @@ impl Tired {
             Found::Unsure => return,
             Found::No => 0,
             Found::Cut(until) => until,
+            Found::Alone if self.can_go() => return self.at = At::Alone,
+            Found::Alone => 0,
         };
+        if let Some(mark) = self.mark.take() {
+            self.let_out(mark.encode_utf8(&mut [0; 4]), story);
+        }
         let held = std::mem::take(&mut self.held);
         let (gone, rest) = held.split_at(until);
         if gone.is_empty() {
-            story.push_str(rest);
+            self.let_out(rest, story);
         } else {
             self.cut.push(gone.trim().to_owned());
-            story.push_str(&gone[..gone.len() - gone.trim_start().len()]);
             let first = rest.find(char::is_alphanumeric).unwrap_or(0);
             let (before, rest) = rest.split_at(first);
-            story.push_str(before);
             let mut rest = rest.chars();
-            story.extend(rest.next().into_iter().flat_map(char::to_uppercase));
-            story.push_str(rest.as_str());
+            let mut left = gone[..gone.len() - gone.trim_start().len()].to_owned() + before;
+            left.extend(rest.next().into_iter().flat_map(char::to_uppercase));
+            left.push_str(rest.as_str());
+            self.let_out(&left, story);
         }
         self.at = match self.at {
             At::Opens(end) => At::Goes(end),
             _ => At::Between,
         };
+    }
+
+    /// Whether the sentence before is over, so that nothing hangs in the air without `held`.
+    fn can_go(&self) -> bool {
+        let ends = |c| {
+            matches!(
+                c,
+                '.' | '?' | '!' | '\u{2026}' | '*' | ')' | '\u{201d}' | '\u{bb}'
+            )
+        };
+        self.is_one_person && self.last.is_none_or(|c| ends(c) || QUOTES.contains(&c))
     }
 
     fn look(&self, is_whole: bool) -> Found {
@@ -431,7 +666,11 @@ impl Tired {
                 break;
             }
             let Some(more) = more else {
-                return if is_whole { Found::No } else { Found::Unsure };
+                return match is_whole {
+                    true if !is_soft && (is_phrase || is_name) => Found::Alone,
+                    true => Found::No,
+                    false => Found::Unsure,
+                };
             };
             at += ends + more;
             if is_phrase || is_name {
@@ -569,7 +808,7 @@ mod tests {
         }
         let half = "\"Well, sit. Well.\"";
         assert_eq!(read(&scene, &["Well, well"], half).0, half);
-        assert_eq!(openings("\"Well, well. Sit.\""), ["Well, well."]);
+        assert_eq!(openings("\"Well, well. Sit.\"", true), ["Well, well."]);
         let (left, cut) = read(
             &scene,
             &LIST,
@@ -587,7 +826,7 @@ mod tests {
             "\"For you I've got a minute.\"",
             "\"For your sister? Sure.\"",
             // Nothing would be left.
-            "\"For you?\" He laughs. \"Sit.\"",
+            "\"For you?\" He laughs.",
             "\"For you,\" he says, \"ten minutes.\"",
             "\"For you, Sam?\"",
             "\"For you? ...\"",
@@ -606,6 +845,110 @@ mod tests {
         ] {
             assert_eq!(read(&scene, &LIST, reply), (reply.into(), vec![]));
         }
+    }
+
+    #[test]
+    fn words_that_stand_alone_go_when_the_same_person_speaks_on() {
+        let mut scene = scene(&["Tobin Marsh"]);
+        for (reply, left) in [
+            (
+                "\u{201c}For you?\u{201d} He sits. \u{201c}Ten.\u{201d}",
+                "He sits. \u{201c}Ten.\u{201d}",
+            ),
+            (
+                "He looks up. \"For you, Sam?\" He sits. \"Ten.\"",
+                "He looks up. He sits. \"Ten.\"",
+            ),
+            (
+                "\"For you?\"\n\n*He sits.*\n\n\"Ten.\"",
+                "*He sits.*\n\n\"Ten.\"",
+            ),
+            (
+                "Hm.\n\n\"For you.\"\n\nHe sits. \"Ten.\"",
+                "Hm.\n\nHe sits. \"Ten.\"",
+            ),
+            (
+                "He sits. \"For you?\"\n\nHe nods. \"Ten.\"",
+                "He sits. \n\nHe nods. \"Ten.\"",
+            ),
+            (
+                "Tobin: \"For you?\" He sits. \"Ten.\"",
+                "Tobin: He sits. \"Ten.\"",
+            ),
+            // What comes next is read as if it were the first.
+            (
+                "\"For you?\" He sits. \"Well now, ten.\"",
+                "He sits. \"Ten.\"",
+            ),
+            (
+                "\"For you?\" He sits. \"For you.\"",
+                "He sits. \"For you.\"",
+            ),
+        ] {
+            assert_eq!(read(&scene, &LIST, reply).0, left);
+        }
+        let far = format!(
+            "\"For you?\" He {} sits. \"Ten.\"",
+            "x".repeat(MOST_BETWEEN)
+        );
+        for reply in [
+            // Nobody speaks on, or not yet.
+            "\"For you?\"",
+            "\"For you?\" He sits.",
+            "\"For you?\" He sits. \"",
+            "\"For you?\" He sits. \"...\"",
+            // It hangs together with what stands around it.
+            "\"For you,\" He sits. \"Ten.\"",
+            "\"For you\" He sits. \"Ten.\"",
+            "\"For you?\" he says. \"Ten.\"",
+            "\"For you?\" Tobin asks. \"Ten.\"",
+            "\"For you?\", he says. \"Ten.\"",
+            "\"For you?\" He sits. \"and Ada.\"",
+            "He sits and says, \"For you?\" He nods. \"Ten.\"",
+            "\"For you?\n\nHe sits. \"Ten.\"",
+            far.as_str(),
+        ] {
+            assert_eq!(read(&scene, &LIST, reply), (reply.into(), vec![]));
+        }
+        let refused = "\"Let go of me.\" He steps aside. \"Sit down.\"";
+        assert_eq!(read(&scene, &["Let go of me"], refused).0, refused);
+
+        let reply = "\"For you?\" He sits. \"Ten.\"";
+        assert_eq!(openings(reply, true), ["For you?"]);
+        // The narrator may let somebody else answer.
+        assert!(openings(reply, false).is_empty());
+        let mut reader = ReplyReader::new(&scene, Speaker::Narrator, &["for you".into()]);
+        assert_eq!(reader.push(reply) + &reader.finish().rest, reply);
+
+        scene.branch = vec![line(TOBIN, "*He waves.* Come in!")];
+        for (reply, left) in [
+            ("For you? *He sits.* Ten.", "*He sits.* Ten."),
+            (
+                "*He nods.* For you? *He sits.* Ten.",
+                "*He nods.* *He sits.* Ten.",
+            ),
+            ("For you?\nTen.", "Ten."),
+            ("For you? *He sits.*", "For you? *He sits.*"),
+            ("For you? *he asks.* Ten.", "For you? *he asks.* Ten."),
+        ] {
+            assert_eq!(read(&scene, &LIST, reply).0, left);
+        }
+    }
+
+    /// The page lets go after a few seconds. Up to then splits make no difference.
+    #[test]
+    fn words_that_wait_too_long_stay() {
+        let scene = scene(&["Tobin Marsh"]);
+        let mut reader = ReplyReader::new(&scene, TOBIN, &["for you".into()]);
+        assert_eq!(reader.push("Hm. \"For you"), "Hm. ");
+        assert!(!reader.waits());
+        assert_eq!(reader.let_go(), "");
+        assert_eq!(reader.push("?\" He si"), "");
+        assert!(reader.waits());
+        assert_eq!(reader.let_go(), "\"For you?\" He si");
+        assert!(!reader.waits());
+        assert_eq!(reader.push("ts. \"For you? Ten.\""), "ts. \"Ten.\"");
+        assert_eq!(reader.finish().cut, ["For you?"]);
     }
 
     #[test]
@@ -634,7 +977,7 @@ mod tests {
             "\"I cannot. Leave.\"",
         ] {
             assert_eq!(read(&scene, &list, reply), (reply.into(), vec![]));
-            assert!(openings(reply).is_empty(), "{reply}");
+            assert!(openings(reply, true).is_empty(), "{reply}");
         }
     }
 
@@ -647,7 +990,7 @@ mod tests {
         let (left, cut) = read(&scene, &LIST, reply);
         assert_eq!(left, "*He nods.* I've got ten. *He sits.*\nSit.");
         assert_eq!(cut, ["For you?", "Well now,"]);
-        assert_eq!(openings(reply), ["For you?", "Well now"]);
+        assert_eq!(openings(reply, true), ["For you?", "Well now"]);
         // A stressed word, and nothing left.
         for reply in [
             "It's *really* for you? Nice.",
@@ -695,8 +1038,8 @@ mod tests {
         }
         // With one, it is shown as soon as it is clear.
         let mut reader = ReplyReader::new(&scene, TOBIN, &["for you".into()]);
-        assert_eq!(reader.push("He nods. \"Fo"), "He nods. \"");
-        assert_eq!(reader.push("ol"), "Fool");
+        assert_eq!(reader.push("He nods. \"Fo"), "He nods. ");
+        assert_eq!(reader.push("ol"), "\"Fool");
         // The user's own words and what is said beside the story are not touched.
         for speaker in [Speaker::User, Speaker::Outside] {
             let mut reader = ReplyReader::new(&scene, speaker, &["for you".into()]);
@@ -722,7 +1065,7 @@ mod tests {
         let scene = scene(&["Tobin Marsh"]);
         let reply =
             "\"For you, Sam? Ten.\" He sits. \"For you! Five.\" \"Hm. Sit.\" \"Look here, sit.\"";
-        let offered = openings(reply);
+        let offered = openings(reply, true);
         assert_eq!(offered, ["For you", "Look here"]);
         for one in &offered {
             let TiredPhrase::Ok(phrase) = tired_phrase(one) else {
@@ -735,7 +1078,7 @@ mod tests {
     #[test]
     fn a_long_reply_offers_only_its_first_openings() {
         let reply: String = (0..3000).map(|n| format!("\"Look {n}, ten.\" ")).collect();
-        let offered = openings(&reply);
+        let offered = openings(&reply, true);
         assert_eq!(offered.len(), MOST_OFFERED);
         assert_eq!(offered[0], "Look 0");
     }

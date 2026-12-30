@@ -1424,6 +1424,12 @@ No AI is told of it, so it costs no tokens and works with any model.
   openings that the page offers, so it never offers what would not be cut. It counts for
   what an AI's characters say aloud, never for narration, for what a person wrote or for a
   suggestion for the user's own turn. Without a list a reply stays the same, letter for letter.
+- **Words that stand alone go only if the same character speaks on:** "For you?" He sits.
+  "Ten." Up to 160 letters are held back until that is clear, for 3 seconds at most. The page
+  counts them (`HELD_MS`), because the engine has no clock. After that the words stay. So
+  where a stream is split makes no difference to what is cut, except when it is this slow.
+  They stay as well where the text around them hangs on them ("For you?" he asks), and in
+  the narrator's replies, where somebody else may speak next.
 - **Words that usually refuse are never cut**, such as "no", "stop" or "leave me", whatever
   the list says: what follows could then mean the opposite. It goes by a list of words, mostly
   English, so it can miss a refusal in other words **(known limit)**.

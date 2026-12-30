@@ -8,13 +8,15 @@
     tired: Tired;
     /** The reply, as it stands in the story. */
     text: string;
+    /** Whether one character speaks in it, and not the narrator. */
+    isOnePerson: boolean;
     picking: boolean;
     /** To the page with the list. */
     onlist: () => void;
   };
-  let { tired, text, picking = $bindable(), onlist }: Props = $props();
+  let { tired, text, isOnePerson, picking = $bindable(), onlist }: Props = $props();
 
-  const offered = $derived(picking ? openings(text) : []);
+  const offered = $derived(picking ? openings(text, isOnePerson) : []);
   const last = $derived(offered.findLast((one) => tired.has(one)));
   let problem = $state<string>();
   const wrong = $derived(problem ?? (tired.unsaved && "The last change could not be saved. It is gone when you leave."));

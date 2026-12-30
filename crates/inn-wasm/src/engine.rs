@@ -473,8 +473,8 @@ pub fn typed_out_of_character(text: &str) -> Option<String> {
 
 /// What a finished reply opens with and a player could be tired of.
 #[wasm_bindgen]
-pub fn openings(reply: &str) -> Answer {
-    write(&inn_engine::openings(reply))
+pub fn openings(reply: &str, is_one_person: bool) -> Answer {
+    write(&inn_engine::openings(reply, is_one_person))
 }
 
 #[wasm_bindgen(js_name = tiredPhrase)]
@@ -510,6 +510,15 @@ impl ReplyReader {
     #[wasm_bindgen(js_name = takesBack)]
     pub fn takes_back(&mut self) -> bool {
         self.0.takes_back()
+    }
+
+    pub fn waits(&self) -> bool {
+        self.0.waits()
+    }
+
+    #[wasm_bindgen(js_name = letGo)]
+    pub fn let_go(&mut self) -> String {
+        self.0.let_go()
     }
 
     pub fn finish(self) -> Answer {

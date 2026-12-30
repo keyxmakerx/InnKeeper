@@ -492,13 +492,17 @@ export function readReply(scene: Roleplay, speaker: Speaker, tired: readonly str
   return {
     push: (piece: string) => reader.push(piece),
     takesBack: () => reader.takesBack(),
+    /** Whether tired words are held back until more is said. After a few seconds, call `letGo`. */
+    waits: () => reader.waits(),
+    /** The words that waited, as they were written. */
+    letGo: () => reader.letGo(),
     finish: () => answer<ReplyEnd>(() => reader.finish()),
   };
 }
 
 /** What the lines of a reply open with and `readReply` could cut, as it is written there,
- * each once. */
-export const openings = (reply: string) => answer<string[]>(() => core.openings(reply));
+ * each once. `isOnePerson` where a character answered for themselves alone. */
+export const openings = (reply: string, isOnePerson: boolean) => answer<string[]>(() => core.openings(reply, isOnePerson));
 
 /** Words as they stand on the list, or why they can't. */
 export const tiredPhrase = (typed: string) =>
