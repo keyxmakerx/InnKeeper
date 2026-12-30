@@ -378,7 +378,9 @@ pub(crate) async fn prepare(file: &Path, secret: Option<&ServerSecret>) -> Resul
     sqlx::query("UPDATE together_stories SET waiting = 1")
         .execute(&pool)
         .await?;
-    pool.close().await;
+    if !db::close_into_one_file(pool).await? {
+        return Err("something else is using the copy. Try again".into());
+    }
     File::open(file)?.sync_all()?;
     Ok(())
 }
@@ -473,5 +475,43 @@ pub(crate) fn remove(path: &Path) -> io::Result<()> {
     match fs::remove_file(path) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
         _ => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_prepared_copy_is_whole_without_what_lies_beside_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("copy.db");
+        let open = "UPDATE joining SET open = 1";
+        let pool = db::open_file(&file).await.unwrap();
+        sqlx::query(open).execute(&pool).await.unwrap();
+        pool.close().await;
+        // As long as this one is there, closing the others leaves the changes beside the file.
+        let mut other = SqliteConnectOptions::new()
+            .filename(&file)
+            .connect()
+            .await
+            .unwrap();
+        let is_open = "SELECT count(*) FROM joining WHERE open";
+        let found: i64 = sqlx::query_scalar(is_open)
+            .fetch_one(&mut other)
+            .await
+            .unwrap();
+        assert_eq!(found, 1);
+
+        prepare(&file, None).await.unwrap();
+        // Only the file itself is put in place.
+        let alone = dir.path().join("alone.db");
+        let mut only = files::private(&alone, true).unwrap();
+        io::copy(&mut File::open(&file).unwrap(), &mut only).unwrap();
+        let pool = db::open_file(&alone).await.unwrap();
+        let found: i64 = sqlx::query_scalar(is_open).fetch_one(&pool).await.unwrap();
+        assert_eq!(found, 0);
+        pool.close().await;
+        other.close().await.unwrap();
     }
 }

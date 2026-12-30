@@ -253,7 +253,9 @@ impl Restore {
             .await
             .map_err(|_| "the key for backups was not kept")?;
         drop(moved);
-        new.close().await;
+        if !db::close_into_one_file(new).await? {
+            return Err("something else is using the copy. Try again".into());
+        }
         File::open(&checked.database.0)?.sync_all()?;
 
         // The database last: only with it does the next start use the secret.
@@ -382,4 +384,61 @@ pub async fn bring_in(data_dir: &Path, secret_file: &Path) -> Result<(), Failure
     backup::put_in_place(&ready, data_dir)?;
     tracing::info!("the backup is in place. Everybody has to sign in again");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use sqlx::sqlite::SqliteConnectOptions;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn an_accepted_backup_is_whole_without_what_lies_beside_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let restore = Restore(Arc::new(Inner {
+            data_dir: dir.path().to_owned(),
+            secret_file: dir.path().join("secret"),
+            step: Mutex::default(),
+        }));
+        let database = Unfinished::new(backup::new_name(dir.path())).unwrap();
+        db::open_file(&database.0).await.unwrap().close().await;
+        // As long as this one is there, closing the others leaves the changes beside the file.
+        let mut other = SqliteConnectOptions::new()
+            .filename(&database.0)
+            .connect()
+            .await
+            .unwrap();
+        sqlx::query("SELECT count(*) FROM server_setup")
+            .execute(&mut other)
+            .await
+            .unwrap();
+        let (_, public) = locked::new_code().unwrap();
+        let checked = Checked {
+            database,
+            public,
+            secret: [0; 32],
+            made_at: 0,
+            admins: Vec::new(),
+            people: 0,
+            passkey_only: 0,
+        };
+
+        let here = db::open(dir.path()).await.unwrap();
+        let origin = "https://inn.example";
+        restore.put(&checked, &here, origin).await.unwrap();
+        // Only the file itself is brought in.
+        let alone = dir.path().join("alone.db");
+        let mut only = files::private(&alone, true).unwrap();
+        io::copy(&mut File::open(dir.path().join(READY)).unwrap(), &mut only).unwrap();
+        let new = db::open_file(&alone).await.unwrap();
+        assert_eq!(setup::origin(&new).await.unwrap().as_deref(), Some(origin));
+        let kept: Vec<u8> = sqlx::query_scalar("SELECT public FROM backup_settings")
+            .fetch_one(&new)
+            .await
+            .unwrap();
+        assert_eq!(kept, public);
+        new.close().await;
+        here.close().await;
+        other.close().await.unwrap();
+    }
 }
