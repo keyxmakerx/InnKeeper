@@ -45,13 +45,18 @@
 
   /** The larger place that this map lies in. */
   const outside = $derived(ground.inside ?? undefined);
+  /** Or the room, if the map is that of the house where one is. */
+  const lies = $derived.by(() => {
+    if (outside !== here) return outside && `In ${known.nameOf(outside)}`;
+    return known.room && known.room !== here ? known.nameOf(known.room) : undefined;
+  });
   const near = $derived.by(() => {
     if (!here) return [];
     const joined = known.waysFrom(here);
     // With no way anywhere yet, one can still go to what else is on the map.
     const others = ground.spots.map(({ place }) => place);
     const all = [...new Set([...joined, ...others])];
-    return all.filter((one) => one !== here && one !== outside).slice(0, MOST_NEAR).map(shown);
+    return all.filter((one) => ![here, known.room, outside].includes(one)).slice(0, MOST_NEAR).map(shown);
   });
 
   const company = $derived(who ? [] : story.stage.map(face));
@@ -76,7 +81,7 @@
   {#if open && here}
     <Here
       here={shown(here)}
-      lies={outside && `In ${known.nameOf(outside)}`}
+      {lies}
       {company}
       {coming}
       {people}

@@ -79,7 +79,9 @@ pub use wording::{
 
 use rooms::{DrawnRooms, Rooms};
 pub use words::{RoomKind, Storey, is_room};
-use words::{bare, is_building, is_short_for, main_part, only_house, only_kind, short, ways};
+use words::{
+    bare, inner, is_building, is_short_for, main_part, only_house, only_kind, short, ways,
+};
 
 /// How many messages somebody stays where they went: this many, and up to
 /// `STAY_MORE` more.
@@ -436,6 +438,8 @@ struct Gazetteer<'a> {
     /// Where those of the message that is being read are, or were before it. Of a story at
     /// several places, `scene` can be somebody else's.
     stood: Option<MapPlace>,
+    /// The house in which they are, or were before it.
+    house: Option<MapPlace>,
     /// The position of the message that is being read.
     reading: Option<usize>,
     macros: Macros,
@@ -478,6 +482,7 @@ impl<'a> Gazetteer<'a> {
             rooms: Rooms::default(),
             scene: None,
             stood: None,
+            house: None,
             reading: None,
             macros: Macros {
                 char: String::new(),
@@ -613,6 +618,11 @@ impl<'a> Gazetteer<'a> {
         let is_laid = self.drawn_rooms.is_laid(&loose);
         if (is_own && !is_laid) || self.told_of(&loose).is_some() {
             return Some(loose);
+        }
+        // "The Copper Kettle, taproom" and then "Taproom": the same room of the same house.
+        let around = self.house.as_ref();
+        if let Some(around) = around.filter(|around| self.is_room_of(place, around)) {
+            return Some(around.clone());
         }
         if is_room(place) && !house.is_empty() && !is_room(house) {
             let around = self.meant(house, "");
@@ -1171,6 +1181,7 @@ impl<'a> Chart<'a> {
                 Some(_) => places.scene.clone(),
                 None => before.map(|at| places.found[at].id.clone()),
             };
+            places.house = from.and_then(|from| places.house_at(from));
             // Whoever comes in sees where they are, also if the story went there
             // without them.
             let here = match by_player {
@@ -1211,6 +1222,7 @@ impl<'a> Chart<'a> {
             stood[at] = here;
             places.scene = last.map(|at| places.found[at].id.clone());
             places.stood = here.map(|at| places.found[at].id.clone());
+            places.house = places.house_at(at);
             while let Some(note) = notes.next_if(|note| note.at <= at) {
                 let to = note.to.and_then(|to| match is_player(note.at) {
                     true => places.at_by_player(to, house, MapKnown::Named),
@@ -1227,6 +1239,8 @@ impl<'a> Chart<'a> {
                 });
             }
         }
+        // Whatever is asked from now on is not said there.
+        places.house = None;
         ways.extend(places.links());
 
         let atlas = places.draw(sources, &ways);
@@ -1494,7 +1508,8 @@ impl MapQuestion {
             let seen = &chart.people.get(&who)?.seen;
             // The room has a place of its own, or it is only in the words. Or it is all
             // that the words say, unless the house itself is also called by it.
-            let is_only_room = is_room(&seen.stamp) && chart.places.fit(&seen.stamp).is_none();
+            let is_room = is_room(&seen.stamp) || inner(&seen.stamp).is_some();
+            let is_only_room = is_room && chart.places.fit(&seen.stamp).is_none();
             let found = &chart.places.found[seen.place?];
             let house = if is_only_room {
                 ""

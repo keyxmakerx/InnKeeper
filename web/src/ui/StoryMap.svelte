@@ -11,6 +11,7 @@
   import { type Brush, type Floor, heightAt, inside, layOut, type Kind, type MapPerson, type MapPlace, middleOf, outlines, type Painted, type Pin, reshape, type Room, type Scenery, type Spot, type Stairs, type Step, walled, type Way, whereabouts } from "./map";
   import MapThing from "./MapThing.svelte";
   import { colourOf, type MapTheme, paintOf, styleOf, themes } from "./map-themes";
+  import { type Box, withoutRoom } from "./names";
   import { pacer } from "./pace";
   import Portrait from "./Portrait.svelte";
   import Rooms from "./Rooms.svelte";
@@ -265,6 +266,44 @@
       return [{ id: one.id, name: one.name!, at, high: high(middleOf(one)) }];
     });
   });
+  /** How large each name is, as the browser wrote it. */
+  const sizes = new SvelteMap<string, { wide: number; high: number }>();
+  function size(place: string, by: { wide?: number; high?: number }) {
+    const was = sizes.get(place) ?? { wide: 0, high: 0 };
+    sizes.set(place, { ...was, ...by });
+  }
+  /** How far above the ground a name floats in three dimensions. */
+  const above = (place: MapPlace, spot: Spot, low: Spot) =>
+    solid ? low.y - px(spot, indoors ? high(spot) + 0.3 : !place.building || place.building === "open" ? 0.5 : place.building === "tower" ? 0.86 : 0.5).y : 0;
+  /** Those whose names would lie on that of another. Closer up there is room for them. */
+  const unnamed = $derived.by(() => {
+    const own = spots.get(self?.place ?? "") ?? { x: 0, y: 0 };
+    const rank = (one: MapPlace) => {
+      const { x, y } = spots.get(one.id)!;
+      const first = [one.id === self?.place, [open, picked, held?.id].includes(one.id), at(one.id).length, proposed[one.id], one.been !== undefined].findIndex(Boolean);
+      return (first < 0 ? 9 : first) * 1e6 + Math.hypot(x - own.x, y - own.y);
+    };
+    const all = around.filter((one) => sizes.has(one.id)).map((one) => ({ one, rank: rank(one) }));
+    return withoutRoom(all.sort((a, b) => a.rank - b.rank).map(({ one }) => {
+      const room = here.find((each) => each.place === one.id);
+      const spot = spots.get(one.id)!;
+      const mark = room ? labelAt(room) : spot;
+      // Moving a flat map changes nothing about it.
+      const low = solid ? px(mark, high(spot)) : { x: mark.x * scale, y: mark.y * scale };
+      const { wide, high: tall } = sizes.get(one.id)!;
+      const crowd = Math.min(at(one.id).length, 4);
+      const around = (wide: number, top: number, high: number): Box => ({ left: low.x - wide / 2, right: low.x + wide / 2, top: low.y + top, bottom: low.y + top + high });
+      const top = solid ? -above(one, spot, low) - tall - (crowd ? 13 : 0) : indoors ? -12 : one.src ? 26 : 21;
+      return {
+        id: one.id,
+        name: around(wide, top, tall),
+        rest: [
+          ...(solid || indoors ? [] : [one.src ? around(64, -25, 48) : around(36, -18, 36)]),
+          ...(crowd ? [solid ? around(crowd * 33, -36, 44) : around(crowd * 23 + 7, top + tall + 3, 32)] : []),
+        ],
+      };
+    }));
+  });
   const bridged = $derived(indoors || picture ? [] : bridges(spots, ways));
   /** What lies between all of it, laid out once like the ways. */
   const filled = $derived.by(() => {
@@ -443,6 +482,14 @@
   function frame() {
     if (!width || !height) return;
     turn = 0;
+    if (indoors && peek) {
+      // Nothing but the map is in it, so it is as large as it can be, and never too small to read.
+      const { left, right, top, bottom } = here.length ? reach(corners(here)) : box;
+      scale = clamp(Math.min((width - 26) / Math.max(1, right - left), (height - 26) / Math.max(1, bottom - top)), 100, 190);
+      const own = spots.get(self?.place ?? "") ?? { x: (left + right) / 2, y: (top + bottom) / 2 };
+      middle = { x: within(own.x, left, right, (width - 26) / 2 / scale), y: within(own.y, top, bottom, (height - 26) / 2 / scale) };
+      return;
+    }
     if (indoors) {
       // In three dimensions the outline of the floor below may run out of sight, this floor may not.
       const { left, right, top, bottom } = solid && here.length ? reach(corners(here)) : box;
@@ -481,15 +528,15 @@
       const { left, right, top } = reach([...spots.values(), ...roofs.map(({ x, y }) => ({ x, y: y + (edge - shade) / enough }))]);
       const [across, along] = [(width / 2 - edge * 0.8) / enough, (height / 2 - edge) / enough / (solid ? 0.8 : 1)];
       const own = spots.get(self?.place ?? places[0]?.id ?? "") ?? middle;
-      // Nor is there empty land on one side while places are out of sight on the other.
-      const within = (whole: number, own: number, low: number, high: number, half: number) =>
-        high - low <= half * 2 ? clamp(whole, high - half, low + half) : clamp(own, low + half, high - half);
       // A long name at the edge needs a little more than its mark.
       const sideways = right - left <= across * 2 ? across : across - 0.3;
-      middle = { x: within(middle.x, own.x, left, right, sideways), y: within(middle.y, own.y, top, bottom, along) };
+      middle = { x: within(own.x, left, right, sideways, middle.x), y: within(own.y, top, bottom, along, middle.y) };
     }
     keep();
   }
+  /** The middle of a view so large, with no empty land on one side while places are out of sight on the other. */
+  const within = (own: number, low: number, high: number, half: number, whole = (low + high) / 2) =>
+    high - low <= half * 2 ? clamp(whole, high - half, low + half) : clamp(own, low + half, high - half);
   /** The upper edges of what stands at a place. */
   function tops(): Spot[] {
     const all = [...spots.values()];
@@ -516,6 +563,7 @@
   }
   /** Bigger or turned, with the same ground under the finger. */
   function change(by: number, angle = 0, around: Spot = { x: width / 2, y: height / 2 }) {
+    steered = true;
     const was = ground(around);
     scale = clamp(scale * by, least, most);
     turn += angle;
@@ -569,15 +617,74 @@
       }
     });
   });
+  // What Keeper puts on the map comes into sight, with a draft and with each line of it that is
+  // ticked. It stays there once it is kept. A map that is all new is in view whole as it is.
+  const news = $derived.by(() => {
+    const is = (mark: string) => (one: { id: string }) => proposed[one.id] === mark;
+    const marks = ["new", "moved", "gone"].find((mark) => Object.values(proposed).includes(mark as "new"));
+    if (!marks || (redrawn && places.every(is("new")))) return [];
+    const each = [
+      ...around.filter(is(marks)).map(({ id }) => ({ id, spots: [spots.get(id)!] })),
+      ...[...things, ...stuck].filter((one) => is(marks)(one) && !("sown" in one && one.sown)).map((one) => ({ id: one.id, spots: [one] })),
+      ...here.filter((one) => is(marks)(one) && !one.place && walled(one)).map((one) => ({ id: one.id, spots: [middleOf(one)] })),
+    ];
+    // Of a wood or a river some is enough.
+    const woods = new Map<string, Spot[]>();
+    for (const one of things.filter((one) => one.sown && is(marks)(one))) {
+      const wood = one.id.slice(0, one.id.lastIndexOf(":"));
+      const laid = woods.get(wood);
+      if (laid) laid.push(one);
+      else woods.set(wood, [one]);
+    }
+    const large = [
+      ...here.filter((one) => is(marks)(one) && one.ground).map((one) => ({ id: one.id, spots: outlines(one).flatMap((edge) => spaced(edge, 0.25)) })),
+      ...[...woods].map(([id, spots]) => ({ id, spots })),
+    ];
+    return [...each, ...large];
+  });
+  let noted: ReadonlySet<string> = new Set();
+  /** Whoever moves the map meanwhile keeps it as it is. */
+  let steered = false;
+  $effect(() => {
+    void [width, height, level];
+    const now = new Set(news.map(({ id }) => id));
+    untrack(() => {
+      if (![...now].every((id) => noted.has(id))) steered = false;
+      noted = now;
+      if (now.size && seenOnce && !steered) reveal();
+    });
+  });
+  /** Moves the map no further than it takes, and goes no further away than it takes. */
+  function reveal() {
+    const low = height - 110;
+    const isSeen = (spot: Spot) => { const { x, y } = px(spot); return x >= edge && x <= width - edge && y >= edge && y <= low; };
+    const far = (spot: Spot) => Math.hypot(spot.x - middle.x, spot.y - middle.y);
+    const near = (all: readonly Spot[]) => all.reduce((one, other) => (far(other) < far(one) ? other : one));
+    const wanted = news.flatMap(({ spots }) => (spots.length && !spots.some(isSeen) ? [near(spots)] : [])).sort((a, b) => far(a) - far(b));
+    if (!wanted.length) return;
+    // Those that are in sight stay there, if there is room for all.
+    const all = [...news.flatMap(({ spots }) => spots.find(isSeen) ?? []), ...wanted];
+    const room = (some: readonly Spot[]) => {
+      const { left, right, top, bottom } = reach(some.map((spot) => px(spot)));
+      return Math.min((width - edge * 2) / Math.max(1, right - left), (low - edge) / Math.max(1, bottom - top));
+    };
+    while (all.length > 1 && scale * room(all) < least) all.pop();
+    scale = Math.max(least, scale * Math.min(1, room(all)));
+    const { left, right, top, bottom } = reach(all.map((spot) => px(spot)));
+    const by = (from: number, to: number, last: number) => (from < edge ? edge - from : to > last ? last - to : 0);
+    const [was, to] = [ground({ x: left, y: top }), ground({ x: left + by(left, right, width - edge), y: top + by(top, bottom, low) })];
+    middle = { x: middle.x + was.x - to.x, y: middle.y + was.y - to.y };
+    keep();
+  }
   /** Moves the map no further than it takes, so that what is around it stays in sight too. */
   function show(spot?: Spot) {
     if (!spot || !width) return;
     const now = px(spot);
-    const within = (at: number, last: number, size: number) =>
+    const inSight = (at: number, last: number, size: number) =>
       at < 0 || at > size ? size / 2 : Math.max(edge, Math.min(at, last));
-    const x = within(now.x, width - edge, width);
+    const x = inSight(now.x, width - edge, width);
     // Nor may its name lie under the buttons in the lower corner.
-    const y = within(now.y, height - (x > width - 190 ? 110 : edge), height);
+    const y = inSight(now.y, height - (x > width - 190 ? 110 : edge), height);
     if (x === now.x && y === now.y) return;
     const [was, to] = [ground(now), ground({ x, y })];
     middle = { x: middle.x + was.x - to.x, y: middle.y + was.y - to.y };
@@ -670,6 +777,7 @@
     } else if (held) held = { ...held, spot: { x: held.spot.x + b.x - a.x, y: held.spot.y + b.y - a.y } };
     else if (painter === event.pointerId) colour(b);
     else {
+      steered = true;
       middle = { x: middle.x + a.x - b.x, y: middle.y + a.y - b.y };
       keep();
     }
@@ -824,6 +932,10 @@
   {#if place.map}<span class="own" aria-hidden="true"><Icon name="map" size={14} /></span>{/if}
 {/snippet}
 
+{#snippet called(place: MapPlace)}
+  <span class="name" bind:offsetWidth={null, (wide) => size(place.id, { wide: wide ?? 0 })} bind:offsetHeight={null, (high) => size(place.id, { high: high ?? 0 })}>{place.name}{@render own(place)}<span class="unseen">{place.map ? `, with a map of its own${place.map.inside ? `, ${place.map.inside} inside` : ""}` : ""}{told(place) ? `. ${told(place)}` : ""}</span></span>
+{/snippet}
+
 {#if list}
   <ul class="list">
     {#each places as place (place.id)}
@@ -975,26 +1087,27 @@
           type="button"
           id="{id}-{place.id}"
           data-mark={place.id}
-          class={["mark", { now: place.id === self?.place, loose: place.loose, heard: place.been === undefined, held: held?.id === place.id, picked: picked === place.id, within: indoors }, proposed[place.id]]}
+          class={["mark", { now: place.id === self?.place, loose: place.loose, heard: place.been === undefined, held: held?.id === place.id, picked: picked === place.id, within: indoors, unnamed: unnamed.has(place.id) }, proposed[place.id]]}
           style:--room="{indoors ? Math.max(64, (room?.wide ?? 1.4) * scale - 10) : 172}px"
           style:left="{low.x}px"
           style:top="{low.y}px"
           style:z-index={solid ? Math.max(0, Math.round(low.y)) : undefined}
-          style:--rise="{solid ? low.y - px(spot, indoors ? high(spot) + 0.3 : !place.building || place.building === "open" ? 0.5 : place.building === "tower" ? 0.86 : 0.5).y : 0}px"
+          style:--rise="{above(place, spot, low)}px"
           aria-expanded={editing ? undefined : place.id === open}
           aria-pressed={editing ? picked === place.id : undefined}
           onclick={() => pick(place.id)}
           onkeydown={(event) => nudge(event, place.id, spot)}
           onfocus={(event) => reached(event, spot)}
         >
+          {#if (solid || indoors) && unnamed.has(place.id)}<span class="sign bare spare" style:top="{((sizes.get(place.id)?.high ?? 0) - 28) / 2}px"><Icon name={place.icon ?? "place"} size={15} /></span>{/if}
           {#if solid}
-            <span class="name">{place.name}{@render own(place)}<span class="unseen">{place.map ? `, with a map of its own${place.map.inside ? `, ${place.map.inside} inside` : ""}` : ""}{told(place) ? `. ${told(place)}` : ""}</span></span>
+            {@render called(place)}
             <span class="room"></span>
           {:else}
             {#if !indoors}<span class={["sign", { bare: !place.src }]}>
               {#if place.src}<img src={place.src} alt="" draggable="false" />{:else}<Icon name={place.icon ?? "place"} size={19} />{/if}
             </span>{/if}
-            <span class="name">{place.name}{@render own(place)}<span class="unseen">{place.map ? `, with a map of its own${place.map.inside ? `, ${place.map.inside} inside` : ""}` : ""}{told(place) ? `. ${told(place)}` : ""}</span></span>
+            {@render called(place)}
           {/if}
           {#if crowd.length}<span class="crowd" aria-hidden="true">{@render faces(crowd)}</span>{/if}
         </button>
@@ -1537,6 +1650,33 @@
     font: 700 14px/1.25 var(--ui);
     overflow-wrap: break-word;
     text-wrap: balance;
+  }
+  .mark .name {
+    transition: opacity 0.25s ease;
+  }
+  /* There is no room for its name just now. What cannot be seen is not in the way of a finger. */
+  .unnamed {
+    pointer-events: none;
+  }
+  .unnamed > :is(.sign, .crowd) {
+    pointer-events: auto;
+  }
+  .unnamed:not(:hover, :focus-visible) .name {
+    opacity: 0;
+  }
+  .unnamed:hover {
+    z-index: 2;
+  }
+  .sign.spare {
+    position: absolute;
+    left: 50%;
+    width: 28px;
+    height: 28px;
+    margin: 0;
+    translate: -50% 0;
+  }
+  .unnamed:is(:hover, :focus-visible) .spare {
+    opacity: 0;
   }
   .now .name {
     background: var(--fill);

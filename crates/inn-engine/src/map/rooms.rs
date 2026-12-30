@@ -3,6 +3,7 @@
 //! This only decides what is drawn: who is where and who hears whom goes by
 //! [`Gazetteer::meant`] as before. Only messages that the reader has read count, so a
 //! room that they do not know is not in here, and nothing drawn from it can tell of one.
+//! [`Gazetteer::is_room_of`] is the one thing in here that also counts for who is where.
 //!
 //! A house is one because the story names a room of it ("The Lantern, kitchen"), or
 //! because of its name. Without either, a room stays a place like any other, unless the
@@ -513,12 +514,12 @@ impl<'a> Gazetteer<'a> {
     ) -> Option<(MapPlace, Option<MapPlace>)> {
         let found = self.position(id).map(|at| &self.found[at])?;
         // "The kitchen" is the inn, for whoever is in there.
-        let is_house = is_room(place)
+        let is_house = (is_room(place) || self.is_room_of(place, id))
             && inner(&found.name).is_none()
             && (found.piece.is_none() || has_rooms(&found.name));
         if is_house {
             self.rooms.proven.insert(id.clone());
-            let room = self.room_in(id, id, place, kind, moment, by_player);
+            let room = self.room_in(id, id, main_part(place), kind, moment, by_player);
             return Some((id.clone(), room));
         }
         let was = before
@@ -553,6 +554,23 @@ impl<'a> Gazetteer<'a> {
         let room = self.rooms.new_room(house.clone(), place, kind);
         self.rooms.of.entry(id.clone()).or_insert(room);
         Some((house, None))
+    }
+
+    /// The house where this message was, if the reader knows it.
+    pub(super) fn house_at(&self, message: usize) -> Option<MapPlace> {
+        self.rooms.houses.get(&message).cloned()
+    }
+
+    /// Whether these words alone name a room that the story has named together with this
+    /// house, as in "The Copper Kettle, taproom".
+    pub(super) fn is_room_of(&self, place: &str, house: &MapPlace) -> bool {
+        let found = self.position(house).map(|at| &self.found[at]);
+        let is_house = found.is_some_and(|found| {
+            inner(&found.name).is_none() && (found.piece.is_none() || has_rooms(&found.name))
+        });
+        let room = inner(place).and_then(|_| room_name(main_part(place)));
+        let room = room.and_then(|(key, _)| room_id(&key, house));
+        is_house && room.is_some_and(|room| self.rooms.has(&room))
     }
 
     /// Whether going on to a room from here stays in this house.
