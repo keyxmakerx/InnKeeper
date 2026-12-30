@@ -1104,6 +1104,12 @@ to whoever heard that message and is still there after it. No AI is asked, and t
 reader. Such an event begins by itself only while the one whose secret it is is there, and
 until then it is in nobody's way. A rewind takes back what came out.
 
+Until then the engine writes below that section, for whoever plays them, that they keep it
+to themselves and tell what the others believe already. When it begins, the narrator's
+closing words ask for somebody or something from outside that says it aloud, and below the
+section stands who knows it now: whoever heard the message with which it began and was
+still there for the next one. Without a narrator only the character is told.
+
 While it runs, its text goes to the narrator, or its line or name if nobody wrote
 one. If there is no narrator, whoever speaks gets the sections that they may read. Text for the narrator only then goes to
 nobody, here and everywhere else, and the screen warns about it. If all of its text is one
