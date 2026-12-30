@@ -614,3 +614,46 @@ test("a line that may give a secret away has a dot, and nothing waits for it", a
   expect(note?.press).toBeUndefined();
   expect(somebody("Tom Quill").notes.some(({ hasDot }) => hasDot)).toBe(false);
 });
+
+test("everybody new is saved whole at once, and nothing half kept is spoken of meanwhile", async () => {
+  await write();
+  const { save, saveAll } = store;
+  const [first, spoken] = [new Map<string, number>(), [] as string[]];
+  const seen = <A extends unknown[], R>(act: (...all: A) => Promise<R>) => async (...all: A) => {
+    for (const one of [all[0]].flat() as { id: string; collection: string; content: Piece }[])
+      if (one.collection === "character" && !first.has(one.content.name)) first.set(one.content.name, one.content.sections.length);
+    const { scene, people } = page.story!;
+    spoken.push(...[scene, ...people].flatMap(({ notes }) => notes.map(({ text }) => text)).filter((text) => text.includes("wants to change")));
+    return act.apply(store, all);
+  };
+  store.save = seen(save);
+  store.saveAll = seen(saveAll);
+  await page.keep();
+  expect(page.story).toMatchObject({ isKept: true });
+  expect(page.story).not.toHaveProperty("problem");
+  const inTheEnd = (await saved<Piece>("character")).map(({ name, sections }) => [name, sections.length]);
+  expect(inTheEnd).toHaveLength(2);
+  expect([...first]).toEqual(inTheEnd);
+  expect(spoken).toEqual([]);
+});
+
+test("if one text cannot be saved, the others of that person are kept, and it says of whom", async () => {
+  await write({ ...ALL, "draft#2": who("Mara Quill", { sections: [...WHOLE.sections, { title: "Habits", text: "Refused." }] }) });
+  const { save } = store;
+  let refuses = true;
+  store.save = async (...all) => {
+    if (refuses && JSON.stringify(all).includes("Refused.") && all[0].collection === "character") throw new Error("No room");
+    return save.apply(store, all);
+  };
+  await page.keep();
+  expect(page.story?.problem).toContain("“Mara Quill” could not be kept.");
+  const titles = async () => (await saved<Piece>("character")).flatMap(({ sections }) => sections.map(({ title }) => title));
+  expect(await titles()).toEqual(expect.arrayContaining(WHOLE.sections.map(({ title }) => title)));
+  expect(await titles()).not.toContain("Habits");
+  refuses = false;
+  await page.keep();
+  expect(page.story).toMatchObject({ isKept: true });
+  expect(page.story).not.toHaveProperty("problem");
+  expect((await titles()).filter((title) => title === "Habits")).toHaveLength(1);
+  expect((await saved<Piece>("character")).map(({ name }) => name).sort()).toEqual(["Mara Quill", "Tom Quill"]);
+});

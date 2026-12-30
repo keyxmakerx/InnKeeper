@@ -330,7 +330,7 @@ export class Handover {
     const undecided = draft.fields.filter(({ state }) => !state);
     const all: Note[] = [];
     const news = undecided.filter(({ voicing }) => !voicing);
-    if (draft.exists && news.length) all.push({ id: "new", text: `${NAME} wants to change ${listed.format(news.map((one) => `“${labelOf(one)}”`))}. It is kept with the next press.` });
+    if (draft.exists && news.length && !this.busy) all.push({ id: "new", text: `${NAME} wants to change ${listed.format(news.map((one) => `“${labelOf(one)}”`))}. It is kept with the next press.` });
     if (draft.madeUp && draft.collection !== "scene") all.push({ id: "madeUp", text: `${NAME} made up: ${draft.madeUp}` });
     for (const { id, text } of notesOn(draft, { asked: talk.asked, hasNamesake: talk.hasNamesake(draft) })) {
       if (id === "again") {
@@ -573,6 +573,7 @@ export class Handover {
     const people = this.storyOf(scene).people.map(({ id, name }) => ({ id, name }));
     for (const draft of this.wantedOf(scene)) {
       let why = "";
+      await drafts.keepNew(draft);
       for (const { id } of draft.fields) {
         await drafts.keep(draft, id);
         why ||= draft.problem;
