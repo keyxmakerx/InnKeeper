@@ -22,8 +22,8 @@ import type { Section } from "../../protocol/Section";
 import type { ServiceRef } from "../../protocol/ServiceRef";
 import { sameService } from "../ai";
 import { inTurnFor } from "../chat/one-by-one";
-import { isOurThing } from "../characters/examples/ours";
-import { isFromOthers, isStoryFromOthers, type Named } from "../characters/outside";
+import { isOurThing, saysOurs, textOfThing } from "../characters/examples/ours";
+import { isFromOthers, type Named, type Origin, whoWrote } from "../characters/outside";
 import { type Using, whatStoriesUse } from "../characters/using";
 import { sourcesOf, storyHere, unplaced } from "../chat/sources";
 import type { Data, Item } from "../data";
@@ -66,6 +66,12 @@ export class Things {
   private apart: readonly Person[] = [];
   /** Which stories hold text by others, of those that were looked at. */
   private readonly fromOthers = new Map<string, boolean>();
+  /** Of those, the ones in which a stranger wrote something, and not only we. */
+  private readonly fromStrangers = new Map<string, boolean>();
+  /** All that stands in each thing that a ready-made story of ours brought, unchanged. */
+  private ours: ReadonlySet<string> = new Set();
+  /** What came from the library. Undefined if nobody can say, or before it was looked up. */
+  private taken: ReadonlySet<string | undefined> | undefined;
   /** A story, or somebody whose lorebooks a story uses, does not open. So what
    * seems to be in no story may be in one. */
   private someUnread = false;
@@ -100,6 +106,7 @@ export class Things {
     this.users = new Map();
     this.apart = [];
     this.kinds = [];
+    this.ours = new Set();
   }
 
   /** Reads again what has changed. Call it before each look. */
@@ -111,6 +118,7 @@ export class Things {
     }
     // Read each time, because somebody may have come into a story in another window.
     if (!this.closed) await this.agreements.read();
+    this.taken = this.ours.size ? (await this.copies())?.records : undefined;
   }
 
   private async load(): Promise<void> {
@@ -133,11 +141,27 @@ export class Things {
         return thing ? [[thing.id, thing] as const] : [];
       }),
     );
+    this.ours = await this.findOurs([...items, ...lore.flat()]);
+    if (this.closed) return void (this.ours = new Set());
     this.users = this.countUsers(stories);
     this.apart = stories.flatMap(({ own }) => own.flatMap((one) => this.apartIn(one) ?? []));
     this.someUnread =
       stories.some(({ unsure }) => unsure) ||
       items.some(({ id, collection }) => USERS.includes(collection) && !this.all.has(id));
+  }
+
+  /** The words are what counts later, because in a story the same thing can have others. */
+  private async findOurs(items: readonly Item[]): Promise<ReadonlySet<string>> {
+    const all = await Promise.all(
+      items.map(async (item) => {
+        const thing = this.all.get(item.id) as Named | undefined;
+        if (item.state !== "open" || !thing || !saysOurs(thing)) return [];
+        // What opens leaves out what this version does not know.
+        return (await isOurThing(item as Named)) && (await isOurThing(thing)) ? [textOfThing(thing)] : [];
+      }),
+    ).catch(() => []);
+    // Only what everybody can read in the app itself.
+    return new Set(all.flat());
   }
 
   private countUsers(stories: readonly Using[]): Map<string, SavedRoleplay[]> {
@@ -233,6 +257,35 @@ export class Things {
     return book?.collection === "lorebook" && isFromOthers(book.content);
   }
 
+  /** The same, but what we ship ourselves is by no stranger, as long as nobody changed it. */
+  isFromStrangers(thing: Thing, onlyName = false): boolean {
+    if (!this.isFromOutside(thing, onlyName)) return false;
+    if (thing.collection === "chat") {
+      if (!onlyName) return this.fromStrangers.get(thing.id) ?? true;
+      const from = this.all.get(thing.content.scene ?? "");
+      return !from || this.isFromStrangers(from);
+    }
+    const isStrange = (one: Thing) => isFromOthers(one.content as Origin) && !this.isOurs(one);
+    if (isStrange(thing)) return true;
+    const book = thing.collection === "lore" ? this.all.get(thing.book) : undefined;
+    return !!book && isStrange(book);
+  }
+  private isOurs(thing: Thing): boolean {
+    return !!this.taken && !this.taken.has(thing.id) && saysOurs(thing as Named) && this.ours.has(textOfThing(thing as Named));
+  }
+
+  /** What was taken from the library, by the notes about it. Undefined if one does not open. */
+  private async copies(): Promise<{ records: ReadonlySet<string | undefined>; hasMaps: boolean } | undefined> {
+    const notes = await this.data.list<{ about?: string; story?: string; record?: string }>("settings").catch(() => undefined);
+    if (!notes || notes.some(({ state }) => state !== "open")) return undefined;
+    const all = notes.flatMap((one) => (one.state === "open" && one.content.about === "library_copy" ? [one.content] : []));
+    return { records: new Set(all.map(({ record }) => record)), hasMaps: all.some(({ story }) => story) };
+  }
+  /** `taken` came from the library, and may have had other words when the story took them over. */
+  private whoWrote(story: SavedRoleplay, taken: ReadonlySet<string | undefined> | undefined): Promise<"own" | "ours" | "others"> {
+    return whoWrote(this.data, story, this.isShared(story), async (one) => !!taken && !taken.has(one.id) && (await isOurThing(one).catch(() => false)));
+  }
+
   /**
    * Whether nobody else can have named anything on the map of this story. A published map
    * leaves names there that say nothing of where they come from, and the note about a copy
@@ -241,13 +294,8 @@ export class Things {
   async hasOwnMap(id: string): Promise<boolean> {
     const thing = this.all.get(id);
     if (thing?.collection !== "chat") return false;
-    const notes = await this.data.list<{ about?: string; story?: string; record?: string }>("settings");
-    const copies = notes.flatMap((one) => (one.state === "open" && one.content.about === "library_copy" ? [one.content] : []));
-    if (notes.some(({ state }) => state !== "open") || copies.some(({ story }) => story)) return false;
-    // What came from the library may have had other words when the story took them over.
-    const taken = new Set(copies.map(({ record }) => record));
-    const isOurs = async (one: Named) => !taken.has(one.id) && (await isOurThing(one));
-    return !(await isStoryFromOthers(this.data, thing.content, this.isShared(thing), isOurs));
+    const copies = await this.copies();
+    return !!copies && !copies.hasMaps && (await this.whoWrote(thing.content, copies.records)) !== "others";
   }
 
   /** Hidden from whoever plays, so the assistant says nothing of it either. That
@@ -350,7 +398,9 @@ export class Things {
    * while something of it does not open, because that may be what they hid there.
    */
   async inStory(story: SavedRoleplay): Promise<InStory | undefined> {
-    this.fromOthers.set(story.id, await isStoryFromOthers(this.data, story, this.isShared(story)));
+    const who = await this.whoWrote(story, (await this.copies())?.records);
+    this.fromOthers.set(story.id, who !== "own");
+    this.fromStrangers.set(story.id, who === "others");
     const items = await this.data.list("message", story.id);
     const messages = new Map(
       items.flatMap((item) => {

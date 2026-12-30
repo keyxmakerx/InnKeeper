@@ -34,12 +34,11 @@ export const toldOfPlace = ({ sections }: Pick<Told, "sections">): string =>
     .join("\n");
 
 export async function printOf(story: Told): Promise<string> {
-  return hashOf([story.name, toldOfPlace(story)]);
+  return hashOf(JSON.stringify([story.name, toldOfPlace(story)]));
 }
 
-async function hashOf(what: unknown): Promise<string> {
-  const text = new TextEncoder().encode(JSON.stringify(what));
-  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", text));
+async function hashOf(text: string): Promise<string> {
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
   return Array.from(hash, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
@@ -64,15 +63,19 @@ function wholeOf(what: unknown): unknown {
   return all.sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, one]) => [key, wholeOf(one)]);
 }
 
-/** Of one thing in an example: its scene, somebody, a lorebook or a piece of lore. */
-export function printOfThing({ collection, content }: Pick<Named, "collection" | "content">): Promise<string> {
+/** One thing with all that counts for its print. */
+export function textOfThing({ collection, content }: Pick<Named, "collection" | "content">): string {
   const all = Object.entries(content).filter(([key]) => !APART.has(key) && !(collection === "scene" && OWN.has(key)));
-  return hashOf([collection, wholeOf(Object.fromEntries(all))]);
+  return JSON.stringify([collection, wholeOf(Object.fromEntries(all))]);
 }
 
-/** Whether it still says, word for word, what the app wrote. Anybody can call themselves
- * by our name, so that alone proves nothing. */
-export async function isOurThing({ collection, content }: Pick<Named, "collection" | "content">): Promise<boolean> {
-  if (content.creator !== MADE_BY || isFromOthers({ ...content, creator: "" })) return false;
-  return (things as readonly string[]).includes(await printOfThing({ collection, content }));
-}
+/** Of one thing in an example: its scene, somebody, a lorebook or a piece of lore. */
+export const printOfThing = (thing: Pick<Named, "collection" | "content">): Promise<string> => hashOf(textOfThing(thing));
+
+/** Whether it says that we made it, and nothing else that somebody else did. That alone
+ * proves nothing, because anybody can call themselves by our name. */
+export const saysOurs = ({ content }: Pick<Named, "content">): boolean => content.creator === MADE_BY && !isFromOthers({ ...content, creator: "" });
+
+/** Whether it still says, word for word, what the app wrote. */
+export const isOurThing = async (thing: Pick<Named, "collection" | "content">): Promise<boolean> =>
+  saysOurs(thing) && (things as readonly string[]).includes(await printOfThing(thing));

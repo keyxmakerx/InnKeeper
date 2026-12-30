@@ -28,14 +28,29 @@ export const isFromOthers = ({ creator, kept, drafted_from_outside }: Origin): b
 /**
  * The same for a story with its messages, which follow everything that it is made of.
  * Whatever cannot be told counts as somebody else's: something that is gone or does not
- * open may have been anybody's. `isShared` says whether others are in it now. `isOurs` can
- * vouch for something in it that names a creator.
+ * open may have been anybody's. `isShared` says whether others are in it now.
  */
-export async function isStoryFromOthers(data: Pick<Data, "get" | "list">, story: SavedRoleplay, isShared: boolean, isOurs: (thing: Named) => Promise<boolean> = async () => false): Promise<boolean> {
+export const isStoryFromOthers = async (data: Pick<Data, "get" | "list">, story: SavedRoleplay, isShared: boolean): Promise<boolean> =>
+  (await whoWrote(data, story, isShared, async () => false)) === "others";
+
+/** The same, and `isOurs` can vouch for what the app itself brought. “ours” if some of it is,
+ * and nothing is by others. */
+export async function whoWrote(data: Pick<Data, "get" | "list">, story: SavedRoleplay, isShared: boolean, isOurs: (thing: Named) => Promise<boolean>): Promise<"own" | "ours" | "others"> {
+  let hasOurs = false;
+  const isTheirs = async (thing: Named) => {
+    if (!isFromOthers(thing.content)) return false;
+    if (!(await isOurs(thing))) return true;
+    hasOurs = true;
+    return false;
+  };
+  const hasOthers = await holdsAny(data, story, isShared, isTheirs);
+  return hasOthers ? "others" : hasOurs ? "ours" : "own";
+}
+
+async function holdsAny(data: Pick<Data, "get" | "list">, story: SavedRoleplay, isShared: boolean, isTheirs: (thing: Named) => Promise<boolean>): Promise<boolean> {
   if (isShared || hadOthers(story) || isFromOthers(story)) return true;
   const using = (await whatStoriesUse(data)).find(({ id }) => id === story.id);
   if (!using || using.unsure || using.unsureOfBooks) return true;
-  const isTheirs = async (thing: Named) => isFromOthers(thing.content) && !(await isOurs(thing));
   for (const { piece, what, now } of using.own) {
     if ("piece" in now && (await isTheirs({ id: piece, collection: what, content: now.piece }))) return true;
   }

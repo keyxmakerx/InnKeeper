@@ -941,3 +941,104 @@ test.each<[string, () => Promise<SavedRoleplay>]>([
   expect(talk.drafts.all.some(({ kind }) => kind === "scene")).toBe(true);
   expect(page.scenes).toEqual([]);
 });
+
+/** The same, but nobody has let the AI read the story before. So Keeper asks, and names its people from then on. */
+async function drawAfterYes(story: SavedRoleplay): Promise<SavedRoleplay> {
+  const now = { ...story, readers: [] };
+  store.put("chat", now);
+  await draw(now);
+  return now;
+}
+const held = async () => (await keptNow()).desk;
+
+test("after “Let it read” on a ready-made story the page comes, and all that is careful stays so", async () => {
+  await drawAfterYes(await readyMade(lantern!));
+  await write();
+  expect(ai.sent).toContain("Marta Quill");
+  expect(talk.hasOnlyOwn).toBe(true);
+  expect(page.scenes).toHaveLength(1);
+  expect(cards().flat()).not.toContain("careful");
+  // It still counts as text by others wherever the person is asked, and in what is saved.
+  expect(talk.drafts.all.every(({ careful }) => careful)).toBe(true);
+  await talk.keep();
+  expect((await held()).texts).toBe(true);
+  page.presses.onpersona((await saved<Piece>("persona"))[0]!.id);
+  await page.begin();
+  for (const one of (await saved<Piece>("character")).filter(({ name }) => name.endsWith("Quill") && name !== "Marta Quill")) expect(one.drafted_from_outside).toBe(true);
+});
+
+test("Keeper may also find and read the people of a ready-made story", async () => {
+  const story = await readyMade(lantern!);
+  store.put("chat", story);
+  await withYes("Who is Marta?", [{ search: { words: "marta" } }, { read: { ref: "character-1" } }, "She runs the inn."]);
+  expect(ai.sent).toContain("Marta Quill");
+  await write();
+  expect(page.scenes).toHaveLength(1);
+});
+
+/** Puts all things of this kind back with this change. */
+const change = async (collection: "character" | "lorebook", what: object) => {
+  const [one] = await store.list(collection);
+  if (one?.state === "open") store.put(collection, { ...(one.content as { id: string }), ...what });
+};
+test.each<[string, (story: SavedRoleplay) => unknown]>([
+  ["somebody says something else since", () => change("character", { summary: "A trick." })],
+  ["the lorebook has another name since", () => change("lorebook", { name: "A trick." })],
+  ["one of them is noted as from the library", (story) =>
+    store.put("settings", { id: crypto.randomUUID(), about: "library_copy", item: "item-1", revision: 2, passed: 2, record: story.cast[0]!.piece } as never)],
+  ["a note does not open", () => store.breaks(add("settings", { id: "broken" }), "damaged")],
+  ["a stranger was brought in between", async (story) => {
+    const wren = { ...person("Wren"), creator: "Somebody" };
+    store.put("character", wren);
+    // With the yes that it has by now.
+    const now = await store.get(story.id);
+    if (now?.state === "open") add("chat", { ...(now.content as SavedRoleplay), cast: [...story.cast, { ...story.cast[0]!, piece: wren.id }] });
+  }],
+  ["nobody can work out a print", () => {
+    vi.spyOn(crypto.subtle, "digest").mockRejectedValue(new Error("no"));
+    // So that it is read again.
+    return change("character", {});
+  }],
+  ["the story got a version with other words", async (story) => {
+    const { piece } = story.cast[0]!;
+    const item = await store.get(piece);
+    if (item?.state !== "open") throw new Error("open");
+    store.put("own", { id: crypto.randomUUID(), piece, what: "character", now: { piece: { ...(item.content as Piece), name: "Marta Trick" } }, book: null, own_picture: false, from: null, turn: 0, change: crypto.randomUUID(), written: 1, by: "person", state: "holds", did: null, because: [], original: null, gone: [] } as never, story.id);
+  }],
+])("today's cards come after “Let it read” if %s", async (_, before) => {
+  const story = await drawAfterYes(await readyMade(lantern!));
+  expect(talk.hasOnlyOwn).toBe(true);
+  await before(story);
+  // It may ask whether it can go on with somebody new in there.
+  await withYes(ASKED, [ALL]);
+  await page.look();
+  page.follow(true);
+  vi.restoreAllMocks();
+  expect(talk.hasOnlyOwn).toBe(false);
+  expect(talk.drafts.all.some(({ kind }) => kind === "scene")).toBe(true);
+  expect(page.scenes).toEqual([]);
+});
+
+test("a stranger's piece in the book of a ready-made story is by a stranger", async () => {
+  const story = await readyMade(lantern!);
+  const [book] = await store.list("lorebook");
+  const lamp = { ...person("The lamp", { kind: { built_in: "thing" }, voice: null }), creator: "InnKeeper" };
+  store.put("lore", lamp, book!.id);
+  await withYes("What is the lamp?", [{ search: { words: "the lamp", kind: "lore" } }, "A lamp."]);
+  expect(story.books).toContain(book!.id);
+  expect(talk.hasOnlyOwn).toBe(false);
+});
+
+test("after a reload nobody knows why, so the cards come", async () => {
+  await drawAfterYes(await readyMade(lantern!));
+  await write();
+  expect(page.scenes).toHaveLength(1);
+  await talk.keep();
+  page.close();
+  talk.close();
+  await open();
+  await page.look();
+  expect(talk.drafts.all.length).toBeGreaterThan(2);
+  expect(talk.hasOnlyOwn).toBe(false);
+  expect(page.scenes).toEqual([]);
+});
