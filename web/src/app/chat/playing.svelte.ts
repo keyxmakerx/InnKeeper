@@ -63,8 +63,10 @@ import type { Data } from "../data";
 import type { MapOthers } from "../map/page.svelte";
 import { StoryMemory } from "../memory/memory.svelte";
 import { sameService } from "../ai/stream";
+import type { Tired } from "../tired/tired.svelte";
 import type { OwnLevels } from "../levels/levels.svelte";
 import { isHome, type Taste } from "../taste/taste.svelte";
+import { cutsIn } from "./cuts";
 import { isAtHome, quiet } from "./athome";
 import { corrected } from "./corrected";
 import { type Look, StoryDirector } from "./director.svelte";
@@ -133,6 +135,8 @@ export interface PlayingOptions {
   taste?: Pick<Taste, "for" | "looksForMore" | "notice">;
   /** What the user wants in all their stories of a level. Leave out where others play. */
   levels?: Pick<OwnLevels, "notes" | "loaded">;
+  /** What nobody may open with any more. Of the user whose AI is asked, also where others play. */
+  tired?: Pick<Tired, "phrases" | "loaded">;
   /** What the map of a story with other people needs. */
   mapOthers?: () => MapOthers | undefined;
 }
@@ -250,6 +254,8 @@ interface Got {
   /** What the AI outside the story says was agreed on with the user. */
   agreed: string[];
   ended: ReplyEnd;
+  /** What was taken out of it, because the user is tired of it. */
+  cut: readonly string[];
   problem: unknown;
   aside: SavedMessage["out_of_character"];
   /** It thought first. The thoughts are gone, and nobody ever gets them. */
@@ -528,7 +534,7 @@ export class Playing {
 
   async open(): Promise<void> {
     // Before anything can be sent, or the first reply would go without them.
-    await this.options.levels?.loaded;
+    await Promise.all([this.options.levels?.loaded, this.options.tired?.loaded]);
     await this.story.open();
     this.takeUp();
     await Promise.all([this.memory.open(), this.maps.open(), this.places.open()]);
@@ -2104,7 +2110,7 @@ export class Playing {
       this.settle();
       // Nobody would hear it.
       if (this.isOver(group)) return "stop";
-      const { text, stamp, next, ended, problem, aside } = got;
+      const { text, stamp, next, ended, cut, problem, aside } = got;
       // An old reply that is written again moves nobody: the story goes on after it.
       const moves = isOld || aside ? NOBODY : this.places.movesOf(got, placeNow(), again?.id ?? finishes);
       // The service marked it as a refusal, so these are nobody's words.
@@ -2132,6 +2138,7 @@ export class Playing {
           (now) => moved(now, placeNow(), moves),
         );
         this.places.tell(finishes, placeNow(), moves);
+        this.wasCut(finishes, [...(this.cuts.get(finishes) ?? []), ...cut]);
         void rememberEnds(this, finishes, more);
       } else if (spoken) {
         const message = () => {
@@ -2164,6 +2171,7 @@ export class Playing {
           (now) => ({ ...moved(back?.(now) ?? now, placeNow(), moves), newest: id }),
         );
         this.places.tell(id, placeNow(), moves);
+        this.wasCut(id, cut);
         void rememberEnds(this, id, story.find(id)?.events ?? []);
         // Whoever is where the scene goes hears what comes next.
         await this.places.follow(story.find(id)!);
@@ -2229,14 +2237,22 @@ export class Playing {
     }
   }
 
+  /** What was cut from the replies that were written here since the page was loaded. */
+  get cuts(): ReadonlyMap<string, readonly string[]> {
+    return cutsIn(this.options.data);
+  }
+  private wasCut(id: string, cut: readonly string[]): void {
+    if (cut.length) cutsIn(this.options.data).set(id, cut);
+  }
+
   /** One request, and what came of it. The words are on screen as they come. */
   private async attempt({ moment, scene, turn, params, thinks, signal, writing, begun, onwords }: Ask): Promise<Got> {
     const { speaker } = turn;
     const prompt = this.prompt(scene, turn);
     if ((prompt.first_line ?? 0) > 0) this.overflows = true;
     this.memory.sent(prompt.first_line);
-    const reader = readReply(scene, speaker);
     const aside = prompt.out_of_character;
+    const reader = readReply(scene, speaker, aside ? [] : (this.options.tired?.phrases ?? []));
     writing.aside = aside;
     const { messages, repeats } = prompt;
     // The user's own come first, because a service may take only a few.
@@ -2295,7 +2311,7 @@ export class Playing {
     } finally {
       clearTimeout(timer);
     }
-    const { rest, stamp, next, enters, leaves, behind, missing, agreed, unsure, thought: wroteThoughts } = reader.finish();
+    const { rest, stamp, next, enters, leaves, behind, missing, agreed, unsure, cut, thought: wroteThoughts } = reader.finish();
     // Cut off before anything was shown: it may be thoughts without their mark.
     const mayBeThoughts = unsure && ended !== "complete";
     thought ||= wroteThoughts || mayBeThoughts;
@@ -2310,8 +2326,8 @@ export class Playing {
     } else if (signal.aborted) all += left;
     const text = this.tidy(all, moment, speaker).trim();
     this.reading.come(writing.id, seam(begun, text));
-    const got = { text, stamp, next, enters, leaves, behind, missing, agreed, ended, problem, aside, thought };
-    return unheard > 0 ? { ...got, next: null, enters: null, leaves: null, behind: [], missing: null, agreed: [] } : got;
+    const got = { text, stamp, next, enters, leaves, behind, missing, agreed, ended, cut, problem, aside, thought };
+    return unheard > 0 ? { ...got, next: null, enters: null, leaves: null, behind: [], missing: null, agreed: [], cut: [] } : got;
   }
 
   /** Puts a reply on the screen once the one before it has been read. Not while they

@@ -16,13 +16,17 @@
   import { type Aloud, lineOf } from "../aloud/aloud.svelte";
   import { keptMemories, memoriesStay } from "./kept";
   import { markOf, reasonOf, reasons } from "./marks";
+  import NotAgain from "./NotAgain.svelte";
   import { LONGEST_OWN } from "./nudges";
   import type { Playing } from "./playing.svelte";
+  import { address } from "../shell/address";
+  import type { Tired } from "../tired/tired.svelte";
   import { isPerson } from "./story.svelte";
 
   type Props = {
     playing: Playing;
     aloud: Aloud;
+    tired: Tired;
     line: SavedMessage;
     /** Who wrote it. Nobody for whom the user plays. */
     who: Shown | undefined;
@@ -36,7 +40,7 @@
     onpicture: (line: SavedMessage) => void;
     ondelete: (line: SavedMessage) => void;
   };
-  let { playing, aloud, line, who, oncopy: copy, onclose, onmodel, onrewrite, onflip, onedit, onpicture, ondelete }: Props = $props();
+  let { playing, aloud, tired, line, who, oncopy: copy, onclose, onmodel, onrewrite, onflip, onedit, onpicture, ondelete }: Props = $props();
 
   const { story } = $derived(playing);
   const versions = $derived(story.versions(line));
@@ -46,9 +50,12 @@
   /** What is being changed in it. */
   let draft = $state<string>();
   const isChanged = $derived(draft !== undefined && draft !== line.text);
+  /** Picking what nobody should open with again. All of it can be read meanwhile. */
+  let picking = $state(false);
+  const cut = $derived(playing.cuts.get(line.id) ?? []);
   /** Enough to know which one it is. */
   const LINE = 220;
-  const words = $derived(line.text.length > LINE ? `${line.text.slice(0, LINE).trimEnd()}…` : line.text);
+  const words = $derived(line.text.length > LINE && !picking ? `${line.text.slice(0, LINE).trimEnd()}…` : line.text);
 
   let open = $state(true);
   let next: (() => void) | undefined;
@@ -58,6 +65,7 @@
     next = () => what(kept);
     open = false;
   };
+  const toList = then(() => (location.hash = address.tired));
   // The AI outside the story takes no nudges.
   const wish = $derived(line.out_of_character ? "" : (playing.wishes.get(line.after) ?? ""));
   const again = (length?: "shorter" | "longer") => {
@@ -108,6 +116,12 @@
     <!-- Or a phone would open its keyboard for the text field below. -->
     <!-- svelte-ignore a11y_autofocus -->
     <div class={["words", who && !who.narrator && voiceClass(who.accent ?? "gray")]} tabindex="-1" autofocus><Speech text={words} oncopy={copy} /></div>
+    {#if cut.length && !line.hidden}
+      <p class="cut">
+        <Icon name="rubber" size={18} />
+        <span><b>Cut:</b> {cut.map((one) => `“${one}”`).join(", ")} <button type="button" class="link" onclick={toList}>Your list</button></span>
+      </p>
+    {/if}
     {#if who?.model}<div><ModelTag model={who.model} who={who.name} onclick={then(() => onmodel(who.id))} /></div>{/if}
     {#if versions.length > 1}
       <div class="versions">
@@ -140,6 +154,9 @@
       </form>
     {/if}
     <div class="all">
+      {#if !line.hidden && !line.out_of_character && !isPerson(line.from)}
+        <NotAgain {tired} text={line.text} bind:picking onlist={toList} />
+      {/if}
       {@render row("edit", "Change the words", () => (draft = line.text))}
       {#if line.hidden}
         {@render row("show", "Let the AI read it again", then((line) => void hide(line, false)))}
@@ -205,5 +222,35 @@
   .mark {
     gap: 0;
     margin-left: -11px;
+  }
+  .cut {
+    display: flex;
+    gap: 9px;
+    align-items: start;
+    color: var(--mut);
+    font-size: 14.5px;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+  .cut > :global(svg) {
+    flex: none;
+    margin-top: 1px;
+    color: var(--acc);
+  }
+  .cut b {
+    color: var(--ink);
+  }
+  .link {
+    position: relative;
+    margin-left: 8px;
+    color: var(--acc);
+    font: 600 14.5px var(--ui);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .link::after {
+    content: "";
+    position: absolute;
+    inset: -12px -6px;
   }
 </style>

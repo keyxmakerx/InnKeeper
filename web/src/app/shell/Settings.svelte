@@ -98,6 +98,14 @@
           href={address.taste}
         />
       {/if}
+      {#if screens.tired}
+        <Row
+          icon="rubber"
+          title="Words you’re tired of"
+          line="What nobody in a story opens with any more"
+          href={address.tired}
+        />
+      {/if}
       {#if screens.levels}
         <Row
           icon="quill"

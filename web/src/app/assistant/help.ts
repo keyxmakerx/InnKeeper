@@ -40,7 +40,7 @@ export const TOPICS = {
   levels:
     "“SFW, NSFW and Edge” in the settings has a box for each level. What the person writes there counts in all their stories of that level, from the next reply on, also in those they already play. Every AI that writes in such a story reads it, and it costs tokens with each reply: about 130 for 100 words. For something that only some services may know, “Your taste” is the place. With somebody under 18 in a story only the text for SFW counts, whatever the level, and nothing written there changes that nobody under 18 is part of anything sexual. It does nothing in stories where others play or have played, and is never shared. For one scene or one story there is an “Author’s note” on its page. A story takes over the note of its scene when it begins. A note stays behind when a scene is published, shared or saved as a file. Asked for it, this assistant drafts a level's text or a note. It never offers one by itself, and never sets a level.",
   taste:
-    "“Your taste” in the settings holds what the person enjoys in stories and what they are tired of, whoever they play. Now and then the narrator beside the characters makes room for one of these, in one reply, without being told why. A character never knows it. The person says there which AI service may get the lines. While they play, the app can also notice something: it waits on that page for a yes or no. A soft dot at “Turns and settings” or at “Settings” leads to “Worth a look”, which holds this and what the Scribe is not sure about in the open story. Nothing else in the story tells of it. It does nothing in a story where others play or have played, or with anybody under 18 in it, and “Use my taste” is missing there. Elsewhere that switch under “Turns and settings” turns it off for one story.",
+    "“Your taste” in the settings holds what the person enjoys in stories and what they are tired of, whoever they play. Now and then the narrator beside the characters makes room for one of these, in one reply, without being told why. A character never knows it. The person says there which AI service may get the lines. While they play, the app can also notice something: it waits on that page for a yes or no. A soft dot at “Turns and settings” or at “Settings” leads to “Worth a look”, which holds this and what the Scribe is not sure about in the open story. Nothing else in the story tells of it. It does nothing in a story where others play or have played, or with anybody under 18 in it, and “Use my taste” is missing there. Elsewhere that switch under “Turns and settings” turns it off for one story. “Not again” under a reply picks words that characters keep opening with, and InnKeeper cuts them. “Words you’re tired of” in the settings has the list.",
   likes_and_limits:
     "Each persona has a page “Likes and limits”: open the persona in the collection, press “Change”, then “Open the page”. Limits are what the person does not want. Every AI that writes is told them in each request, which is a strong instruction and no guarantee. Secret wishes are what they hope for. No AI that writes the story is told a wish: now and then it gets a small hint, and never why. An AI writes the hints only after a yes, or the person does. In a story with others wishes have no effect, and one's limits do not travel into a story that somebody else hosts, so tell the host. This assistant is told neither wishes nor limits, so it cannot say what stands there.",
   reading_aloud:
@@ -97,6 +97,7 @@ export const TOPIC_OF: Readonly<Record<Screen["name"], Topic>> = {
   change: "characters",
   likes: "likes_and_limits",
   taste: "taste",
+  tired: "taste",
   levels: "levels",
   worth: "taste",
   share: "sharing",
@@ -124,7 +125,7 @@ const WORDS: Readonly<Record<Topic, readonly string[]>> = {
   together: ["friend", "together", "invite", "others", "multiplayer", "host", "join"],
   splitting_up: ["split", "elsewhere", "covered", "behind"],
   levels: ["level", "nsfw", "sfw", "edge", "author", "note", "context"],
-  taste: ["taste", "enjoy", "tired", "bored"],
+  taste: ["taste", "enjoy", "tired", "bored", "not again", "phrase"],
   likes_and_limits: ["like", "limit", "wish", "hint", "want"],
   reading_aloud: ["voice", "aloud", "speak", "sound", "listen", "hear"],
   pictures: ["picture", "image", "paint", "portrait"],

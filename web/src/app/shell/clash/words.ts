@@ -54,6 +54,7 @@ const FIELDS: Record<string, string> = {
   level: "How open it is",
   taste: "Uses your taste",
   lines: "What you enjoy or are tired of",
+  phrases: "Words you’re tired of",
   sfw: "For SFW stories",
   nsfw: "For NSFW stories",
   edge: "For Edge stories",
@@ -171,6 +172,7 @@ export function titleOf(collection: Collection, content: unknown): string {
   if (collection === "settings") {
     if (content.about === "ai") return "Your usual AI model";
     if (content.about === "taste") return "Your taste";
+    if (content.about === "not_again") return "Words you’re tired of";
     if (content.about === "levels") return "What you want in stories of a level";
     if (content.about === "name") return "The name of a device or passkey";
     return THINGS.settings;

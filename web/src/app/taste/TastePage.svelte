@@ -149,6 +149,11 @@
             {/each}
           </div>
         {/if}
+        {#if kind === "tired_of"}
+          <p class="small">
+            Is it something they keep saying? That goes on the list of <a href={address.tired}>words you’re tired of</a>.
+          </p>
+        {/if}
         {#if adding === kind}
           <div class="new">
             <Select
