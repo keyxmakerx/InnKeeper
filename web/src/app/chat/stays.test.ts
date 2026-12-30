@@ -67,7 +67,10 @@ test("once it is over one request asks what has changed, and that waits for a ye
   const page = new StoryPage(data, story.id, () => undefined);
   await page.open();
   const asked = waitingIn(page, () => undefined);
-  expect(asked.map(({ ask }) => ask)).toEqual(["Change “What has changed” of Pim Hallow in this story?", "Add The foal to this story?"]);
+  expect(asked.map(({ ask }) => ask)).toEqual([
+    "Add “What has changed” to Pim Hallow in this story?",
+    "Add The foal to this story?",
+  ]);
   expect(asked.flatMap(({ texts }) => texts.map(({ text }) => text)).join()).toContain("It lives at the inn.");
   expect(asked.map(({ note }) => note)).toEqual([
     "Only Pim Hallow and the narrator read it. It stays there until you change it.",
@@ -156,4 +159,78 @@ test("the person can ask by hand, and hears what came of it", async () => {
   expect(over).toHaveLength(4);
   await unmount(page);
   target.remove();
+});
+
+test("an answer that was cut off is not taken for “nothing has changed”", async () => {
+  const { over, stays, ends, playing, event, waiting } = await inn("I run over to help.");
+  stays.push('{"changes": [{"kind": "body", "who": "Pim", "now": "He has');
+  // By itself it says nothing and does not ask again.
+  await ends();
+  await playing.memory.read();
+  expect(over).toHaveLength(1);
+  for (const said of ['{"changes": [{"kind": "body", "who"', "<think>First I look at who", "Nothing, I think.", ""]) {
+    stays.push(said);
+    expect(await playing.memory.whatChanged(event)).toMatch(/couldn’t be read.*ask again/);
+  }
+  expect(waiting()).toEqual([]);
+  expect(await playing.memory.whatChanged(event)).toBe(0);
+});
+
+test("a yes adds its line to the sheet as it is now, and brings nothing back", async () => {
+  const { stays, story, ends, who, data } = await inn("I run over to help.");
+  const pim = who.Pim.character;
+  const mine = (title: string) => ({ id: crypto.randomUUID(), title, text: `${title} as it was.`, reader: "everyone" as const, locked: false, place: null, shows: null, traits: [] });
+  const sections = ["Taken out", "Written anew", "Closed"].map(mine);
+  await story.changeHere(pim, (now) => ({ ...now, sections: [...now.sections, ...sections] }));
+  stays.push([HAND]);
+  await ends();
+  await story.changeHere(pim, (now) => ({
+    ...now,
+    spoiler: true,
+    sections: now.sections.flatMap((one) =>
+      one.title === "Taken out" ? [] : one.title === "Written anew" ? { ...one, text: "New words." } : one.title === "Closed" ? { ...one, reader: "nobody" as const } : one,
+    ),
+  }));
+  const before = story.pieceHere(pim)!;
+
+  const page = new StoryPage(data, story.id, () => undefined);
+  await page.open();
+  const [asked] = waitingIn(page, () => undefined);
+  expect(asked!.texts.map(({ text }) => text).join()).toMatch(/^He has lost a finger\. \(.* there\.\)$/);
+  const now = () => {
+    const { sections, ...rest } = page.piece(pim)!;
+    return { ...rest, sections: sections.map(({ title, text, reader }) => [title, text, reader]) };
+  };
+  const was = now();
+  const line = ["What has changed", asked!.texts[0]!.text, "character"];
+  await page.answer(asked!.id, true);
+  await vi.waitFor(() => expect(now().sections).toHaveLength(was.sections.length + 1));
+  expect(now().sections).toEqual([...was.sections, line]);
+  expect(page.piece(pim)).toMatchObject({ spoiler: true, picture: before.picture, name: before.name });
+
+  // The same when it is brought back after a no.
+  await page.answer(asked!.id, false);
+  await vi.waitFor(() => expect(now().sections).toEqual(was.sections));
+  const closed = page.piece(pim)!.sections.find(({ title }) => title === "Closed")!;
+  page.editPiece(pim, "sections", { sections: page.piece(pim)!.sections.filter((one) => one !== closed) });
+  await page.flush();
+  await page.answer(asked!.id, true);
+  const left = was.sections.filter(([title]) => title !== "Closed");
+  await vi.waitFor(() => expect(now().sections).toEqual([...left, line]));
+  page.close();
+});
+
+test("nothing about an entry waits once that was taken out", async () => {
+  const { stays, story, ends, waiting, data } = await inn("I run over to help.");
+  await story.addHere("the stable", { ...eventsIn(story).find(comesSomeTime)!, kind: { built_in: "place" }, name: "The stable", plan: null });
+  stays.push([{ ...FOAL, kind: "place", who: "The stable" }]);
+  await ends();
+  const [asked] = waiting();
+  expect(asked).toBeDefined();
+  await story.dropOwn(({ piece, state }) => piece === asked!.piece && state === "holds");
+  expect(waiting()).toEqual([]);
+  const page = new StoryPage(data, story.id, () => undefined);
+  await page.open();
+  expect(waitingIn(page, () => undefined)).toEqual([]);
+  page.close();
 });

@@ -117,7 +117,7 @@ fn said(changes: &[serde_json::Value]) -> String {
 
 fn read_in(story: &Story, own: &[OwnPiece], changes: &[serde_json::Value]) -> Vec<OwnPiece> {
     let asked = ask_what_stays(story, id(EVENT)).unwrap();
-    read_what_stays(story, own, &asked, &said(changes), 9, &mut counter())
+    read_what_stays(story, own, &asked, &said(changes), 9, &mut counter()).unwrap()
 }
 
 fn added(version: &OwnPiece) -> (&str, Reader) {
@@ -205,17 +205,30 @@ fn what_stays_waits_for_a_yes_below_what_was_there() {
 fn a_model_that_thinks_or_wraps_its_answer_is_read_too() {
     let story = story();
     let asked = ask_what_stays(&story, id(EVENT)).unwrap();
-    let read = |text: &str| read_what_stays(&story, &[], &asked, text, 9, &mut counter()).len();
+    let read = |text: &str| {
+        let new = read_what_stays(&story, &[], &asked, text, 9, &mut counter());
+        new.map(|new| new.len())
+    };
     let answer = said(&[wheel()]);
     assert_eq!(
         read(&format!(
             "<think>{{\"changes\": no}}</think>\n```json\n{answer}\n```"
         )),
-        1
+        Some(1)
     );
-    assert_eq!(read(&format!("Is it {{gone}}?\n</thinking>\n{answer}")), 1);
-    assert_eq!(read("Nothing has changed."), 0);
-    assert_eq!(read("}{"), 0);
+    assert_eq!(
+        read(&format!("Is it {{gone}}?\n</thinking>\n{answer}")),
+        Some(1)
+    );
+    assert_eq!(read(&said(&[])), Some(0));
+    for lost in [
+        "Nothing has changed.",
+        "}{",
+        &answer[..answer.len() - 9],
+        "<think>Who",
+    ] {
+        assert_eq!(read(lost), None, "{lost}");
+    }
 }
 
 #[test]
@@ -391,7 +404,7 @@ fn an_answer_counts_only_for_the_story_that_was_sent() {
         let mut now = story.clone();
         change(&mut now);
         let new = read_what_stays(&now, &[], &asked, &said(&[hand()]), 9, &mut counter());
-        assert!(new.is_empty());
+        assert!(new.unwrap().is_empty());
     }
 }
 
@@ -406,4 +419,150 @@ fn what_does_not_count_takes_no_place() {
     );
     let three = [other.clone(), other.clone(), other, wheel()];
     assert_eq!(read_in(&story, &[], &three).len(), 1);
+}
+
+#[test]
+fn a_name_that_fits_two_is_nobody_and_no_new_entry() {
+    let mut story = story();
+    let changes = |who: &str| {
+        [change(
+            "body",
+            who,
+            "One hand is lost.",
+            "The hand could not be saved.",
+        )]
+    };
+    let [_, marta, pim] = &mut story.characters[..] else {
+        panic!()
+    };
+    marta.name = "Anna Holt".to_owned().into();
+    pim.name = "Anna Brandt".to_owned().into();
+    for who in ["Anna", "Anna and the mill"] {
+        assert!(read_in(&story, &[], &changes(who)).is_empty(), "{who}");
+    }
+    let new = read_in(&story, &[], &changes("Anna Brandt"));
+    assert_eq!(new[0].piece, id(PIM));
+    // Nor if both have the whole name.
+    story.characters[1].name = "Anna Brandt".to_owned().into();
+    assert!(read_in(&story, &[], &changes("Anna Brandt")).is_empty());
+}
+
+#[test]
+fn at_most_three_lines_however_often_a_model_says_it() {
+    let story = story();
+    let many: Vec<_> = (0..40)
+        .map(|at| {
+            let now = format!("He has lost {at} fingers.");
+            change("body", "Pim", &now, "The hand could not be saved.")
+        })
+        .collect();
+    let new = read_in(&story, &[], &many);
+    assert_eq!(new.len(), 1);
+    assert_eq!(added(&new[0]).0.lines().count(), 3);
+    // The same line again is none.
+    let new = read_in(&story, &[], &[hand(), hand(), hand(), wheel()]);
+    assert_eq!(new.len(), 2);
+    assert_eq!(added(&new[0]).0.lines().count(), 1);
+}
+
+#[test]
+fn nobody_covered_is_named_and_the_player_is_never_meant() {
+    let mut story = story();
+    story.characters[1].spoiler = true;
+    let new = read_in(&story, &[], &[hand()]);
+    assert_eq!(added(&new[0]).0, "He has lost a hand. (Sam was there.)");
+    for who in ["Pim and Sam", "Sam and Pim"] {
+        let both = change(
+            "body",
+            who,
+            "They are lame.",
+            "The hand could not be saved.",
+        );
+        assert!(read_in(&story, &[], &[both]).is_empty(), "{who}");
+    }
+}
+
+#[test]
+fn a_yes_adds_only_its_line_to_the_piece_as_it_is_now() {
+    let story = story();
+    let steps: Vec<BranchStep> = story.branch.iter().map(step).collect();
+    let version = read_in(&story, &[], &[hand()]).remove(0);
+    let line = version
+        .piece_now()
+        .unwrap()
+        .sections
+        .last()
+        .unwrap()
+        .clone();
+    let before = |own: Vec<OwnPiece>| OwnBefore {
+        messages: Vec::new(),
+        own,
+        personas: vec![id(SAM)],
+    };
+
+    // The person has written the sheet anew since, from the last message on.
+    let mut here = piece(PIM, "Pim");
+    here.spoiler = true;
+    here.sections = vec![section(90, "Mine", "New words.", Reader::Nobody)];
+    let mut mine = version.clone();
+    mine.id = id(91);
+    mine.change = id(92);
+    mine.by = OwnBy::Person;
+    mine.state = OwnState::Holds;
+    mine.did = None;
+    mine.because = Vec::new();
+    mine.from = Some(id(106));
+    mine.turn = 4;
+    mine.now = OwnContent::Piece(Box::new(here.clone()));
+    let own = before(vec![version.clone(), mine]);
+    let taken = take_what_stays(&own, &steps, version.change, &here).unwrap();
+    let taken = taken.unwrap().save.remove(0);
+    let now = taken.piece_now().unwrap();
+    assert_eq!(now.sections, [here.sections[0].clone(), line.clone()]);
+    assert!(now.spoiler);
+    assert_eq!(taken.state, OwnState::Holds);
+    // It stands above theirs, and not before it began.
+    assert_eq!((taken.turn, taken.from), (5, Some(id(106))));
+
+    // Again, after it was taken back: once, not twice.
+    let mut undone = taken.clone();
+    undone.state = OwnState::Undone;
+    let again = take_what_stays(&before(vec![undone]), &steps, version.change, now).unwrap();
+    let again = again.unwrap().save.remove(0);
+    assert_eq!(again.piece_now().unwrap().sections, now.sections);
+
+    // Another change is none of ours, and neither is a new entry.
+    let brandt = change(
+        "body",
+        "Old Brandt",
+        "He is dead.",
+        "The hand could not be saved",
+    );
+    let entry = read_in(&story, &[], &[brandt]).remove(0);
+    assert_eq!(entry.did, None);
+    let of = entry.piece_now().unwrap().clone();
+    let none = take_what_stays(&before(vec![entry.clone()]), &steps, entry.change, &of);
+    assert!(none.unwrap().is_none());
+}
+
+#[test]
+fn somebody_covered_who_was_there_is_not_named() {
+    let mut story = story();
+    // Marta is a surprise and only listens.
+    story.characters[1].spoiler = true;
+    story.branch[3].from = Speaker::Narrator;
+    story.branch[3].name = Private::default();
+    story.roleplay.cast[0].place = inn_protocol::Presence::Nearby;
+    assert!(
+        !ask_what_stays(&story, id(EVENT))
+            .unwrap()
+            .text
+            .expose()
+            .contains("Marta")
+    );
+    let new = read_in(&story, &[], &[hand()]);
+    assert_eq!(
+        added(&new[0]),
+        ("He has lost a hand. (Sam was there.)", Reader::Character)
+    );
 }

@@ -9,14 +9,14 @@
 use inn_protocol::{
     Because, BuiltInKind, EventStep, KindRef, NarratorStyle, OWN_LIMITS, OwnBy, OwnChange,
     OwnContent, OwnKind, OwnPiece, OwnState, Piece, Present, Private, Reader, SavedMessage,
-    Section, Speaker, Start, Tidying,
+    Section, Speaker, Start, StoryPart, StoryProblem, Tidying,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
 use super::kinds::new_piece;
-use super::own::{BranchStep, has_no_secret, holding_on, print_of};
+use super::own::{BranchStep, OwnBefore, OwnWrites, has_no_secret, holding_on, print_of};
 use super::reading::Audience;
 use super::scene::{Story, called, scene_for, usage_in};
 use crate::memory::text::one_line;
@@ -122,7 +122,8 @@ struct Change {
 }
 
 /// The versions to write, each a change of its own that waits for a yes. `new_id` gives a
-/// new random id. Empty if the messages are not as they were when it was asked.
+/// new random id. Empty if the messages are not as they were when it was asked, and None if
+/// the answer can't be read, such as one that was cut off.
 ///
 /// Nobody learns anything by a yes who was not there: beside the narrator only the one whom
 /// it is about reads it, and only if they heard all of it.
@@ -133,14 +134,14 @@ pub fn read_what_stays(
     answer: &str,
     now: u64,
     new_id: &mut dyn FnMut() -> Uuid,
-) -> Vec<OwnPiece> {
+) -> Option<Vec<OwnPiece>> {
     let mut thoughts = ThoughtReader::new(false);
     let answer = thoughts.push(answer) + &thoughts.finish();
     let json = answer.find('{').zip(answer.rfind('}'));
     let json = json.and_then(|(from, to)| answer.get(from..=to));
-    let answer = json.and_then(|json| serde_json::from_str::<Answer>(json).ok());
-    let (Some(answer), Some(event)) = (answer, encounter(story, asked.event)) else {
-        return Vec::new();
+    let answer = json.and_then(|json| serde_json::from_str::<Answer>(json).ok())?;
+    let Some(event) = encounter(story, asked.event) else {
+        return Some(Vec::new());
     };
     // The person can have gone on, back or switched it off meanwhile.
     let is_as_asked = |one: &Because| {
@@ -148,10 +149,10 @@ pub fn read_what_stays(
         branch.any(|line| because(line) == *one && !line.hidden)
     };
     if !may_suggest(story) || !asked.messages.iter().all(is_as_asked) {
-        return Vec::new();
+        return Some(Vec::new());
     }
     let Some(lines) = lines_of(story, asked.event) else {
-        return Vec::new();
+        return Some(Vec::new());
     };
     let heard = heard_all(&lines);
     // With this one among its reasons, a page covers what whoever plays did not hear.
@@ -165,10 +166,11 @@ pub fn read_what_stays(
         .filter(|line| asked.messages.contains(&because(line)))
         .collect();
     let Some(last) = lines.last().copied() else {
-        return Vec::new();
+        return Some(Vec::new());
     };
 
     let mut written: Vec<OwnPiece> = Vec::new();
+    let mut lines_written = 0;
     for change in &answer.changes {
         let who = one_line(&change.who, LONGEST_NAME);
         let says = one_line(&change.now, usize::MAX);
@@ -183,17 +185,23 @@ pub fn read_what_stays(
         let is_new = plain(&change.was) != plain(&says);
         let fits = !who.is_empty() && !says.is_empty() && says.chars().count() <= LONGEST_LINE;
         // How the player's own person is, is theirs to say.
-        if !is_lasting || !is_new || !fits || is_about_player(story, &who, &says) {
+        let mut each = who.split(" and ");
+        let is_players = each.any(|one| is_about_player(story, one, &says));
+        if !is_lasting || !is_new || !fits || is_players {
             continue;
         }
 
-        let mut found: Vec<_> = find(story, &who).into_iter().collect();
+        let Ok(found) = find(story, &who) else {
+            continue;
+        };
+        let mut found: Vec<_> = found.into_iter().collect();
         let mut says = says;
         if found.is_empty() {
-            found = who
-                .split(" and ")
-                .filter_map(|one| find(story, one))
-                .collect();
+            let each: Result<Vec<_>, _> = who.split(" and ").map(|one| find(story, one)).collect();
+            let Ok(each) = each else {
+                continue;
+            };
+            found = each.into_iter().flatten().collect();
             if !found.is_empty() {
                 says = format!("{who}: {says}");
             }
@@ -212,7 +220,11 @@ pub fn read_what_stays(
             if stands_there || !about.is_new && !may_change(story, &about.piece) {
                 continue;
             }
-            suggest(
+            // Some models say the same over and over.
+            if lines_written == MOST {
+                return Some(written);
+            }
+            let is_written = suggest(
                 story,
                 own,
                 &mut written,
@@ -223,10 +235,10 @@ pub fn read_what_stays(
                 now,
                 new_id,
             );
+            lines_written += usize::from(is_written);
         }
     }
-    written.truncate(MOST);
-    written
+    Some(written)
 }
 
 /// What a change is about, as it is in the story now.
@@ -270,7 +282,8 @@ fn new_entry(kind: &str, name: &str, new_id: &mut dyn FnMut() -> Uuid) -> About 
     }
 }
 
-/// Adds the version, unless the same is known, waits already or was turned down.
+/// Adds the version, unless the same is known, waits already or was turned down. The line
+/// is in a section of its own, so that a yes can take it alone: see [`take_what_stays`].
 #[allow(clippy::too_many_arguments)]
 fn suggest(
     story: &Story,
@@ -282,19 +295,20 @@ fn suggest(
     messages: [Option<Because>; 3],
     now: u64,
     new_id: &mut dyn FnMut() -> Uuid,
-) {
+) -> bool {
     let of = about.piece.id;
     let reader = if about.is_cast() && heard.contains(&of) {
         Reader::Character
     } else if story.roleplay.narrator.style == NarratorStyle::None {
         // Nobody would read it.
-        return;
+        return false;
     } else {
         Reader::Narrator
     };
-    // The sheet says who else knows it, or the narrator would take it for a secret.
+    // The sheet says who else knows it, or the narrator would take it for a secret. Whoever is
+    // covered is not named.
     let others: Vec<&str> = people(story)
-        .filter(|one| one.id != of && heard.contains(&one.id))
+        .filter(|one| one.id != of && !one.spoiler && heard.contains(&one.id))
         .map(called)
         .collect();
     let line = match others.as_slice() {
@@ -303,10 +317,8 @@ fn suggest(
         all => format!("{says} ({} were there.)", listed(all)),
     };
 
-    let is_known = |one: &Piece| {
-        let mut sections = one.sections.iter();
-        sections.any(|one| one.text.expose().contains(says))
-    };
+    let is_known_in = |one: &Section| one.text.expose().contains(says);
+    let is_known = |one: &Piece| one.sections.iter().any(is_known_in);
     // A new entry has another id each time, so it is known by its name.
     let is_same = |one: &OwnPiece| {
         let name = one.piece_now().map(|one| plain(one.name.expose()));
@@ -317,20 +329,36 @@ fn suggest(
     let is_asked =
         ais.any(|one| one.state == OwnState::Waits || one.piece_now().is_some_and(is_known));
     if is_known(&about.piece) || is_asked {
-        return;
+        return false;
     }
     // Two about the same go together, or the second yes would take the first one back.
     if let Some(before) = written.iter_mut().find(|one| is_same(one))
         && let OwnContent::Piece(before) = &mut before.now
     {
-        add(before, &line, reader, new_id);
-        return;
+        if before.sections.iter().any(is_known_in) {
+            return false;
+        }
+        if let Some(section) = before.sections.last_mut() {
+            section.text = format!("{}\n{line}", section.text.expose()).into();
+        }
+        return true;
     }
 
     let is_cast = about.is_cast();
+    let about_is_new = about.is_new;
     let mut piece = about.piece;
     let print = print_of(&piece);
-    add(&mut piece, &line, reader, new_id);
+    let id = new_id();
+    piece.sections.push(Section {
+        id: if about_is_new { new_id() } else { id },
+        title: TITLE.to_owned().into(),
+        text: line.into(),
+        reader,
+        locked: false,
+        place: None,
+        shows: None,
+        traits: Vec::new(),
+    });
     piece.picture = None;
     piece.for_story = false;
     piece.drafted_from_private = true;
@@ -345,14 +373,14 @@ fn suggest(
         }
     }
     if rests_on.len() > OWN_LIMITS.because as usize {
-        return;
+        return false;
     }
     let original = match before {
         Some(before) => before.original.clone(),
-        None => (!about.is_new).then_some(print),
+        None => (!about_is_new).then_some(print),
     };
     written.push(OwnPiece {
-        id: new_id(),
+        id,
         piece: of,
         what: if is_cast {
             OwnKind::Character
@@ -368,11 +396,82 @@ fn suggest(
         written: now,
         by: OwnBy::Ai,
         state: OwnState::Waits,
-        did: Some(OwnChange::Updated),
+        // Nothing was brought up to date where there was nothing.
+        did: (!about_is_new).then_some(OwnChange::Updated),
         because: rests_on,
         original,
         gone: Vec::new(),
     });
+    true
+}
+
+/// The section with what a version of [`read_what_stays`] adds to a piece. It has the id of
+/// the version. None for every other version, also for one with a new entry.
+fn added_by(version: &OwnPiece) -> Option<&Section> {
+    let is_ours = version.by == OwnBy::Ai && version.did == Some(OwnChange::Updated);
+    let mut sections = version.piece_now().filter(|_| is_ours)?.sections.iter();
+    sections.find(|one| one.id == version.id)
+}
+
+/// The yes to what an encounter has changed, or to have it back: only what it adds goes into
+/// the piece as it is `here` now. The version holds a copy of the whole piece from when it
+/// was asked, and the person can have taken something out since.
+///
+/// None if the change is no such addition. [`super::settle_change`] is for those.
+pub fn take_what_stays(
+    before: &OwnBefore,
+    branch: &[BranchStep],
+    change: Uuid,
+    here: &Piece,
+) -> Result<Option<OwnWrites>, StoryProblem> {
+    let part = StoryPart::Own;
+    let mut all = before.own.iter().filter(|one| one.change == change);
+    let Some((version, added)) = all.find_map(|one| Some((one, added_by(one)?))) else {
+        return Ok(None);
+    };
+    if version.piece != here.id {
+        return Err(StoryProblem::Missing { part });
+    }
+    let others = before.own.iter().filter(|one| one.id != version.id);
+    let others: Vec<OwnPiece> = others.cloned().collect();
+    let holding = holding_on(branch, &others, here.id);
+
+    let mut piece = here.clone();
+    piece.sections.retain(|one| one.id != added.id);
+    piece.sections.push(added.clone());
+    piece.picture = None;
+    piece.for_story = false;
+    piece.wishes = Vec::new();
+    piece.limits = Vec::new();
+    piece.drafted_from_private = true;
+    if let Some(asked) = version.piece_now() {
+        piece.drafted_from_outside |= asked.drafted_from_outside;
+    }
+
+    let mut taken = version.clone();
+    taken.now = OwnContent::Piece(Box::new(piece));
+    taken.state = OwnState::Holds;
+    let same = others.iter().filter(|one| one.piece == here.id);
+    taken.turn = same.map(|one| one.turn).max().unwrap_or(0) + 1;
+    taken.original = Some(print_of(here));
+    if let Some(holding) = holding {
+        taken.original.clone_from(&holding.original);
+        for one in &holding.because {
+            if !taken.because.iter().any(|new| new.message == one.message) {
+                taken.because.push(*one);
+            }
+        }
+        // It has all of that one, so it does not hold before that does.
+        let at = |from: Option<Uuid>| branch.iter().position(|one| Some(one.id) == from);
+        if at(holding.from) > at(taken.from) {
+            taken.from = holding.from;
+        }
+    }
+    taken.check()?;
+    Ok(Some(OwnWrites {
+        save: vec![taken],
+        remove: Vec::new(),
+    }))
 }
 
 /// Who has heard all of these. The model has read them all, so what it says can come from
@@ -457,29 +556,41 @@ fn was_told_no(story: &Story, lines: &[&SavedMessage]) -> bool {
     })
 }
 
-/// The one that is meant, with the lorebook it is in. Nobody covered, because the
-/// suggestion would name them.
-fn find<'a>(story: &'a Story, who: &str) -> Option<(&'a Piece, Option<Uuid>)> {
+/// Several go by the name, so nobody can say who is meant.
+struct Several;
+
+/// A piece with the lorebook it is in, or none for a member of the cast.
+type Found<'a> = (&'a Piece, Option<Uuid>);
+
+/// The one that is meant.
+fn find<'a>(story: &'a Story, who: &str) -> Result<Option<Found<'a>>, Several> {
     let cast = people(story).filter(|one| !is_persona(story, one));
     let lore = story.books.iter().flat_map(|from| {
         let pieces = from.pieces.iter().filter(|one| one.plan.is_none());
         pieces.map(|one| (one, Some(from.book.id)))
     });
-    let all: Vec<_> = cast.map(|one| (one, None)).chain(lore).collect();
+    let cast: Vec<Found> = cast.map(|one| (one, None)).collect();
+    let lore: Vec<Found> = lore.collect();
     let who = without_article(who);
     let whole = |piece: &Piece| {
         let names = [piece.name.expose().as_str(), called(piece)];
         names.into_iter().any(|name| without_article(name) == who)
     };
-    if let Some(one) = all.iter().find(|(piece, _)| whole(piece)) {
-        return Some(*one);
-    }
     let first = |piece: &Piece| plain(called(piece)).split(' ').next() == Some(who.as_str());
-    let mut some = all
-        .iter()
-        .filter(|(piece, book)| book.is_none() && first(piece));
-    // Two with the same first name are nobody.
-    some.next().filter(|_| some.next().is_none()).copied()
+    let one_of = |all: &[Found<'a>], fits: &dyn Fn(&Piece) -> bool| {
+        let mut some = all.iter().filter(|(piece, _)| fits(piece)).copied();
+        match (some.next(), some.next()) {
+            (Some(_), Some(_)) => Err(Several),
+            (one, _) => Ok(one),
+        }
+    };
+    if let Some(one) = one_of(&cast, &whole)? {
+        return Ok(Some(one));
+    }
+    if let Some(one) = one_of(&lore, &whole)? {
+        return Ok(Some(one));
+    }
+    one_of(&cast, &first)
 }
 
 /// An event has its own way to go on, and what is off or covered is not talked about.
@@ -501,27 +612,6 @@ fn is_about_player(story: &Story, who: &str, says: &str) -> bool {
             name.split(' ')
                 .any(|word| firsts.iter().any(|one| one == word))
         })
-}
-
-/// Below what was written there before, or in a new section.
-fn add(piece: &mut Piece, line: &str, reader: Reader, new_id: &mut dyn FnMut() -> Uuid) {
-    let mut sections = piece.sections.iter_mut();
-    let known =
-        sections.find(|one| one.title.expose() == TITLE && one.reader == reader && !one.locked);
-    if let Some(section) = known {
-        section.text = format!("{}\n{line}", section.text.expose().trim_end()).into();
-        return;
-    }
-    piece.sections.push(Section {
-        id: new_id(),
-        title: TITLE.to_owned().into(),
-        text: line.to_owned().into(),
-        reader,
-        locked: false,
-        place: None,
-        shows: None,
-        traits: Vec::new(),
-    });
 }
 
 fn listed(names: &[&str]) -> String {

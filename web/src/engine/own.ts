@@ -163,7 +163,8 @@ export const askWhatStays = (story: Story, event: string): StaysQuestion | null 
 
 /**
  * What the answer would change, for `addOwn`. Each is a change of its own and waits for the
- * person's yes. Empty if the messages have changed since they were asked about.
+ * person's yes. Empty if the messages have changed since they were asked about, and null if
+ * the answer can't be read.
  */
 export const readWhatStays = (
   story: Story,
@@ -171,5 +172,15 @@ export const readWhatStays = (
   asked: StaysQuestion,
   said: string,
   now: number,
-): OwnPiece[] =>
+): OwnPiece[] | null =>
   answer(() => core.readWhatStays(json(story), json(own), json(asked), said, now, () => crypto.randomUUID()));
+
+/** The yes to such a change, or to have it back: only what it adds goes into the piece as it
+ * is `here` now. Null if the change is none of those, and then it is for `settleChange`. */
+export const takeWhatStays = (
+  before: OwnBefore,
+  branch: BranchStep[],
+  change: string,
+  here: Piece,
+): OwnWrites | null =>
+  answer(() => core.takeWhatStays(json(before), json(branch), json(change), json(here)));

@@ -441,7 +441,7 @@
     />
     <Switch
       label="Ask by itself after an encounter"
-      hint="When something is over that came some time, the Scribe reads it once and suggests what has changed for good. Each time costs one request. Switched off, you can still ask under “Events”. A small model on your own computer misses more, so it starts switched off there."
+      hint="When a wish or a surprise has happened and is over, the Scribe reads it once and suggests what should stay. Each time costs one request. Switched off, you can still ask under “Events”. Small models on your own computer miss more, so there it starts switched off."
       disabled={!saved.memory.on}
       bind:checked={() => memory.asksAfter, (asks_after) => void set({ asks_after })}
     />

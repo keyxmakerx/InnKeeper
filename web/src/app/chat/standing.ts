@@ -4,10 +4,20 @@ import type { ShownMemory } from "../../engine/types/ShownMemory";
 import type { OwnPiece } from "../../protocol/OwnPiece";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
+import type { Section } from "../../protocol/Section";
 
 /** Something that a memory added to lore, whether it counts or not: a person's version can
  * have been made from it. */
 export const isAdded = ({ by, did }: OwnPiece): boolean => by === "ai" && did === "updated";
+
+/** What an encounter has changed, as `readWhatStays` writes it: the one section that a yes
+ * adds to the piece. The rest of the version is only how the piece was when it was asked. */
+export const addedBy = ({ id, by, did, now }: OwnPiece): Section | undefined =>
+  by === "ai" && did === "updated" && "piece" in now ? now.piece.sections.find((one) => one.id === id) : undefined;
+
+/** Whether it is about somebody or something that the story had nothing about. */
+export const isNewEntry = ({ by, did, now, original }: OwnPiece): boolean =>
+  by === "ai" && did === null && original === null && "piece" in now;
 
 /** One wording of a memory, as the engine compares it with lore. */
 export interface HeldFact extends NewFact {

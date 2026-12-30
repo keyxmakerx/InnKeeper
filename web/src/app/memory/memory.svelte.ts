@@ -663,7 +663,7 @@ export class StoryMemory {
     return saved.memory.asks_after ?? !(model && isAtHome(model));
   }
 
-  private askWhatChanged(event: string): Promise<number | null> {
+  private askWhatChanged(event: string): Promise<number | "unreadable" | null> {
     const { story, isByOthers } = this.options;
     const write = async ({ instructions, text, most_tokens }: { instructions: string; text: string; most_tokens: number }) => {
       const written = await this.send(instructions, text, most_tokens);
@@ -681,6 +681,7 @@ export class StoryMemory {
       this.ended = this.ended.filter((one) => one !== event);
       try {
         came = (await this.askWhatChanged(event)) ?? (this.asking ? "The Scribe may not read this story yet." : came);
+        if (came === "unreadable") came = "The Scribe’s answer couldn’t be read, so nothing is suggested. You can ask again.";
       } catch (error) {
         came = error instanceof AiError ? explain(error) : came;
         throw error;

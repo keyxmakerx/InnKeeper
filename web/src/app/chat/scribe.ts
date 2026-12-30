@@ -186,7 +186,8 @@ export function mayHaveChanged(story: Story, event: string): boolean {
 /**
  * Asks once whether something is different for good after an event that came some time.
  * Whatever the model finds waits for the person's yes, in this story alone. `write` is as for
- * `shortenOne`. Gives how many there are to look at, or null if nobody answered.
+ * `shortenOne`. Gives how many there are to look at, null if nobody answered, or
+ * "unreadable" if the answer makes no sense or was cut off.
  */
 export async function askWhatChanged(
   story: Story,
@@ -194,7 +195,7 @@ export async function askWhatChanged(
   write: (asked: StaysQuestion) => Promise<string | null>,
   /** Whether others may have written some of the story. */
   isByOthers: () => Promise<boolean> = async () => true,
-): Promise<number | null> {
+): Promise<number | "unreadable" | null> {
   const before = mayCompare(story) ? told(story) : undefined;
   const asked = before && askWhatStays(before, event);
   if (!asked) return 0;
@@ -202,6 +203,7 @@ export async function askWhatChanged(
   const now = mayCompare(story) ? told(story) : undefined;
   if (written === null || !now) return null;
   const versions = readWhatStays(now, [...story.own], asked, written, Date.now());
+  if (!versions) return "unreadable";
   const drafted_from_outside = versions.length > 0 && (await isByOthers());
   // Each is a change of its own.
   for (const version of versions) {

@@ -1124,8 +1124,9 @@ Once an event that came some time is over, one request asks the model that remem
 **different for good** (`story/stays.rs`, wording in `stays.txt`). It reads only the messages
 from where the event began to where it ended. Nothing changes by itself: each answer becomes a
 version of this story alone that waits under "Worth a look", with one line in a section "What
-has changed". An answer counts only with words quoted from those messages, if it lasts, and
-if it is not about a persona. At most three, never the same twice, also not after a no. It asks
+has changed". A yes adds that section to the piece as it is at that moment (`take_what_stays`).
+An answer counts only with words quoted from those messages, if it lasts, and
+if it is not about a persona. At most three lines, never the same twice, also not after a no. It asks
 by itself with a model over the internet, and with one at home only by hand, until the user
 touches the switch (`MemoryUse.asks_after`, absent before that): of 12 changes in made-up
 scenes a small model found 8, and two larger ones 10 and 11.
