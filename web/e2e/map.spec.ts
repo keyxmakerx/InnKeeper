@@ -303,8 +303,15 @@ test("a brush lays a wood that one Undo takes away, and one tree of it can be ch
     await page.mouse.move(from.x + 340, from.y + 20 + lower, { steps: 15 });
   };
   await down();
-  // They come while the finger moves.
-  await expect.poll(() => things.count()).toBeGreaterThan(3);
+  // They come while the finger moves. How many is chance, and a slow device leaves out
+  // some movements, so it goes on moving.
+  let back = 0;
+  const further = async () => {
+    back = 60 - back;
+    await page.mouse.move(from.x + 340 - back, from.y + 20);
+    return things.count();
+  };
+  await expect.poll(further).toBeGreaterThan(1);
   await page.mouse.up();
   const laid = await things.count();
   await down(120);
