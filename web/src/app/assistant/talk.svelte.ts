@@ -1062,8 +1062,8 @@ export class Talk {
     };
   }
 
-  /** Throws only if nothing came, or if the AI refused: then nothing of it counts. */
-  /** `draws`: it is an answer for the map, whose lines nobody should have to read. */
+  /** Throws only if nothing came, or if the AI refused: then nothing of it counts.
+   * `draws`: it is an answer for the map, whose lines nobody should have to read. */
   private async oneReply(choice: Choice, chat: Chat, signal: AbortSignal, draws = false): Promise<Reply> {
     const reply: Reply = { text: "", calls: [], reason: "other", thought: false };
     let before: string | undefined;

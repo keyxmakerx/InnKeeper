@@ -404,9 +404,10 @@ const notDrafted = (text: string) => problem(`Nothing is drafted, and the person
 
 /** For an AI that would otherwise go on looking. */
 const GO_ON = "Go on without it. If the person wants something new, draft it now from their words.";
+/** With events that Keeper wrote and the person has not seen. */
+const COVERED = "The events are covered on their screen, so say nothing about them.";
 /** The same whether nothing was found or the person said no, so that no AI can
  * find out by asking whether something is there. */
-const COVERED = "The events are covered on their screen, so say nothing about them.";
 const NOTHING = { found: [], note: `Nothing to tell you about. ${GO_ON}` };
 /** The same whether or not there is more, so that it tells nothing. */
 const ONLY_NEAR = "This looked only at what belongs to what is open or drafted here. If the person means something else of theirs, they have to name it.";
