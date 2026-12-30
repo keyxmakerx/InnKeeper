@@ -3144,7 +3144,26 @@ fn first_line(text: &str) -> &str {
 /// write someone else's reply.
 pub fn tidy_reply(reply: &str, speaker: &str, others: &[String]) -> String {
     let reply = unwrapped(without_notes(reply, speaker));
-    let own = without_label(reply, speaker).unwrap_or(reply);
+    // "Edith:" stands for Edith Marlow, unless somebody else is called that too. "Grace:
+    // that was what she lacked" is story.
+    let is_shared = |word: &&str| {
+        others
+            .iter()
+            .any(|name| name_words(name).any(|one| one == *word))
+    };
+    let short: Vec<&str> = name_words(speaker)
+        .filter(|word| !is_shared(word))
+        .collect();
+    let unlabelled = |text: &str| -> Option<usize> {
+        let by_a_part = || {
+            let after = short.iter().find_map(|name| without_label(text, name))?;
+            let first = after.chars().find(|c| c.is_alphanumeric())?;
+            (!first.is_lowercase()).then_some(after)
+        };
+        let after = without_label(text, speaker).or_else(by_a_part)?;
+        Some(text.len() - after.len())
+    };
+    let own = &reply[unlabelled(reply).unwrap_or(0)..];
     let own = without_notes(own, speaker);
     let begins = |line: &str| {
         others
@@ -3156,7 +3175,13 @@ pub fn tidy_reply(reply: &str, speaker: &str, others: &[String]) -> String {
         .match_indices('\n')
         .find(|(at, _)| begins(&own[at + 1..]))
         .map_or(own.len(), |(at, _)| at);
-    own[..end].trim().to_owned()
+    // As in a script, some write it before each of their paragraphs.
+    let lines = own[..end].trim().split_inclusive('\n');
+    let lines = lines.map(|line| match unlabelled(line) {
+        Some(until) => line[until..].trim_start_matches(' '),
+        None => line,
+    });
+    lines.collect()
 }
 
 /// Without the notes of ours that a small model says again before it begins: that the
@@ -6347,6 +6372,52 @@ mod tests {
         let sent = all(&build(&scene, 1, ROOMY));
         assert!(sent.contains("The bakery") && !sent.contains("The cellar"));
         assert!(!sent.contains(STAMP_CUE), "nor asked to move it");
+    }
+
+    #[test]
+    fn a_first_name_in_front_is_taken_off_too() {
+        let others = ["Edda Marlow".to_owned(), "Sam".to_owned()];
+        for (reply, tidy) in [
+            (
+                "Edith: Two. Sit down.\n\nEdith: The post came.",
+                "Two. Sit down.\n\nThe post came.",
+            ),
+            ("**Edith:** Two.", "Two."),
+            ("Edith Marlow: Two.\n\n*Edith:* Sit.", "Two.\n\nSit."),
+            // Whose it is cannot be told.
+            ("Marlow: Two.", "Marlow: Two."),
+            ("\"Edith: that is my name.\"", "\"Edith: that is my name.\""),
+            ("She writes: two.", "She writes: two."),
+            (
+                "Two.\nEdith: a name for aunts.",
+                "Two.\nEdith: a name for aunts.",
+            ),
+        ] {
+            assert_eq!(tidy_reply(reply, "Edith Marlow", &others), tidy, "{reply}");
+        }
+        // A name that is a word as well.
+        for (reply, tidy) in [
+            ("Grace: Sit down.", "Sit down."),
+            (
+                "Grace: that was what she lacked.",
+                "Grace: that was what she lacked.",
+            ),
+            ("Grace was what she lacked.", "Grace was what she lacked."),
+        ] {
+            assert_eq!(tidy_reply(reply, "Grace Will", &others), tidy, "{reply}");
+        }
+        assert_eq!(
+            tidy_reply("Will: \"Sit.\"", "Will Tanner", &others),
+            "\"Sit.\""
+        );
+        assert_eq!(
+            tidy_reply("Will you sit?", "Will Tanner", &others),
+            "Will you sit?"
+        );
+        // Somebody else goes by that name.
+        let others = ["Pelle Strand".to_owned(), "Edith".to_owned()];
+        let reply = "Two.\nEdith: \"Three.\"";
+        assert_eq!(tidy_reply(reply, "Edith Marlow", &others), "Two.");
     }
 
     #[test]
