@@ -40,7 +40,7 @@ test("tired words are picked in a reply, cut from the next, and can be taken bac
   await expect(page.getByRole("button", { name: /^“/ })).toHaveCount(1);
   await chip.click();
   await expect(chip).toHaveAttribute("aria-pressed", "true");
-  const told = page.getByText("You won’t hear “For you” again.");
+  const told = page.getByText("From now on InnKeeper cuts “For you” when somebody opens with it, in all your stories.");
   await expect(told).toBeVisible();
   for (const [name, size] of Object.entries(sizes)) {
     await page.setViewportSize(size);
@@ -67,7 +67,7 @@ test("tired words are picked in a reply, cut from the next, and can be taken bac
   const cut = page.getByText("Cut: “For you?”");
   await expect(cut).toBeVisible();
   await row(page).click();
-  await expect(page.getByText("there are none here")).toBeVisible();
+  await expect(page.getByText("There is nothing to cut here.")).toBeVisible();
   await expectAccessible(page);
   await picture(page, "cut");
   await button(page, "Your list").click();

@@ -48,14 +48,14 @@
           {/each}
         </div>
       {:else}
-        <p>InnKeeper can only cut words that somebody opens with, and there are none here.</p>
+        <p>There is nothing to cut here. InnKeeper only cuts words that somebody opens with and then goes on speaking.</p>
       {/if}
       <p class="said" role="status">
         {#if wrong}
           <span>{wrong}</span>
           <button type="button" class="link" onclick={onlist}>Your list</button>
         {:else if last}
-          <span>You won’t hear “{plainly(last)}” again.</span>
+          <span>From now on InnKeeper cuts “{plainly(last)}” when somebody opens with it, in all your stories.</span>
           <button type="button" class="link" onclick={() => tired.remove(last)}>Undo</button>
           <button type="button" class="link" onclick={onlist}>Your list</button>
         {/if}
