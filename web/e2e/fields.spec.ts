@@ -130,6 +130,12 @@ async function add(page: Page, marks: Marks, what: string, where: string, only?:
 }
 const unfolded = (page: Page) => page.locator("li, section").filter({ has: button(page, "Done") }).last();
 
+/** Its name gets the focus a moment later, and would take what is being typed elsewhere. */
+async function addPiece(place: Locator) {
+  await place.getByRole("button", { name: "Add a piece" }).click();
+  await expect(place.getByLabel("What it is", { exact: true })).toBeFocused();
+}
+
 async function addPersona(page: Page, marks: Marks) {
   await button(page, "Add a persona").click();
   await marks.fill("Add a persona", dialog(page));
@@ -179,10 +185,10 @@ test("somebody new, and a new story with them", async ({ page }) => {
   await button(page, "Add a section").click();
   await marks.fill("A character", main(page));
   const outfits = page.locator("section").filter({ has: page.getByRole("heading", { name: "Outfits" }) });
-  await outfits.getByRole("button", { name: "Add a piece" }).click();
+  await addPiece(outfits);
   await marks.fill("In an outfit", outfits, /^(What it is|Or in your own words)$/);
   const begins = page.getByRole("article", { name: /begins a story$/ });
-  await begins.getByRole("button", { name: "Add a piece" }).click();
+  await addPiece(begins);
   await marks.fill("When they begin", begins, /^(What it is|Or in your own words)$/);
   await begins.getByRole("button", { name: "Set a mood" }).click();
   await marks.fill("When they begin", begins, /^Feeling$/);
