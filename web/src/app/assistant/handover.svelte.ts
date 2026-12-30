@@ -74,6 +74,9 @@ export class Handover {
   shown = $state.raw<Draft>();
   private busy = $state<"begin" | "keep">();
   private problem = $state("");
+  /** The page as it stood at the press. It is shown until all is saved and read again, or parts
+   * that are not saved yet would come and go. */
+  private still = $state.raw<{ of: Draft; story: NewStory }>();
   /** Scenes of which a story has begun. They need no page any more. */
   private begun = $state.raw<ReadonlySet<string>>(new Set());
   private hasLooked = $state(false);
@@ -342,7 +345,10 @@ export class Handover {
         const ages = undecided.filter((one) => needsLook(draft, one));
         for (const one of ages) all.push({ id: `look ${one.id}`, text, press: `${one.text} is right` });
         if (!ages.length) all.push({ id, text });
-      } else all.push({ id, text, ...(id === "secret" || id === "secretly" ? { hasDot: true } : {}) });
+      } else if (id === "namesake" && draft.collection === "scene") {
+        // It stands below how the story begins, and "one" would sound as if it meant that.
+        all.push({ id, text: text.replace("have one with", "have a scene with") });
+      } else all.push({ id, text, ...(id === "secret" || id === "secretly" || id.startsWith("wider ") ? { hasDot: true } : {}) });
     }
     for (const [id, { of, text, press }] of this.agreed) if (of === draft.id) all.push({ id: `look ${id}`, text, press, isDone: true });
     for (const one of undecided) {
@@ -382,7 +388,8 @@ export class Handover {
   }
 
   readonly story: NewStory | undefined = $derived.by(() => {
-    const scene = this.shown;
+    const { shown: scene, still } = this;
+    if (still && still.of === scene) return still.story;
     // Faces and whom one plays are there from its first moment, or it would begin with a
     // question that answers itself.
     return scene && this.isReady && this.hasRead ? this.storyOf(scene) : undefined;
@@ -548,16 +555,23 @@ export class Handover {
     if (!scene || this.busy || this.options.talk.busy || this.closed) return;
     const first = this.awaitsPress(scene);
     if (first) return void (this.problem = `Look at ${first.title} first.`);
-    this.busy = what;
     this.problem = "";
+    const { story } = this;
+    this.still = story && { of: scene, story: { ...story, busy: what } };
+    this.busy = what;
     try {
       const problem = await act(scene);
       if (problem) this.problem = problem;
     } catch {
       this.problem = `It could not be saved. What was kept stays. Press “${what === "begin" ? "Begin" : "Only keep it"}” again to go on from there.`;
     } finally {
+      // Again if another look began meanwhile, because only the newest one counts.
+      for (let round = 0, mine = -1; round < 5 && mine !== this.looks && !this.closed; round++) {
+        mine = this.looks + 1;
+        await this.look().catch(() => undefined);
+      }
       this.busy = undefined;
-      if (!this.closed) await this.look().catch(() => undefined);
+      this.still = undefined;
     }
   }
 
@@ -573,6 +587,7 @@ export class Handover {
     const people = this.storyOf(scene).people.map(({ id, name }) => ({ id, name }));
     for (const draft of this.wantedOf(scene)) {
       let why = "";
+      await drafts.keepNew(draft);
       for (const { id } of draft.fields) {
         await drafts.keep(draft, id);
         why ||= draft.problem;

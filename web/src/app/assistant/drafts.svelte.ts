@@ -692,7 +692,18 @@ export class Drafts {
   }
 
   async keepAll(draft: Draft): Promise<void> {
+    await this.keepNew(draft);
     for (const { id } of draft.fields) await this.keep(draft, id);
+  }
+
+  /**
+   * Makes something new out of all its texts with one save, which takes far less time than one
+   * for each. If that fails nothing is made, and each part can be kept by itself to find out why.
+   */
+  async keepNew(draft: Draft): Promise<void> {
+    if (draft.exists || draft.coming || draft.only) return;
+    const parts = draft.fields.filter(({ state, voicing, aging, kept, what }) => !state && !voicing && !aging && !kept && what !== "moods");
+    if (parts.length > 1 && parts.some(({ what }) => what === "name")) await this.keepParts(draft, parts);
   }
 
   async keep(draft: Draft, id: string): Promise<void> {
@@ -709,6 +720,9 @@ export class Drafts {
       }
     }
     const parts = !draft.exists && name && name !== field ? [name, field] : [field];
+    await this.keepParts(draft, parts);
+  }
+  private async keepParts(draft: Draft, parts: readonly Field[]): Promise<void> {
     const isFirst = draft.collection === "scene" && draft.isNew && !draft.exists;
     for (const part of parts) this.set(draft, part.id, (one) => ({ ...one, state: "kept" }));
     await this.save(draft, parts, (now) => parts.reduce(keep, now));

@@ -211,6 +211,9 @@ test("after a fault at any step the next press goes on, and nobody is there twic
     expect(scenes, fault).toHaveLength(1);
     expect(new Set(scenes[0]!.cast.map(({ piece }) => piece)).size, fault).toBe(2);
     expect(scenes[0]!.cast, fault).toHaveLength(2);
+    // Both events, once each, in the one lorebook that the scene has.
+    expect(scenes[0]!.books, fault).toHaveLength(1);
+    expect(await store.list("lore", scenes[0]!.books[0]), fault).toHaveLength(EVENTS.length);
     const stories = await saved<SavedRoleplay>("chat");
     expect(stories, fault).toHaveLength(1);
     expect(stories[0]!.cast, fault).toHaveLength(2);
@@ -613,4 +616,107 @@ test("a line that may give a secret away has a dot, and nothing waits for it", a
   expect(note?.text).toContain("may give away");
   expect(note?.press).toBeUndefined();
   expect(somebody("Tom Quill").notes.some(({ hasDot }) => hasDot)).toBe(false);
+});
+
+test("everybody new is saved whole at once, and the page stands still meanwhile", async () => {
+  await write();
+  page.presses.onface(somebody("Mara Quill").id, faces[3]);
+  // One text cannot be saved with the others, so Mara is there in parts for a while.
+  const { save, saveAll } = store;
+  const first = new Map<string, number>();
+  let refuses = true;
+  const [before, shown] = [page.story!, [] as (typeof page.story)[]];
+  const seen = <A extends unknown[], R>(act: (...all: A) => Promise<R>) => async (...all: A) => {
+    shown.push(page.story);
+    for (const one of [all[0]].flat() as { collection: string; content: Piece }[]) {
+      if (one.collection !== "character") continue;
+      if (one.content.name === "Mara Quill" && one.content.sections.length > 1 && refuses) {
+        refuses = false;
+        throw new Error("No room");
+      }
+      if (!first.has(one.content.name)) first.set(one.content.name, one.content.sections.length);
+    }
+    const saved = await act.apply(store, all);
+    shown.push(page.story);
+    return saved;
+  };
+  store.save = seen(save);
+  store.saveAll = seen(saveAll);
+  await page.keep();
+  const inTheEnd = (await saved<Piece>("character")).find(({ name }) => name === "Tom Quill")!;
+  expect(first.get("Tom Quill")).toBe(inTheEnd.sections.length);
+  expect(first.get("Mara Quill")).toBeLessThan(inTheEnd.sections.length);
+  expect(shown.length).toBeGreaterThan(10);
+  for (const one of shown) expect(one).toEqual({ ...before, busy: "keep" });
+  // Then it shows what is there.
+  expect(page.story).toMatchObject({ isKept: true });
+  expect(page.story).not.toHaveProperty("busy");
+  expect([page.story!.scene, ...page.story!.people].flatMap(({ notes }) => notes.filter(({ id }) => id === "new"))).toEqual([]);
+});
+
+test("if one text cannot be saved, the others of that person are kept, and it says of whom", async () => {
+  await write({ ...ALL, "draft#2": who("Mara Quill", { sections: [...WHOLE.sections, { title: "Habits", text: "Refused." }] }) });
+  const { save } = store;
+  let refuses = true;
+  store.save = async (...all) => {
+    if (refuses && JSON.stringify(all).includes("Refused.") && all[0].collection === "character") throw new Error("No room");
+    return save.apply(store, all);
+  };
+  await page.keep();
+  expect(page.story?.problem).toContain("“Mara Quill” could not be kept.");
+  const titles = async () => (await saved<Piece>("character")).flatMap(({ sections }) => sections.map(({ title }) => title));
+  expect(await titles()).toEqual(expect.arrayContaining(WHOLE.sections.map(({ title }) => title)));
+  expect(await titles()).not.toContain("Habits");
+  refuses = false;
+  await page.keep();
+  expect(page.story).toMatchObject({ isKept: true });
+  expect(page.story).not.toHaveProperty("problem");
+  expect((await titles()).filter((title) => title === "Habits")).toHaveLength(1);
+  expect((await saved<Piece>("character")).map(({ name }) => name).sort()).toEqual(["Mara Quill", "Tom Quill"]);
+});
+
+test("whoever was written after a stranger's text has the marks from the first save on, whatever fails", async () => {
+  for (let round = 0; round <= 20; round++) {
+    const [at, isAfter] = [round >> 1, round % 2 === 1];
+    const fault = `fault ${at} ${isAfter ? "after" : "before"}`;
+    page.close();
+    talk.close();
+    store = new Store();
+    await open();
+    await write();
+    const mara = talk.drafts.all.find(({ title }) => title === "Mara Quill")!;
+    mara.careful = true;
+    let calls = 0;
+    const versions: Piece[] = [];
+    const { save } = store;
+    store.save = async (...all) => {
+      const fails = ++calls === at;
+      if (fails && !isAfter) throw new Error("No room");
+      if (all[0].collection === "character") versions.push(all[0].content as Piece);
+      const id = await save(...all);
+      if (fails) throw new Error("No answer");
+      return id;
+    };
+    for (let press = 0; press < 3; press++) await talk.drafts.keepAll(mara);
+    expect(mara.fields.every(({ state }) => state === "kept"), fault).toBe(true);
+    expect(versions.length, fault).toBeGreaterThan(0);
+    for (const one of versions) expect(one, fault).toMatchObject({ drafted_from_private: true, drafted_from_outside: true });
+    expect(names(await saved<Piece>("character")), fault).toEqual(["Mara Quill"]);
+  }
+});
+
+test("a text that Keeper meant for fewer has a dot too", async () => {
+  const profile = { title: "Profile", text: "She rows by night.", reader: "narrator" };
+  const sections = [...(WHOLE as unknown as { sections: { title: string }[] }).sections.filter(({ title }) => title !== "Profile"), profile];
+  await write({ ...ALL, "draft#2": who("Mara Quill", { sections }) });
+  expect(somebody("Mara Quill").notes.find(({ id }) => id.startsWith("wider "))).toMatchObject({ hasDot: true });
+  expect(somebody("Tom Quill").notes.some(({ hasDot }) => hasDot)).toBe(false);
+});
+
+test("a scene whose name is taken says that it means the scene, because that stands below the opening", async () => {
+  talk.hasNamesake = () => true;
+  await write();
+  const said = (notes: Person["notes"]) => notes.find(({ id }) => id === "namesake")?.text;
+  expect(said(page.story!.scene.notes)).toBe("You already have a scene with this name. Keeping this makes another, and the one in your stories stays as it is.");
+  expect(said(somebody("Mara Quill").notes)).toMatch(/^You already have one with this name\./);
 });
