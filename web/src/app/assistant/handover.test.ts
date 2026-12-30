@@ -211,6 +211,9 @@ test("after a fault at any step the next press goes on, and nobody is there twic
     expect(scenes, fault).toHaveLength(1);
     expect(new Set(scenes[0]!.cast.map(({ piece }) => piece)).size, fault).toBe(2);
     expect(scenes[0]!.cast, fault).toHaveLength(2);
+    // Both events, once each, in the one lorebook that the scene has.
+    expect(scenes[0]!.books, fault).toHaveLength(1);
+    expect(await store.list("lore", scenes[0]!.books[0]), fault).toHaveLength(EVENTS.length);
     const stories = await saved<SavedRoleplay>("chat");
     expect(stories, fault).toHaveLength(1);
     expect(stories[0]!.cast, fault).toHaveLength(2);
@@ -615,26 +618,40 @@ test("a line that may give a secret away has a dot, and nothing waits for it", a
   expect(somebody("Tom Quill").notes.some(({ hasDot }) => hasDot)).toBe(false);
 });
 
-test("everybody new is saved whole at once, and nothing half kept is spoken of meanwhile", async () => {
+test("everybody new is saved whole at once, and the page stands still meanwhile", async () => {
   await write();
+  page.presses.onface(somebody("Mara Quill").id, faces[3]);
+  // One text cannot be saved with the others, so Mara is there in parts for a while.
   const { save, saveAll } = store;
-  const [first, spoken] = [new Map<string, number>(), [] as string[]];
+  const first = new Map<string, number>();
+  let refuses = true;
+  const [before, shown] = [page.story!, [] as (typeof page.story)[]];
   const seen = <A extends unknown[], R>(act: (...all: A) => Promise<R>) => async (...all: A) => {
-    for (const one of [all[0]].flat() as { id: string; collection: string; content: Piece }[])
-      if (one.collection === "character" && !first.has(one.content.name)) first.set(one.content.name, one.content.sections.length);
-    const { scene, people } = page.story!;
-    spoken.push(...[scene, ...people].flatMap(({ notes }) => notes.map(({ text }) => text)).filter((text) => text.includes("wants to change")));
-    return act.apply(store, all);
+    shown.push(page.story);
+    for (const one of [all[0]].flat() as { collection: string; content: Piece }[]) {
+      if (one.collection !== "character") continue;
+      if (one.content.name === "Mara Quill" && one.content.sections.length > 1 && refuses) {
+        refuses = false;
+        throw new Error("No room");
+      }
+      if (!first.has(one.content.name)) first.set(one.content.name, one.content.sections.length);
+    }
+    const saved = await act.apply(store, all);
+    shown.push(page.story);
+    return saved;
   };
   store.save = seen(save);
   store.saveAll = seen(saveAll);
   await page.keep();
+  const inTheEnd = (await saved<Piece>("character")).find(({ name }) => name === "Tom Quill")!;
+  expect(first.get("Tom Quill")).toBe(inTheEnd.sections.length);
+  expect(first.get("Mara Quill")).toBeLessThan(inTheEnd.sections.length);
+  expect(shown.length).toBeGreaterThan(10);
+  for (const one of shown) expect(one).toEqual({ ...before, busy: "keep" });
+  // Then it shows what is there.
   expect(page.story).toMatchObject({ isKept: true });
-  expect(page.story).not.toHaveProperty("problem");
-  const inTheEnd = (await saved<Piece>("character")).map(({ name, sections }) => [name, sections.length]);
-  expect(inTheEnd).toHaveLength(2);
-  expect([...first]).toEqual(inTheEnd);
-  expect(spoken).toEqual([]);
+  expect(page.story).not.toHaveProperty("busy");
+  expect([page.story!.scene, ...page.story!.people].flatMap(({ notes }) => notes.filter(({ id }) => id === "new"))).toEqual([]);
 });
 
 test("if one text cannot be saved, the others of that person are kept, and it says of whom", async () => {
@@ -656,4 +673,34 @@ test("if one text cannot be saved, the others of that person are kept, and it sa
   expect(page.story).not.toHaveProperty("problem");
   expect((await titles()).filter((title) => title === "Habits")).toHaveLength(1);
   expect((await saved<Piece>("character")).map(({ name }) => name).sort()).toEqual(["Mara Quill", "Tom Quill"]);
+});
+
+test("whoever was written after a stranger's text has the marks from the first save on, whatever fails", async () => {
+  for (let round = 0; round <= 20; round++) {
+    const [at, isAfter] = [round >> 1, round % 2 === 1];
+    const fault = `fault ${at} ${isAfter ? "after" : "before"}`;
+    page.close();
+    talk.close();
+    store = new Store();
+    await open();
+    await write();
+    const mara = talk.drafts.all.find(({ title }) => title === "Mara Quill")!;
+    mara.careful = true;
+    let calls = 0;
+    const versions: Piece[] = [];
+    const { save } = store;
+    store.save = async (...all) => {
+      const fails = ++calls === at;
+      if (fails && !isAfter) throw new Error("No room");
+      if (all[0].collection === "character") versions.push(all[0].content as Piece);
+      const id = await save(...all);
+      if (fails) throw new Error("No answer");
+      return id;
+    };
+    for (let press = 0; press < 3; press++) await talk.drafts.keepAll(mara);
+    expect(mara.fields.every(({ state }) => state === "kept"), fault).toBe(true);
+    expect(versions.length, fault).toBeGreaterThan(0);
+    for (const one of versions) expect(one, fault).toMatchObject({ drafted_from_private: true, drafted_from_outside: true });
+    expect(names(await saved<Piece>("character")), fault).toEqual(["Mara Quill"]);
+  }
 });
