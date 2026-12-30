@@ -8,6 +8,7 @@ use ts_rs::TS;
 use crate::memory::text::one_line;
 use crate::prompt::SURPRISE_FORM;
 use crate::roleplay::{Roleplay, Room};
+use crate::thoughts::ThoughtReader;
 use crate::{Aim, Prompt, PromptError, Speaker, build_prompt, estimate_tokens};
 
 /// So many are asked for and kept.
@@ -33,7 +34,8 @@ const MOST_WAITING: usize = 9;
 
 /// The request. `scene` is made for [`crate::story::Audience::Outside`], so it holds every
 /// secret, and it goes only to a model that may read all of it. `waiting` are the texts of
-/// the surprises that have not begun, so that none comes twice. The prompt's
+/// the surprises that have not begun, so that none comes twice. What the user wished for and
+/// secrets that wait never belong in there: no AI is told of those before they begin. The prompt's
 /// `out_of_character` is None, because the answer never becomes a message.
 pub fn ask_to_surprise(
     scene: &Roleplay,
@@ -80,7 +82,14 @@ pub fn read_surprises(answer: &str, waiting: &[Private<String>]) -> Vec<Surprise
         words.map(str::to_lowercase).collect::<Vec<_>>()
     };
     let waiting: Vec<_> = waiting.iter().map(|one| plain(one.expose())).collect();
-    let lines = answer.lines().filter_map(|line| {
+    // Some models think in the answer itself, and can try out a line or two there.
+    let mut thoughts = ThoughtReader::new(true);
+    let mut said = thoughts.push(answer);
+    if thoughts.takes_back() {
+        said.clear();
+    }
+    said.push_str(&thoughts.finish());
+    let lines = said.lines().filter_map(|line| {
         let line = one_line(line, usize::MAX).replace(['[', ']'], "");
         let is_mark = |c: char| c.is_whitespace() || "*#-_`\u{2022}".contains(c);
         let line = line.trim_matches(is_mark);
@@ -204,6 +213,13 @@ mod tests {
             three.map(|(name, text)| (name.into(), text.into())).into();
         let plain = "A muddy dog: A muddy dog runs in and steals the bread.\nThe cousin: Ada, a cousin of Teo's, wants to stay: for a week.\nLost key: The key to the cellar is gone.";
         assert_eq!(read(plain), three);
+        for thoughts in [
+            format!("<think>One: A goat gets into the kitchen.\n</think>\n{plain}"),
+            format!("One: A goat gets into the kitchen.\n</think>\n{plain}"),
+        ] {
+            assert_eq!(read(&thoughts), three);
+        }
+        assert_eq!(read("<think>One: A goat gets into the kitchen."), []);
         let waiting = ["the key to the cellar is gone".to_owned().into()];
         let new = read_surprises(plain, &waiting);
         assert!(new.len() == 2 && new.iter().all(|one| one.name.expose() != "Lost key"));

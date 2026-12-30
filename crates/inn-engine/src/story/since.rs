@@ -373,7 +373,24 @@ pub fn check_lore(story: &Story, own: &[OwnPiece], facts: &[NewFact]) -> Vec<Lor
         is_update(one) && one.state != OwnState::Undone && one.because.iter().all(is_here)
     });
     let checked = ours.filter_map(|one| {
-        let added = added_lines(one.piece_now()?);
+        // A line that an earlier change brought is looked at with that one. Otherwise a
+        // change that only stands above it would go with its memory. One that says nothing
+        // new at all brings what an earlier one had again, also after a no to that.
+        let before = own
+            .iter()
+            .filter(|other| other.piece == one.piece && other.turn < one.turn && is_update(other));
+        let before: Vec<&Piece> = before.filter_map(|other| other.piece_now()).collect();
+        let had: HashSet<&str> = before.iter().copied().flat_map(text_lines).collect();
+        let says_new = text_lines(one.piece_now()?).any(|line| !had.contains(line));
+        let before: HashSet<&str> = before.into_iter().flat_map(added_lines).collect();
+        let all: Vec<&str> = added_lines(one.piece_now()?).collect();
+        let its_own = all.iter().copied().filter(|line| !before.contains(line));
+        let its_own: Vec<&str> = its_own.collect();
+        let added = if its_own.is_empty() && !says_new {
+            all
+        } else {
+            its_own
+        };
         let mut check = LoreCheck {
             change: one.change,
             is_gone: false,
@@ -454,6 +471,11 @@ pub(super) fn is_update(one: &OwnPiece) -> bool {
 pub(super) fn added_lines(piece: &Piece) -> impl Iterator<Item = &str> {
     let sections = piece.sections.iter();
     sections.flat_map(|one| one.text.expose().lines().filter_map(added_line))
+}
+
+fn text_lines(piece: &Piece) -> impl Iterator<Item = &str> {
+    let sections = piece.sections.iter();
+    sections.flat_map(|one| one.text.expose().lines().map(str::trim))
 }
 
 fn added_line(line: &str) -> Option<&str> {

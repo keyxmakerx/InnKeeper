@@ -829,6 +829,35 @@ fn an_event_is_there_only_while_it_runs() {
     assert_eq!(titled("What happens"), line);
     assert_eq!(titled("The truth"), None, "it may be what stands behind it");
     assert_eq!(titled("Secrets"), None);
+    // Whom it names, also where it is no line.
+    let named = |text: String, reader, voice| {
+        let mut story = story.clone();
+        let section = &mut story.books[0].pieces[0].sections[0];
+        (section.text, section.reader) = (text.into(), reader);
+        scene_for(&story, voice).unwrap().event_names
+    };
+    let line = || "Wren breaks her arm.".to_owned();
+    let long = || format!("{}\n{}", line(), "Rain and wind. ".repeat(20));
+    let narrator = Audience::Narrator;
+    assert_eq!(named(line(), Reader::Everyone, narrator), [id(1)]);
+    assert_eq!(named(long(), Reader::Narrator, narrator), [id(1)]);
+    assert!(named(long(), Reader::Nobody, narrator).is_empty());
+    assert!(named(long(), Reader::Everyone, wren()).is_empty());
+    assert!(named("Rain.".to_owned(), Reader::Everyone, narrator).is_empty());
+    // The user's own person too, but not for what is only theirs.
+    let persona = scene_for(&story, narrator).unwrap().persona;
+    let own = |text: &str| named(text.to_owned(), Reader::Everyone, narrator);
+    let by_name = format!("{} wins a prize.", persona.name);
+    for text in [
+        "I fall into the river.",
+        "It hits me.",
+        "{{user}} falls.",
+        &by_name,
+    ] {
+        assert_eq!(own(text), [persona.id], "{text}");
+    }
+    assert_eq!(own("I push Wren in."), [id(1), persona.id]);
+    assert!(own("My sister turns up in this rain.").is_empty());
     let mut off = story.clone();
     off.roleplay.books.clear();
     assert_eq!(begins(&off, Audience::Narrator), None);
@@ -1931,6 +1960,10 @@ fn a_secret_is_kept_until_an_event_brings_it_out() {
     // Nobody hides anything beside the story.
     let outside = scene_for(&story, Audience::Outside).unwrap();
     assert!(!format!("{:?}", outside.cast[0].card.description).contains("keeps it so"));
+
+    let mut off = story.clone();
+    off.roleplay.books.clear();
+    lacks(&sent(&off, wren()), &["keeps it so"]);
 
     story.branch[0].events = vec![inn_protocol::EventChange {
         event: id(21),

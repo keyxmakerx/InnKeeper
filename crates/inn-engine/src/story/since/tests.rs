@@ -362,7 +362,7 @@ fn a_line_goes_out_of_a_persons_own_version_too() {
         }
     }
     // Undone by the person.
-    let mut undone = own.clone();
+    let mut undone = own.to_vec();
     undone[0].state = OwnState::Undone;
     assert!(!text(&story, &undone, facts, 1).contains("Since then"));
 
@@ -443,4 +443,74 @@ fn notes_of_ones_own_are_not_sent_and_stay_in_the_text() {
     // Nothing is left to ask about.
     story.books[0].pieces[0].sections[0].text = note.to_owned().into();
     assert!(ask_about_lore(&story, &[], &[fallen()]).is_empty());
+}
+
+#[test]
+fn a_change_does_not_go_with_the_memory_of_an_earlier_one() {
+    let mut story = story();
+    let below = written(&story, fallen(), &writing()).remove(0);
+    story.books[0].pieces[0] = below.piece_now().unwrap().clone();
+    let ferry = fact("At the gorge in Hask a bridge of ropes hangs now.", &[103]);
+    let asked = ask_about_lore(
+        &story,
+        std::slice::from_ref(&below),
+        std::slice::from_ref(&ferry),
+    );
+    let more = Writing {
+        ids: (300..320).map(id).collect(),
+        ..writing()
+    };
+    let own = std::slice::from_ref(&below);
+    let mut above = lore_since(&story, own, &asked, &likely(YES), &more).remove(0);
+    above.turn = below.turn + 1;
+    let own = [below, above];
+    let gone = |facts: &[NewFact]| -> Vec<bool> {
+        let checks = check_lore(&story, &own, facts);
+        checks.iter().map(|one| one.is_gone).collect()
+    };
+    assert_eq!(gone(&[fallen(), ferry.clone()]), [false, false]);
+    assert_eq!(gone(std::slice::from_ref(&ferry)), [true, false]);
+    assert_eq!(gone(&[fallen()]), [false, true]);
+    // Once the first is undone, the second still stays, and one that says the same again
+    // does not hold.
+    let mut undone = own.to_vec();
+    undone[0].state = OwnState::Undone;
+    let mut again = own[0].clone();
+    again.change = id(399);
+    again.turn = own[1].turn + 1;
+    undone.push(again);
+    let checks = check_lore(&story, &undone, std::slice::from_ref(&ferry));
+    let gone_now: Vec<bool> = checks.iter().map(|one| one.is_gone).collect();
+    assert_eq!(gone_now, [false, true]);
+    // The line itself is left out all the same.
+    let stands = lore_that_stands(&story, &own, &[ferry]);
+    let text = stands[1].piece_now().unwrap().sections[0].text.expose();
+    assert!(
+        text.contains("ropes") && !text.contains("has fallen"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_change_that_brings_no_line_of_a_memory_stands_without_one() {
+    let story = story();
+    let below = written(&story, fallen(), &writing()).remove(0);
+    let mut above = below.clone();
+    (above.id, above.change, above.turn) = (id(390), id(391), below.turn + 1);
+    let mut piece = below.piece_now().unwrap().clone();
+    let more = section(999, "What has changed", "It is guarded.", Reader::Narrator);
+    piece.sections.push(more);
+    above.now = OwnContent::Piece(Box::new(piece));
+    let own = [below, above];
+    let gone = |facts: &[NewFact]| -> Vec<(bool, usize)> {
+        let checks = check_lore(&story, &own, facts);
+        let checks = checks.iter();
+        checks.map(|one| (one.is_gone, one.unaware.len())).collect()
+    };
+    assert_eq!(gone(&[]), [(true, 0), (false, 0)]);
+    let secret = NewFact {
+        known_by: Some(vec![id(PERSONA)]),
+        ..fallen()
+    };
+    assert_eq!(gone(&[secret]), [(false, 1), (false, 0)]);
 }

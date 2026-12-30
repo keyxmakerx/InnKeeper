@@ -27,11 +27,13 @@ use crate::macros::without_notes;
 use crate::map::{DrawnWay, WayEnd};
 use crate::memory::recall::NEWEST;
 use crate::memory::text::words;
+use crate::nickname::has_one_of;
 use crate::players::{plain_piece, told_apart, without_macros};
 use crate::roleplay::listed;
 use crate::talk::is_told_no;
 use crate::text::{estimate_tokens, find_word};
 use crate::tuning::voices;
+use crate::turns::{name_words, named_in};
 use crate::{
     Card, DepthNote, Line, LorePiece, Macros, Member, ModelRef, ModelSettings, ModelSource,
     NoteRole, Persona, PlacedText, Presence, Roleplay, Speaker, Spot, private_debug,
@@ -299,6 +301,7 @@ pub fn scene_for(story: &Story, voice: Audience) -> Option<Roleplay> {
         event_waits: false,
         event_begins: None,
         event_secret_of: None,
+        event_names: Vec::new(),
         chosen: None,
         more_to_come: false,
         again: false,
@@ -327,7 +330,34 @@ pub fn scene_for(story: &Story, voice: Audience) -> Option<Roleplay> {
     let waiting = waiting.filter(|_| voice == Audience::Narrator && asked_by.is_none());
     scene.event_begins = waiting.and_then(|event| telling.in_a_line(event));
     scene.event_secret_of = waiting.and_then(|event| telling.secret_of(event));
+    let of_the_cast = waiting.filter(|_| scene.event_secret_of.is_none());
+    if let Some(text) = of_the_cast.and_then(|event| telling.all_of(event)) {
+        let mut stage = scene.cast.iter().filter(|member| member.on_stage());
+        let char = match (stage.next(), stage.next()) {
+            (Some(only), None) => only.name(),
+            _ => "",
+        };
+        let text = scene.macros(char).expand(&text);
+        scene.event_names = named_in(&text, &scene.cast);
+        if is_about(&scene.persona, &text) {
+            scene.event_names.push(scene.persona.id);
+        }
+    }
     Some(scene)
+}
+
+/// Whether the user's own person is in a text that the user may have written as "I". "My"
+/// is not enough: when "my sister" turns up, it happens to her.
+fn is_about(persona: &Persona, text: &str) -> bool {
+    const THEMSELVES: [&str; 10] = [
+        "i", "me", "myself", "we", "us", "ich", "mich", "mir", "wir", "uns",
+    ];
+    let small = text.to_lowercase();
+    let name = persona.name.trim().to_lowercase();
+    let mut words = (THEMSELVES.into_iter())
+        .chain([name.as_str()])
+        .chain(name_words(&name));
+    words.any(|word| find_word(&small, word).is_some()) || has_one_of(text, &persona.nicknames)
 }
 
 /// Something of the story that a voice was not given.
@@ -1044,7 +1074,9 @@ impl<'a> Telling<'a> {
 
     /// Whether an event brings this section out one day, or has done so.
     fn comes_out(&self, piece: &Piece, section: &Section) -> Option<Secret> {
-        let events = self.story.books.iter().flat_map(|from| &from.pieces);
+        // Of a book that was taken off the story nothing comes out any more.
+        let events = self.books_here().into_iter();
+        let events = events.flat_map(|(from, _)| &from.pieces);
         let mut events = events.filter(|event| {
             let reveals = event.plan.as_ref().and_then(|plan| plan.reveals);
             reveals.is_some_and(|one| one.piece == piece.id && one.section == section.id)
@@ -1061,7 +1093,8 @@ impl<'a> Telling<'a> {
 
     /// Whose secret it is that this event brings out.
     fn secret_of(&self, event: Uuid) -> Option<String> {
-        let mut events = self.story.books.iter().flat_map(|from| &from.pieces);
+        let events = self.books_here().into_iter();
+        let mut events = events.flat_map(|(from, _)| &from.pieces);
         let event = events.find(|one| one.id == event)?;
         let whose = event.plan.as_ref()?.reveals?.piece;
         let mut people = self.story.characters.iter();
@@ -1530,6 +1563,22 @@ impl<'a> Telling<'a> {
             }
             _ => "(no character knows this) ".to_owned(),
         }
+    }
+
+    /// All that the narrator may read of an event.
+    fn all_of(&self, event: Uuid) -> Option<String> {
+        let mut books = self.books_here().into_iter();
+        let piece = books.find_map(|(from, _)| from.pieces.iter().find(|one| one.id == event))?;
+        let mut all = called(piece).to_owned();
+        let summary = readable_summary(piece, self.voice);
+        let sections = piece.sections.iter();
+        let sections = sections.filter(|section| section.reader != Reader::Nobody);
+        let sections = sections.map(|section| section.text.expose().as_str());
+        for text in summary.into_iter().chain(sections) {
+            all.push('\n');
+            all.push_str(text);
+        }
+        Some(all)
     }
 
     /// What happens in an event, where that is all in one line that the narrator may read.

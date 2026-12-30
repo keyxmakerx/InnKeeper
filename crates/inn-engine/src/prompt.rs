@@ -273,21 +273,30 @@ const GESTURE: &str = "Most lines are only the words. When {{char}} does somethi
 /// After a line with a gesture, or every line gets one.
 const NO_GESTURE: &str = "This time leave out every gesture and look: begin with the first word said, and tell nothing else. Only if {{char}} now hands something over or goes somewhere, that goes before the words in *stars*, in six words at most.";
 const TALK_NARRATOR: &str = "[Tell it in a few plain, everyday words, without comparisons or clever remarks, and stop where somebody can answer.]";
-const BESIDE_CUE: &str = "[Write the narrator's next passage, as the narrator only: the place, sounds, things, what comes from outside, what strangers say and do. Others write {{others}}: leave out what these say and do now.]";
+/// Behind each cue of a narrator beside a cast. "Leave out what these say and do now" did
+/// not hold: of 24 passages, one large model spoke for the cast in 11 and another in 4.
+/// With this both did in none.
+const APART: &str = " Others write {{others}}. In this passage none of them says a word, moves or comes in. Only strangers may speak in it.";
+/// In its place when they do have to move: something passes, or an event has just begun that
+/// names one of them. With the other words one large model left out what happens to them in 3
+/// of 8 such events.
+const APART_MOVES: &str = " Others write {{others}}: leave out what these say and do now.";
+const BESIDE_CUE: &str = "[Write the narrator's next passage, as the narrator only: the place, sounds, things, what comes from outside, what strangers say and do.{{apart}}]";
 /// In its place when the user has just said something to nobody who is there by name.
 /// Asked for the place and its sounds first, a small model let the stranger answer in words
 /// in 1 of 36 replies, and with this in 12.
-const BESIDE_ANSWER: &str = "[Write the narrator's next passage, as the narrator only. {{user}} has just said something out loud. If it was to somebody other than {{cast}}, write what that person answers, word for word in quotation marks, and what they do meanwhile. Otherwise tell in a sentence or two what can be seen and heard around them. Others write {{others}}: leave out what these say and do now.]";
+const BESIDE_ANSWER: &str = "[Write the narrator's next passage, as the narrator only. {{user}} has just said something out loud. If it was to somebody other than {{cast}}, write what that person answers, word for word in quotation marks, and what they do meanwhile. Otherwise tell in a sentence or two what can be seen and heard around them.{{apart}}]";
 /// In place of both when an event has just begun of which only a line is known. With the
 /// line alone in the background a small model let 8 of 24 such events happen, such as "my
 /// sister turns up", and with this nearly all. The second is for a model that plays
 /// everybody: "In your next reply this happens" it took for something said or long past.
-const BESIDE_BEGINS: &str = "[Write the narrator's next passage, as the narrator only. {{begins}} Tell it so plainly{{plainly}} Others write {{others}}: leave out what these say and do now.]";
+const BESIDE_BEGINS: &str = "[Write the narrator's next passage, as the narrator only. {{begins}} Tell it so plainly{{plainly}}{{apart}}]";
 const BEGINS: &str = "[Go on with the story. {{begins}} Tell it first, as the narrator and not in anybody's words, so plainly{{plainly}}]";
 const NEW: &str = "Now something new comes in, right here and in front of everybody: \u{201c}{{event}}\u{201d}{{whose}}. Nobody has said it or knew of it.";
 /// In place of these for somebody's secret. Told only that something shows it, small models
 /// laid down a letter that nobody opened.
-const BESIDE_OUT: &str = "[Write the narrator's next passage, as the narrator only. {{begins}} Others write {{others}}: leave out what these say and do now.]";
+const BESIDE_OUT: &str =
+    "[Write the narrator's next passage, as the narrator only. {{begins}}{{apart}}]";
 const OUT: &str = "[Go on with the story. {{begins}}]";
 const COMES_OUT: &str = "Right here a secret of {{whose}}'s comes out in front of everybody: \u{201c}{{event}}\u{201d}. Somebody from outside comes in and says it aloud, or it stands in something that everybody can read. Write down the very words that are said or read, with the name {{whose}} and all of the secret in them, so that nobody has to guess. Leave open what {{whose}} answers.";
 const PLAINLY: &str = " that everybody here knows what has happened: who or what it is, by name, and what they are to {{user}}. Make up whatever is missing, so that it fits this place, and leave open how it goes on.";
@@ -1603,7 +1612,17 @@ impl Build<'_> {
     /// By name, because a model goes on as the narrator's earlier passages did,
     /// also where those spoke for everyone.
     fn beside_cue(&self, answers: bool) -> String {
-        if let Some(cue) = self.event_cue(BESIDE_BEGINS, BESIDE_OUT) {
+        let user = std::iter::once(self.scene.persona.id);
+        let mut there = user.chain(self.on_stage().map(|one| one.id));
+        let happens_to_them = there.any(|one| self.scene.event_names.contains(&one));
+        self.beside_cue_when(answers, happens_to_them || self.passes())
+    }
+
+    fn beside_cue_when(&self, answers: bool, they_move: bool) -> String {
+        let apart = if they_move { APART_MOVES } else { APART };
+        let [begins, comes_out] =
+            [BESIDE_BEGINS, BESIDE_OUT].map(|cue| cue.replace("{{apart}}", apart));
+        if let Some(cue) = self.event_cue(&begins, &comes_out) {
             return cue;
         }
         let user = self.scene.persona.name.as_str();
@@ -1616,7 +1635,8 @@ impl Build<'_> {
             (true, true) => BESIDE_ANSWER.replace("{{cast}}", "themselves"),
             (true, false) => BESIDE_ANSWER.replace("{{cast}}", &cast),
         };
-        cue.replace("{{user}}", &plain_name(user))
+        cue.replace("{{apart}}", apart)
+            .replace("{{user}}", &plain_name(user))
             .replace("{{others}}", &others)
     }
 
@@ -1654,19 +1674,17 @@ impl Build<'_> {
         Some(cue.replace("{{event}}", event))
     }
 
-    /// What the longer one needs beyond the one in the closing words. Kept free in every
+    /// What the longest one needs beyond the one in the closing words. Kept free in every
     /// turn, so that the cut stays whoever is spoken to.
     fn beside_room(&self) -> usize {
         if !self.is_beside() {
             return 0;
         }
-        let [usual, answers] = [false, true].map(|is| estimate_tokens(&self.beside_cue(is)));
-        let sent = if self.may_ask_a_stranger() {
-            answers
-        } else {
-            usual
-        };
-        usual.max(answers).saturating_sub(sent)
+        let all = [(false, false), (true, false), (false, true), (true, true)];
+        let most = all.map(|(answers, moves)| self.beside_cue_when(answers, moves));
+        let most = most.iter().map(|cue| estimate_tokens(cue)).max();
+        let sent = estimate_tokens(&self.beside_cue(self.may_ask_a_stranger()));
+        most.unwrap_or_default().saturating_sub(sent)
     }
 
     /// Whether the user has just said something, and named nobody who is there.
@@ -5627,7 +5645,7 @@ mod tests {
         assert_eq!(prompt.stop.len(), 2, "Sam and Character 2");
         assert!(!sent.contains("[Next: narrator]"));
         // Told last, by name, whom to leave alone.
-        assert!(sent.contains("Others write Sam, Wren and Teo: leave out what these say"));
+        assert!(sent.contains("Others write Sam, Wren and Teo. In this passage none of them says"));
         assert!(sent.contains("If it was to somebody other than Wren and Teo, write what"));
 
         // The characters keep their own voices and are told of the narrator.
@@ -5666,7 +5684,16 @@ mod tests {
         let told = "everybody: \u{201c}my sister turns 'up') for Sam\u{201d}, where \u{201c}my\u{201d} and \u{201c}I\u{201d} mean Sam. Nobody";
         assert!(sent.contains(told), "{sent}");
         assert!(sent.contains("what they are to Sam.") && !sent.contains("If it was to somebody"));
-        assert!(sent.contains("Others write Sam, Wren and Teo: leave out"));
+        assert!(sent.contains("Others write Sam, Wren and Teo. In this passage none"));
+        // One of them is in it, so that they may move.
+        let mut about = scene.clone();
+        about.event_names = vec![id(1)];
+        let sent = all(&build(&about, 0, ROOMY));
+        assert!(sent.contains("Others write Sam, Wren and Teo: leave out what these say"));
+        about.cast[0].place = Presence::Away;
+        assert!(all(&build(&about, 0, ROOMY)).contains("In this passage none"));
+        about.event_names = vec![about.persona.id];
+        assert!(all(&build(&about, 0, ROOMY)).contains("Others write Sam and Teo: leave out"));
         // What nobody wrote as "I" is not theirs.
         scene.event_begins = Some("A storm.".into());
         let told = "everybody: \u{201c}A storm\u{201d}. Nobody";
@@ -5892,7 +5919,7 @@ mod tests {
             let sent = all(&after(&scene, by_user(said), ROOMY));
             assert!(sent.contains(answers) && !sent.contains(BESIDE_WHAT));
             assert!(sent.contains("other than Ilse Ruck and Pelle,"));
-            assert!(sent.contains("Others write Sam, Ilse Ruck and Pelle: leave out"));
+            assert!(sent.contains("Others write Sam, Ilse Ruck and Pelle. In this passage none"));
         }
         // Whoever is there by name answers for themselves, and nobody was spoken to here.
         for last in [
@@ -6250,6 +6277,8 @@ mod tests {
             assert!(now.contains(passes) && now.contains(STAMP_LATER));
             assert!(!now.contains(STAMP_CUE) && !now.contains("In a talk"));
             assert!(!now.contains(BESIDE_WHAT));
+            // They do move then.
+            assert!(!now.contains("none of them says a word, moves"));
             assert!(now.find(passes) < now.find(STAMP_LATER));
             assert!(!now.contains(TALK_NARRATOR.split('.').next().unwrap()));
         }
