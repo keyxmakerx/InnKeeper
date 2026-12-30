@@ -1363,18 +1363,27 @@ impl Build<'_> {
     /// Whether speech stands in quotation marks here. The first message that shows it
     /// decides, so one quoted word later on changes nothing: many stories begin with the
     /// narrator, where nobody speaks yet. A character who writes `*She waves.* Come in!`
-    /// has none.
+    /// has none. Until a character has written something they are asked for, or a small
+    /// model leaves them out and nobody can tell speech from the rest.
     fn is_in_quotes(&self) -> bool {
-        let heard = self.scene.messages_for(self.voice).map(|(_, line)| line);
-        heard
-            .filter(|line| line.aside().is_none())
-            .find_map(|line| {
-                let is_quoted = line.text.contains(['"', '\u{201c}', '\u{201e}', '\u{ab}']);
-                let is_starred =
-                    matches!(line.from, Speaker::Character(_)) && line.text.contains('*');
-                (is_quoted || is_starred).then_some(is_quoted)
-            })
-            .unwrap_or(false)
+        let mut is_new = true;
+        for (_, line) in self.scene.messages_for(self.voice) {
+            if line.aside().is_some() {
+                continue;
+            }
+            if line.text.contains(['"', '\u{201c}', '\u{201e}', '\u{ab}']) {
+                return true;
+            }
+            let is_character = matches!(line.from, Speaker::Character(_));
+            // Or the narrator speaks for them all.
+            let is_theirs =
+                is_character || (line.from == Speaker::Narrator && self.scene.one_voice());
+            if is_theirs && line.text.contains('*') {
+                return false;
+            }
+            is_new &= !is_character;
+        }
+        is_new
     }
 
     /// What the user wrote for the level of this story, or nothing. Who is asked
@@ -3690,10 +3699,11 @@ mod tests {
     #[test]
     fn a_single_character_needs_no_names() {
         let mut scene = scene(&["Ilse"]);
+        let asked = TALK_ILSE.replace("sentences,", "sentences in quotation marks,");
         scene.branch = vec![line(Speaker::User, "Hello.")];
         assert_eq!(
             text(&build(&scene, 1, ROOMY), 1),
-            format!("Hello.\n\n{TALK_ILSE}")
+            format!("Hello.\n\n{asked}")
         );
         // The very first message of a roleplay.
         scene.branch.clear();
@@ -3701,7 +3711,7 @@ mod tests {
         assert_eq!(prompt.first_line, None);
         assert_eq!(
             text(&prompt, 1),
-            format!("[Go on with the scene.]\n\n{TALK_ILSE}")
+            format!("[Go on with the scene.]\n\n{asked}")
         );
     }
 
@@ -5909,6 +5919,12 @@ mod tests {
                 ],
                 false,
             ),
+            // No character has written anything yet.
+            (vec![(Speaker::Narrator, "It is Monday.")], true),
+            (vec![(Speaker::User, "*I sit down.*")], true),
+            (vec![(Speaker::User, "*I wave.* Hello.")], true),
+            // Messages as on a phone, without any sign.
+            (vec![(ilse, "Come in!")], false),
             // What the user does in asterisks says nothing about the others.
             (
                 vec![
@@ -5925,6 +5941,15 @@ mod tests {
             assert_eq!(told, has, "{story:?}");
             assert_eq!(sent.contains(IN_QUOTES), has, "{story:?}");
             assert!(!sent.contains("{{"));
+        }
+        // The narrator speaks for them all, without any.
+        scene.narrator.style = NarratorStyle::VoicesEveryone;
+        for (text, has) in [("*Ilse waves.* Come in!", false), ("It is Monday.", true)] {
+            scene.branch = vec![
+                line(Speaker::Narrator, text),
+                line(Speaker::User, "Hello there."),
+            ];
+            assert_eq!(all(&build(&scene, 0, ROOMY)).contains(IN_QUOTES), has);
         }
     }
 
