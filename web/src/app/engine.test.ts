@@ -152,7 +152,7 @@ test("our own lines come out of a streamed reply", () => {
     chat_seed: 1,
     turn_seed: 2,
   };
-  const reader = engine.readReply(scene, "narrator");
+  const reader = engine.readReply(scene, "narrator", []);
   const shown = ["[Now: Day 3 | The", " bakery]\n", "Hm.", "\n[Next: Sam]"].map(reader.push);
   expect(shown).toEqual(["", "", "Hm.", ""]);
   expect(reader.finish()).toEqual({
@@ -166,6 +166,7 @@ test("our own lines come out of a streamed reply", () => {
     agreed: [],
     thought: false,
     unsure: false,
+    cut: [],
   });
   expect(engine.typedOutOfCharacter("((slower))")).toBe("slower");
   expect(engine.typedOutOfCharacter("Slower.")).toBeUndefined();

@@ -15,6 +15,7 @@ import { readNotes, saveChoices, saveFollow, saveLink } from "../library/notes";
 import { bookmarks } from "../together/book";
 import { readLevels, saveLevel } from "../levels/levels.svelte";
 import { Taste } from "../taste/taste.svelte";
+import { Tired } from "../tired/tired.svelte";
 import { newRecoveryCode, createVault, type Place, toBase64 } from "../vault";
 import { initSync } from "../../wasm/inn_wasm";
 import type { Collection } from "../../protocol/Collection";
@@ -25,12 +26,13 @@ import third from "./stored/0.1.0-beta.3.json";
 import fourth from "./stored/0.1.0-beta.4.json";
 import fifth from "./stored/0.1.0-beta.5.json";
 import sixth from "./stored/0.1.0-beta.6.json";
+import notAgain from "./stored/0.1.0-beta.8-not-again.json";
 
 // The kinds of records that only the page knows. What people have stored has to open
 // in every later version, so never edit the files in `stored`: something new goes into a
 // file of its own beside them. `crates/inn-engine/tests/stored.rs` has the other kinds.
 
-const stored = [...first, ...third, ...fourth, ...fifth, ...sixth];
+const stored = [...first, ...third, ...fourth, ...fifth, ...sixth, ...notAgain];
 const id = (number: number) => `00000000-0000-4000-8000-${String(number).padStart(12, "0")}`;
 const contentOf = (number: number) => stored.find((one) => one.id === id(number))!.content;
 
@@ -49,7 +51,7 @@ function store() {
       return id;
     },
     subscribe: () => () => {},
-    idFor: async (what: string) => (what === "levels" ? id(200) : crypto.randomUUID()),
+    idFor: async (what: string) => (({ levels: id(200), not_again: id(210) })[what] ?? crypto.randomUUID()),
   } as unknown as Data;
   const now = (number: number) => {
     const item = all.get(id(number));
@@ -137,6 +139,17 @@ test("what the user wants in stories of a level", async () => {
   await saveLevel(data, "sfw", sfw);
   expect(now(200)).not.toBe(contentOf(200));
   expect(now(200)).toEqual(contentOf(200));
+});
+
+test("words that nobody may open with any more", async () => {
+  const { data, now } = store();
+  const tired = new Tired(data);
+  await tired.loaded;
+  expect(tired.phrases).toEqual((contentOf(210) as { phrases: string[] }).phrases);
+  tired.remove("Not on it");
+  await vi.waitFor(() => expect(now(210)).not.toBe(contentOf(210)));
+  expect(now(210)).toEqual(contentOf(210));
+  tired.close();
 });
 
 test("one's place in a story with others", async () => {
