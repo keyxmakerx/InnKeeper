@@ -280,6 +280,26 @@ test("whoever goes with the message at which a secret comes out does not learn i
   expect(starts(who.Osric.character)).toBe(false);
 });
 
+test("what no AI may read is not told when a secret comes out", async () => {
+  const note = "{{// My own note.}}";
+  for (const [changed, told] of [
+    [{ text: "My own note.", reader: "nobody" as const }, undefined],
+    [{ text: note }, undefined],
+    [{ text: `${SECRET}${note}` }, SECRET],
+  ] as const) {
+    const inn = await playInn();
+    const { story, who, playing } = inn;
+    await wishFor(story, SECRET, "soon", who.Osric.character);
+    const [event] = wishes(inn);
+    const { section } = event!.plan!.reveals!;
+    await story.changeHere(who.Osric.character, (now) => ({ ...now, sections: now.sections.map((one) => (one.id === section ? { ...one, ...changed } : one)) }));
+    expect(await addEvents(playing, story.branch.at(-1)!, [{ event: event!.id, change: "started" }])).toBe(true);
+    await later(200);
+    const kept = playing.memory.shown().flatMap(({ versions }) => versions.map(({ wording }) => wording));
+    expect(kept.filter(({ pieces }) => pieces.includes(event!.id)).map(({ text }) => text)).toEqual(told ? [told] : []);
+  }
+});
+
 test("a second try after a lost answer makes no second wish", async () => {
   const inn = await playInn();
   const { story, store, who } = inn;

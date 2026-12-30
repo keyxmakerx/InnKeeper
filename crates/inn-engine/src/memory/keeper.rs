@@ -719,6 +719,10 @@ impl Keeper {
                     present.retain(|who| among.contains(who));
                 }
                 let fact = Fact::of_event(event, &outcome, &present, memory, lasting);
+                // All of it was the author's own note.
+                if fact.wording.text.is_empty() {
+                    return Touched::default();
+                }
                 book.add_outcome(new_id(), message.at.clone(), vec![fact], new_id)
             }
         }

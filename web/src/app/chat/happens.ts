@@ -62,7 +62,8 @@ export const eventsIn = ({ pieces, books }: Pick<Moment, "pieces" | "books">): P
 function secretOf(story: Story, plan: Plan<string> | null | undefined): Outcome<string> | undefined {
   const { piece, section } = plan?.reveals ?? {};
   const secret = piece && story.pieces.get(piece)?.sections.find(({ id }) => id === section);
-  if (!secret || !secret.text.trim()) return undefined;
+  // What no AI may read stays so.
+  if (!secret || secret.reader === "nobody" || !secret.text.trim()) return undefined;
   return { id: secret.id, point: secret.text, fact: "", watched: false, unnoticed: false };
 }
 

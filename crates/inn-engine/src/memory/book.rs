@@ -9,6 +9,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use super::request::Message;
+use crate::macros::without_notes;
 use crate::private_debug;
 
 /// A message as memory sees it. `revision` must change when the text of the
@@ -401,7 +402,9 @@ impl Fact {
             kind: Kind::Event,
             wording: Wording {
                 title: String::new(),
-                text: crate::story::remembered(outcome).to_owned(),
+                text: without_notes(crate::story::remembered(outcome))
+                    .trim()
+                    .to_owned(),
                 about: Vec::new(),
                 pieces: vec![event.to_string()],
                 keywords: Vec::new(),
