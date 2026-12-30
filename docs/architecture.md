@@ -1116,7 +1116,8 @@ still there for the next one. Without a narrator only the character is told.
 "Surprise me" lets an AI make up three such events. It is one request for each press, to the
 model that answers beside the story, because it reads the whole story with its secrets. The
 answer is three lines, each a title and one sentence, read by fixed rules and saved covered.
-What waits already goes along, so that nothing comes twice. It says how tame a story for
+Of what waits only the surprises go along, so that none comes twice: nothing that the person
+wished for, and no secret. It says how tame a story for
 every reader is, and nothing about any other level.
 
 When a story is sent to somebody or published, an event of this story alone that has not

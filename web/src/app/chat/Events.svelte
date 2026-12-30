@@ -10,10 +10,11 @@
   import Row from "../../ui/Row.svelte";
   import { dayParts, isOver, whenInStory } from "../../ui/plan";
   import { planValue } from "../characters/story/values";
-  import { isOnlyHere, LONGEST, mayHaveSecrets, takeOut, titleOf, WHEN, type When, whenOf, wishFor } from "./encounters";
+  import { isOnlyHere, isSurprise, LONGEST, mayHaveSecrets, takeOut, titleOf, WHEN, type When, whenOf, wishFor } from "./encounters";
   import { addEvents, eventsIn, hasNothingToSay, todayIn, waitsFor } from "./happens";
   import type { Playing } from "./playing.svelte";
   import { storyOf } from "./scene";
+  import SurpriseMe from "./SurpriseMe.svelte";
 
   let { playing }: { playing: Playing } = $props();
   const { story } = $derived(playing);
@@ -37,6 +38,12 @@
     const state = stateOf(piece);
     return typeof state === "object" && "running" in state;
   };
+
+  /** Surprises that an AI made up for this story, and none of them is still to come. */
+  const allOver = $derived.by(() => {
+    const made = events.filter((piece) => isSurprise(story, piece));
+    return made.length > 0 && made.every((piece) => stateOf(piece) !== "not_started" && !isRunning(piece));
+  });
 
   /** Spoilers that the user has chosen to look at. */
   let seen = $state<string[]>([]);
@@ -145,6 +152,8 @@
     {#if unsaved}That could not be saved. Try it again.
     {:else if undo}Taken out. <Button small icon="undo" onclick={bringBack}>Undo</Button>{/if}
   </p>
+
+  <SurpriseMe {playing} {allOver} />
 
   {#if events.length > 0}
     <h3>What is planned</h3>

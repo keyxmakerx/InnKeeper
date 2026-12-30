@@ -5,11 +5,10 @@
 
 <script lang="ts">
   import { onDestroy, untrack } from "svelte";
-  import Button from "../../ui/Button.svelte";
-  import Dialog from "../../ui/Dialog.svelte";
   import StoryNote from "../../ui/StoryNote.svelte";
   import { typedOutOfCharacter } from "../../engine";
   import type { Models } from "../ai/mine.svelte";
+  import AllowService from "../chat/AllowService.svelte";
   import type { Playing } from "../chat/playing.svelte";
   import { Suggesting } from "./suggesting.svelte";
 
@@ -45,7 +44,6 @@
   $effect(() => {
     offer = isFree ? { label, onclick: press } : undefined;
   });
-  let allowing = $state(false);
 
   $effect(() => {
     void playing.draft;
@@ -77,9 +75,7 @@
     onback();
   };
   async function allow() {
-    allowing = true;
     await suggesting.allow();
-    allowing = false;
     if (document.activeElement === document.body) onback();
   }
 </script>
@@ -110,34 +106,11 @@
   </div>
 {/if}
 
-<!-- Nothing has been sent yet. -->
-<Dialog
-  title="May this AI service read the story?"
-  bind:open={() => asking !== undefined, (open) => open || (suggesting.asking = undefined)}
->
-  {#if asking}
-    <p>
-      Your suggestion would come from <strong>{asking.name}</strong>, which is run by
-      <strong>{asking.service}</strong>.
-    </p>
-    <p>
-      If you allow it, it may be sent anything in this story that an AI may read, also for the
-      characters, the narrator and the Ledger. Each time it gets only what is needed. Whoever runs
-      it can read what it is sent.
-    </p>
-  {/if}
-  {#snippet actions()}
-    <Button onclick={() => (suggesting.asking = undefined)}>Not now</Button>
-    <Button look="main" busy={allowing} onclick={allow}>Allow for this story</Button>
-  {/snippet}
-</Dialog>
+<AllowService {asking} what="Your suggestion" onallow={allow} onclose={() => (suggesting.asking = undefined)} />
 
 <style>
   .about {
     --mut: var(--about);
     --acc: var(--about);
-  }
-  p + p {
-    margin-top: 0.8em;
   }
 </style>
