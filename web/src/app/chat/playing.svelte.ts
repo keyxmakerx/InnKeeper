@@ -2360,7 +2360,11 @@ export class Playing {
     if (typeof speaker === "string") return text;
     const others = [roleplay.playing, ...roleplay.cast.map(({ piece }) => piece)]
       .filter((id) => id !== speaker.character)
-      .flatMap((id) => pieces.get(id)?.name ?? []);
+      .flatMap((id) => {
+        const piece = pieces.get(id);
+        // One of their nicknames can be the speaker's first name.
+        return piece ? [piece.name, ...(piece.nicknames ?? [])] : [];
+      });
     return tidyReply(text, this.story.nameOf(speaker), others);
   }
 }
