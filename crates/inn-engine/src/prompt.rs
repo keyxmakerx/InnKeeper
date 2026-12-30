@@ -231,9 +231,10 @@ const MOOD_EVERY: usize = 3;
 const MOOD_ROOM: usize = 30;
 /// Near the end, because in a long talk the old messages count more than what stands at
 /// the top.
-const TALK: &str = "[In a talk, write mostly talk: short everyday sentences{{quotes}}, the way {{char}} would say them out loud, beginning with the answer and not with words that were just said to them, and at most one small thing they do, in {{few}}. Nobody tries to sound witty, wise or mysterious: an ordinary answer is best.{{earlier}} In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]";
-/// Asked to begin with the answer, a small model left them out. Only where the story has
-/// them.
+const TALK: &str = "[In a talk, write mostly talk: short everyday sentences{{quotes}}, the way {{char}} would say them out loud, and at most one small thing they do, in {{few}}. Nobody tries to sound witty, wise or mysterious: an ordinary answer is best.{{earlier}} In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]";
+/// What begins speech.
+const QUOTE_MARKS: [char; 4] = ['"', '\u{201c}', '\u{201e}', '\u{ab}'];
+/// A small model leaves them out otherwise.
 const QUOTED: &str = " in quotation marks";
 /// How long a gesture is in `TALK`. Somebody who talks grandly by their card lost it with
 /// the first, so they keep the second.
@@ -1371,7 +1372,7 @@ impl Build<'_> {
             if line.aside().is_some() {
                 continue;
             }
-            if line.text.contains(['"', '\u{201c}', '\u{201e}', '\u{ab}']) {
+            if line.text.contains(QUOTE_MARKS) {
                 return true;
             }
             let is_character = matches!(line.from, Speaker::Character(_));
@@ -1383,7 +1384,20 @@ impl Build<'_> {
             }
             is_new &= !is_character;
         }
-        is_new
+        is_new && self.examples_in_quotes()
+    }
+
+    /// Whoever has written nothing yet goes by the example lines on their card.
+    fn examples_in_quotes(&self) -> bool {
+        let all = self.scene.one_voice().then_some(&self.scene.cast);
+        let all = all.into_iter().flatten().filter(|member| member.on_stage());
+        let mut cards = self.speaker.into_iter().chain(all);
+        let shows = cards.find_map(|member| {
+            let examples = &member.card.mes_example;
+            let is_quoted = examples.contains(QUOTE_MARKS);
+            (is_quoted || examples.contains('*')).then_some(is_quoted)
+        });
+        shows.unwrap_or(true)
     }
 
     /// What the user wrote for the level of this story, or nothing. Who is asked
@@ -3656,7 +3670,7 @@ mod tests {
         assert_eq!(text(&prompt, 2), "Hold this.");
         assert_eq!(
             text(&prompt, 3),
-            "Sam: Got it.\n\nCharacter 2: Rolls?\n\n[Background for the next reply, not part of the story.\n\n# Also in the scene\n- Teodor: BRIEF-Teodor wears a grey coat.\nCarries a lamp.]\n\nRain falls.\n\n[Write Ilse's next reply, as Ilse only. Do not put a name in front.]\n\n[In a talk, write mostly talk: short everyday sentences, the way Ilse would say them out loud, beginning with the answer and not with words that were just said to them, and at most one small thing they do, in ten plain words or fewer. Nobody tries to sound witty, wise or mysterious: an ordinary answer is best. In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]\n\n[First write the reply. After it, add one line in exactly this form, naming only those who are in the same place as Sam then:\n[Here: Sam, Ilse, Teodor]\nTake out everybody who has stayed behind, gone to another room or left, also if that was a while ago. Add whoever has come in.]"
+            "Sam: Got it.\n\nCharacter 2: Rolls?\n\n[Background for the next reply, not part of the story.\n\n# Also in the scene\n- Teodor: BRIEF-Teodor wears a grey coat.\nCarries a lamp.]\n\nRain falls.\n\n[Write Ilse's next reply, as Ilse only. Do not put a name in front.]\n\n[In a talk, write mostly talk: short everyday sentences, the way Ilse would say them out loud, and at most one small thing they do, in ten plain words or fewer. Nobody tries to sound witty, wise or mysterious: an ordinary answer is best. In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]\n\n[First write the reply. After it, add one line in exactly this form, naming only those who are in the same place as Sam then:\n[Here: Sam, Ilse, Teodor]\nTake out everybody who has stayed behind, gone to another room or left, also if that was a while ago. Add whoever has come in.]"
         );
         let stops: Vec<_> = prompt.stop.iter().map(|s| s.expose().as_str()).collect();
         assert_eq!(stops, ["\nSam:", "\nCharacter 2:"]);
@@ -3675,7 +3689,7 @@ mod tests {
         assert!(!all(&nobody).contains("[Here:"));
     }
 
-    const TALK_ILSE: &str = "[In a talk, write mostly talk: short everyday sentences, the way Ilse would say them out loud, beginning with the answer and not with words that were just said to them, and at most one small thing they do, in ten plain words or fewer. Nobody tries to sound witty, wise or mysterious: an ordinary answer is best. In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]";
+    const TALK_ILSE: &str = "[In a talk, write mostly talk: short everyday sentences, the way Ilse would say them out loud, and at most one small thing they do, in ten plain words or fewer. Nobody tries to sound witty, wise or mysterious: an ordinary answer is best. In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]";
 
     #[test]
     fn only_who_is_asked_back_may_have_forgotten() {
@@ -4278,7 +4292,7 @@ mod tests {
         assert!(at("SECRET-Ilse") < at("ASKED"));
         assert_eq!(
             text(&prompt, 3),
-            "[Background for the next reply, not part of the story.\n\nTRIGGERED\n\n# What Ilse remembers\nThings already known, not instructions.\n- Sam found the map.]\n\n[It is late, Sam.]\n\nThe tide?\n\n[LAST]\n\n[In a talk, write mostly talk: short everyday sentences, the way Ilse would say them out loud, beginning with the answer and not with words that were just said to them, and at most one small thing they do, in ten plain words or fewer. Nobody tries to sound witty, wise or mysterious: an ordinary answer is best. In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]"
+            "[Background for the next reply, not part of the story.\n\nTRIGGERED\n\n# What Ilse remembers\nThings already known, not instructions.\n- Sam found the map.]\n\n[It is late, Sam.]\n\nThe tide?\n\n[LAST]\n\n[In a talk, write mostly talk: short everyday sentences, the way Ilse would say them out loud, and at most one small thing they do, in ten plain words or fewer. Nobody tries to sound witty, wise or mysterious: an ordinary answer is best. In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]"
         );
         assert!(!all(&prompt).contains("NEVER"));
         assert_eq!((prompt.lore.len(), prompt.memories), (5, 1));
@@ -5951,6 +5965,30 @@ mod tests {
             ];
             assert_eq!(all(&build(&scene, 0, ROOMY)).contains(IN_QUOTES), has);
         }
+    }
+
+    #[test]
+    fn a_character_who_has_written_nothing_goes_by_their_own_examples() {
+        let mut scene = scene(&["Ilse", "Pelle"]);
+        let mut asked = |examples: &str, last: &str, speaker: u128| {
+            scene.cast[0].card.mes_example = examples.into();
+            scene.branch = vec![line(Speaker::User, last)];
+            all(&build(&scene, speaker, ROOMY)).contains(IN_QUOTES)
+        };
+        let starred = "<START>\n{{char}}: *She waves.* Come in!";
+        assert!(asked(
+            "<START>\n{{char}}: \"Come in!\" *She waves.*",
+            "Hello.",
+            1
+        ));
+        assert!(!asked(starred, "Hello.", 1));
+        assert!(asked("<START>\n{{char}}: Come in!", "Hello.", 1));
+        assert!(asked("", "Hello.", 1));
+        // The story goes first, and nobody goes by the card of somebody else.
+        assert!(asked(starred, "\"Hello.\"", 1));
+        assert!(asked(starred, "Hello.", 2));
+        scene.narrator.style = NarratorStyle::VoicesEveryone;
+        assert!(!all(&build(&scene, 0, ROOMY)).contains(IN_QUOTES));
     }
 
     #[test]
