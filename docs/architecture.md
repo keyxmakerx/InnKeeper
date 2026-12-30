@@ -2163,8 +2163,11 @@ same assistant with the open card in view.
   says that a copy from the library went into a story (`hasOwnMap` in `things.ts`). Things
   of our ready-made stories count as the person's own there, and nowhere else, as long as they
   still are, word for word, what we ship: their prints stand in `examples/things.json`, and
-  the name of their maker alone proves nothing. That
-  holds until “Start over”. What is saved after a map has its marks either way.
+  the name of their maker alone proves nothing. The same goes for what the assistant is told
+  of them in the conversation (`theirs` beside `texts` in `desk.ts`). It only decides whether
+  this page comes and whether a card warns of text by others: they stay such text for
+  every question and every mark. That holds until “Start over”. What is saved after a map
+  has its marks either way.
   - It is only another view of the same drafts, so a lock or a reload loses nothing. What
     the person picks there is kept in the conversation, locked like the rest: the number of
     one of our faces or the word of one of our places (`painted`), and the id of the

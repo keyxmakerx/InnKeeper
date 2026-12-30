@@ -513,12 +513,15 @@ export class Desk {
   /** It holds the names of a map, some of which an AI may have made up in a story, and what
    * the story says of its place. */
   private readonly maps = new Set<string>();
+  /** The same without our own ready-made stories, as long as they are unchanged. It only says
+   * how something new is shown: whatever asks the person or marks a draft goes by `texts`. */
+  private theirs = false;
   /** One of these maps may hold names by others. It stays so, because the names stay in the
    * conversation when what they came with leaves the story. */
   private hasTheirMap = false;
   /** Nothing in it is by others, though a map makes it careful. */
   get hasOnlyOwn(): boolean {
-    return !this.texts && !this.hasTheirMap;
+    return !this.theirs && !this.hasTheirMap;
   }
   private get outside(): boolean {
     return this.texts || this.maps.size > 0;
@@ -601,10 +604,11 @@ export class Desk {
     for (const [ref, id] of kept.refs) this.refs.set(ref, id);
     for (const ref of kept.gone) this.gone.add(ref);
     // What does not open may be by anybody.
-    this.texts = kept.texts;
+    // Nothing says why, so it may be strangers.
+    this.hold(kept.texts);
     for (const { id, collection, name } of kept.sources) {
       const thing = things.get(id);
-      this.texts ||= !thing;
+      this.hold(!thing);
       this.sources.set(id, { ...(thing ?? { id, collection, content: {} }), name } as Thing);
     }
     for (const id of kept.maps) this.maps.add(id);
@@ -791,7 +795,7 @@ export class Desk {
     if (!own) return;
     this.sources.set(place.id, place);
     // What the Scribe wrote comes from the story.
-    this.texts ||= own.byAi && this.options.things.isFromOutside(place);
+    if (own.byAi) this.hear(place);
   }
 
   private letIn(place: Place, service: ServiceRef): void {
@@ -1130,7 +1134,7 @@ export class Desk {
     const isMarked = scene !== "" && isFromOthers(now.content);
     if (isOwnText && !isMarked) this.sources.set(now.id, now);
     else this.take(now, true);
-    this.texts ||= isMarked;
+    this.hold(isMarked);
     this.maps.add(story.id);
     this.toldOf.add(story.id);
     return { map: open.tell(), places: open.tellPlaces(), scene };
@@ -1264,7 +1268,8 @@ export class Desk {
     const told = all.slice(0, MOST_FOUND);
     showPublished(told);
     if (!told.length) return NOTHING;
-    this.texts = this.published = true;
+    this.hold(true);
+    this.published = true;
     return {
       found: told.map((entry) => ({
         ref: this.itemRefOf(entry),
@@ -1321,7 +1326,7 @@ export class Desk {
       if (here.own) {
         this.sources.set(story.id, story);
         // What the Scribe wrote comes from the story, which was looked at just now.
-        this.texts ||= here.own.byAi && things.isFromOutside(story);
+        if (here.own.byAi) this.hear(story);
       }
       thing = here.thing;
       if (this.isSpoiler(thing)) return problem("It is not there any more.");
@@ -2289,7 +2294,16 @@ export class Desk {
   /** Text of this thing goes to the AI from here on. */
   private take(thing: Thing, onlyName = false): void {
     this.sources.set(thing.id, thing);
-    this.texts ||= this.options.things.isFromOutside(thing, onlyName);
+    this.hear(thing, onlyName);
+  }
+  private hear(thing: Thing, onlyName = false): void {
+    const { things } = this.options;
+    this.hold(things.isFromOutside(thing, onlyName), things.isFromStrangers(thing, onlyName));
+  }
+  /** The one place that says so of this conversation. Nothing takes it back. */
+  private hold(texts: boolean, theirs = texts): void {
+    this.texts ||= texts;
+    this.theirs ||= theirs;
   }
 
   /** Those of a list inside another thing that may be named along with it. */

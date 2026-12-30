@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { expect, test } from "vitest";
 import type { Piece } from "../../protocol/Piece";
+import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { ServiceRef } from "../../protocol/ServiceRef";
 import { removeOriginal } from "../characters/removing";
 import { playInn } from "../chat/testing";
@@ -59,4 +60,33 @@ test("while a story's own version does not open, what seems unused is not free",
   store.items.set(own.id, { id: own.id, collection: "own", parent, synced, state: "damaged" });
   store.tell([own]);
   expect(await may(book)).toEqual([false, false]);
+});
+
+test("somebody new in a story is never known without the story, not even while it is read", async () => {
+  const { store, id, story, things, may } = await inn();
+  await may(id);
+  const item = store.items.get(id)!;
+  const home = store.items.get(story.saved!.id)!;
+  if (item.state !== "open" || home.state !== "open") throw new Error("not open");
+  const piece = crypto.randomUUID();
+  const saved = home.content as SavedRoleplay;
+  const cast = [...saved.cast, { ...saved.cast[0]!, piece }];
+  await store.saveAll([
+    { id: piece, collection: "character", parent: null, content: { ...(item.content as Piece), id: piece } },
+    { ...home, content: { ...saved, cast } },
+  ]);
+  const other: ServiceRef = { own: crypto.randomUUID() };
+  let isRead = false;
+  let looks = 0;
+  const reading = things.ready().then(() => (isRead = true));
+  const free: boolean[] = [];
+  while (!isRead) {
+    const thing = things.get(piece);
+    if (thing) free.push(things.mayGoTo(thing, other));
+    // Looks between any two steps, and now and then lets go of the rest.
+    await (++looks % 100 ? Promise.resolve() : new Promise((go) => setTimeout(go)));
+  }
+  await reading;
+  expect(things.get(piece)).toBeDefined();
+  expect(free).not.toContain(true);
 });
