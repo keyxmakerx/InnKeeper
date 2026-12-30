@@ -20,8 +20,11 @@
   }
   async function add(event: SubmitEvent) {
     event.preventDefault();
-    if (!text.trim()) return;
-    if (await story.trySave([], (now) => withOwn(now, text))) text = "";
+    const words = text.trim();
+    if (!words) return;
+    // It counts at once, and not only from when it is saved for later.
+    press({ own: words });
+    if (await story.trySave([], (now) => withOwn(now, words))) text = "";
   }
   async function remove(one: string) {
     if (!(await story.trySave([], (now) => withoutOwn(now, one)))) return;
@@ -59,7 +62,7 @@
         autocomplete="off"
         bind:value={text}
       />
-      <Button type="submit">Add</Button>
+      <Button type="submit">Add and use</Button>
     </form>
   {/if}
 </Dialog>

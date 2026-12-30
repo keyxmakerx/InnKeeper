@@ -83,6 +83,7 @@
   import { inWords } from "./waits";
   import { askedNarrator, askedOther } from "./asked.svelte";
   import { saysAges, withoutAge } from "../characters/level";
+  import NewestReply from "./NewestReply.svelte";
   import MissingAges from "../characters/MissingAges.svelte";
   import { besideCast } from "./begin";
   import { showPicture } from "../../ui/picture";
@@ -645,9 +646,11 @@
     log?.newest();
     void playing.rewrite(line, length, wish);
   }
+  /** Nobody writes or is about to. Also while a talk is held between two replies. */
+  const isStill = $derived(!playing.stretch || (playing.paused && !playing.writing && !playing.coming));
   /** What "Again" writes once more: the newest reply. */
   const again = $derived(
-    newest && !playing.stretch && !newest.hidden && !isPerson(newest.from) && !isHidden(newest) && !isArriving(newest)
+    newest && isStill && !newest.hidden && !isPerson(newest.from) && !isHidden(newest) && !isArriving(newest)
       ? newest
       : undefined,
   );
@@ -1070,6 +1073,10 @@
             {/if}
           {/snippet}
           {#snippet end()}
+            <!-- Not for the first words of a scene, which no AI wrote. -->
+            {#if again?.model && lines.at(-1)?.id === again.id}
+              <div class="note"><NewestReply {playing} line={again} onopen={() => (touched = again.id)} /></div>
+            {/if}
             <div class="note" role="status">
               {#if lines.length === 0}
                 {#if saved.newest === null}<WaysToBegin {story} />{/if}
