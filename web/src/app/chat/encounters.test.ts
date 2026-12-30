@@ -67,6 +67,12 @@ test("nothing but spaces is no wish", async () => {
   expect(wishes(inn)).toEqual([]);
 });
 
+test("a wish typed over several lines is kept as one", async () => {
+  const inn = await playInn();
+  await wishFor(inn.story, "Somebody turns up.\n\n They want\tmoney. ", "some");
+  expect(wishes(inn)[0]!.sections.map(({ text }) => text)).toEqual(["Somebody turns up. They want money."]);
+});
+
 test("the name is short and ends with a whole word", () => {
   expect(nameFor(" Somebody\n turns up. ")).toBe("Somebody turns up.");
   const name = nameFor("An old friend of my father turns up at the door and wants to be paid back.");

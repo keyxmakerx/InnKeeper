@@ -17,9 +17,12 @@ export const LONGEST = 200;
 const LASTS = 14;
 const NAME = 60;
 
+/** The narrator is asked to let it happen only if it is a single line. */
+const inOneLine = (text: string) => text.trim().replace(/\s+/gu, " ");
+
 /** What it is called in a list. */
 export function nameFor(text: string): string {
-  const line = text.trim().replace(/\s+/gu, " ");
+  const line = inOneLine(text);
   if (line.length <= NAME) return line;
   const cut = line.slice(0, NAME);
   return `${cut.slice(0, cut.lastIndexOf(" ") > NAME / 2 ? cut.lastIndexOf(" ") : NAME).trimEnd()}…`;
@@ -48,7 +51,7 @@ export const isOnlyHere = ({ own }: Pick<Story, "own">, piece: Piece): boolean =
  */
 export async function wishFor(story: Story, text: string, when: When): Promise<void> {
   const moment = story.moment(story.branch.at(-1)?.id ?? null);
-  const words = text.trim();
+  const words = inOneLine(text);
   if (!moment || !words) return;
   const { from, until } = WHEN[when];
   const made = newPiece({ built_in: "event" }, []);
