@@ -116,7 +116,7 @@
   z-index: -1;
   inset: 0;
   background: var(--paper);
-  mask: var(--cut) 0 0 / 100% 100% no-repeat;
+  mask: var(--sheet);
 }
 :root[data-look="ink"] .tile {
   padding-bottom: 5px;
