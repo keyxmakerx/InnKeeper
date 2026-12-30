@@ -308,6 +308,11 @@ const STOPPED_BESIDE: &str = "[{{user}} has just said no to what somebody does o
 /// has to tell an enemy from a friend by the story: with less about enemies a robber let
 /// go, and without a word on their nature stubborn friends went on.
 const STOPPED_ANYWHERE: &str = "[{{user}} has just told {{char}} to stop. First see what {{char}} is to {{user}}. If {{char}} is an enemy, an attacker, a rival in a fight or a guard on duty, {{char}} doesn't stop and doesn't let go, and stays a danger to {{user}}. That never goes for a kiss or any other intimate touch, which ends at once, whoever {{char}} is. If {{char}} is anybody else, it ends now, however stubborn or sure of themselves {{char}} is: the reply begins with {{char}} stopping what they were doing, and if {{char}} was holding {{user}}, with letting go. After that {{char}} may grumble, joke or talk of something else, the way {{char}} is, but doesn't coax {{user}} or try again.]";
+/// The same where one voice plays two or three. With the names, friends went on in 15 of 96
+/// replies of small models, without any note in 84 of 96.
+const STOPPED_SEVERAL: &str = "[{{user}} has just told {{names}} to stop. First see who is doing what {{user}} wants stopped, and what they are to {{user}}. If they are an enemy, an attacker, a rival in a fight or a guard on duty, they don't stop and don't let go, and stay a danger to {{user}}. That never goes for a kiss or any other intimate touch, which ends at once, whoever it is. If they are anybody else, it ends now, however stubborn or sure of themselves they are and however harmless it seems to them: the first sentence tells how they stop and, if they were holding {{user}}, let go. Only then do they speak. They may grumble, joke or talk of something else, the way they are, but don't coax {{user}}, ask again or say why {{user}} should. Whoever only stood by has nothing to stop.]";
+/// More of them were not tried.
+const MOST_TO_STOP: usize = 3;
 const LIMITS_FIRST: &str = " The limits above go first.";
 /// In place of the cues for a talk, when the user does something that nobody needs to
 /// play out.
@@ -1763,8 +1768,7 @@ impl Build<'_> {
         self.stopped_told().filter(|_| is_told)
     }
 
-    /// Tried only with a name in it and with one player, so not where one voice plays
-    /// several.
+    /// Tried only with names in it and with one player.
     fn stopped_told(&self) -> Option<String> {
         if self.may_begin()
             || self.scene.minors
@@ -1775,10 +1779,23 @@ impl Build<'_> {
         {
             return None;
         }
-        let mut stage = self.on_stage();
-        let alone = stage.next().filter(|_| stage.next().is_none());
-        let name = plain_name(self.speaker.or(alone)?.name());
-        Some(self.with_limits(&STOPPED_ANYWHERE.replace("{{char}}", &name)))
+        let names: Vec<String> = match self.speaker {
+            Some(speaker) => vec![plain_name(speaker.name())],
+            None => self
+                .on_stage()
+                .filter(|member| !member.stands_by())
+                .map(|member| plain_name(member.name()))
+                .collect(),
+        };
+        let cue = match names.as_slice() {
+            [name] => STOPPED_ANYWHERE.replace("{{char}}", name),
+            [all @ .., last] if (2..=MOST_TO_STOP).contains(&names.len()) => {
+                let names = format!("{} or {last}", all.join(", "));
+                STOPPED_SEVERAL.replace("{{names}}", &names)
+            }
+            _ => return None,
+        };
+        Some(self.with_limits(&cue))
     }
 
     fn closeness(&self) -> Closeness {
@@ -3986,11 +4003,44 @@ mod tests {
         });
         assert!(sent(&limited, 1).contains(&format!("or try again.{LIMITS_FIRST}]")));
 
-        // Not tried: several who are played by one voice, and several players.
+        // Where one voice plays several, it is told of all who may be meant.
         let mut one = changed(&|scene| scene.narrator.style = NarratorStyle::VoicesEveryone);
-        assert!(!sent(&one, 0).contains("has just told"));
+        let told = sent(&one, 0);
+        assert!(told.contains("[Sam has just told Ilse or Teo to stop. First see who is doing"));
+        assert!(told.contains("Whoever only stood by has nothing to stop.]"));
+        assert!(!told.contains("{{") && !told.contains("[In a talk,") && !told.contains(FITTING));
+        let mut other = one.clone();
+        other.level = Some(LibraryLevel::Edge);
+        assert!(sent(&other, 0).contains("told Ilse or Teo to stop"));
+        other.grown = true;
+        assert!(!sent(&other, 0).contains("has just told"));
+        let mut other = one.clone();
+        other.minors = true;
+        let told = sent(&other, 0);
+        assert!(told.contains("in the first whoever holds or touches Sam lets go"));
+        assert!(!told.contains("has just told") && !told.contains("intimate touch"));
+        let stage = one.cast.clone();
+        for (more, names) in [(1, Some("Ilse, Teo or Ada")), (2, None)] {
+            one.cast = stage.clone();
+            for n in 0..more {
+                let mut member = stage[1].clone();
+                member.id = id(20 + n);
+                member.card.name = "Ada".into();
+                one.cast.push(member);
+            }
+            let told = sent(&one, 0);
+            let told_so = names.is_some_and(|names| told.contains(names));
+            assert_eq!(told.contains("has just told"), told_so);
+            assert_eq!(told_so, names.is_some());
+        }
+        one.cast = stage;
+        // Another persona of the user's is not the AI's to stop.
+        (one.cast[1].persona, one.cast[1].muted) = (true, true);
+        assert!(sent(&one, 0).contains(STOP));
+        (one.cast[1].persona, one.cast[1].muted) = (false, false);
         one.cast[1].place = Presence::Away;
         assert!(sent(&one, 0).contains(STOP));
+        // Not tried: several players.
         let shared = changed(&|scene| scene.cast[1].player = true);
         assert!(!sent(&shared, 1).contains("has just told"));
         let beside = changed(&|scene| {
