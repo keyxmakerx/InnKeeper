@@ -345,6 +345,9 @@ export class Handover {
         const ages = undecided.filter((one) => needsLook(draft, one));
         for (const one of ages) all.push({ id: `look ${one.id}`, text, press: `${one.text} is right` });
         if (!ages.length) all.push({ id, text });
+      } else if (id === "namesake" && draft.collection === "scene") {
+        // It stands below how the story begins, and "one" would sound as if it meant that.
+        all.push({ id, text: text.replace("have one with", "have a scene with") });
       } else all.push({ id, text, ...(id === "secret" || id === "secretly" || id.startsWith("wider ") ? { hasDot: true } : {}) });
     }
     for (const [id, { of, text, press }] of this.agreed) if (of === draft.id) all.push({ id: `look ${id}`, text, press, isDone: true });
