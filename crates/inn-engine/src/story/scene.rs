@@ -1414,8 +1414,9 @@ impl<'a> Telling<'a> {
 
     /// What happens in an event, where that is all in one line that the narrator may read.
     fn in_a_line(&self, event: Uuid) -> Option<String> {
-        let mut books = self.story.books.iter();
-        let piece = books.find_map(|from| from.pieces.iter().find(|one| one.id == event))?;
+        // Of a book that was taken off the story nothing is told any more.
+        let mut books = self.books_here().into_iter();
+        let piece = books.find_map(|(from, _)| from.pieces.iter().find(|one| one.id == event))?;
         let is_written = |section: &&Section| !section.text.expose().trim().is_empty();
         let mut texts = piece.sections.iter().filter(is_written);
         let text = match (texts.next(), texts.next()) {

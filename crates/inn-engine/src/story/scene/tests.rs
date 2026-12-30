@@ -818,6 +818,10 @@ fn an_event_is_there_only_while_it_runs() {
         with(|storm| storm.sections.clear()),
         Some("Storm".to_owned())
     );
+    let mut off = story.clone();
+    off.roleplay.books.clear();
+    assert_eq!(begins(&off, Audience::Narrator), None);
+    lacks(&sent(&off, Audience::Narrator), &["Rain and wind."]);
     // The narrator tells it, and is called for that.
     lacks(&sent(&story, wren()), &["Rain and wind."]);
     assert!(waits(&story));
