@@ -290,12 +290,15 @@ impl Keeper {
 
     /// Takes in a record that another device or tab stored.
     pub fn put(&mut self, record: Record) {
+        self.book.untell_everybody();
         self.book.put(record);
+        self.book.tell_everybody(&self.chat);
     }
 
     /// See [`Book::set_unreadable`].
     pub fn set_unreadable(&mut self, id: String, is_note: bool) {
         self.book.set_unreadable(id, is_note);
+        self.book.tell_everybody(&self.chat);
     }
 
     /// Takes out a record that another device or tab deleted.
@@ -323,7 +326,25 @@ impl Keeper {
         self.refs.extend(messages.iter().map(|m| m.at.clone()));
         self.chat.extend(messages);
         self.personas = personas;
+        self.fill_in();
+        self.book.tell_everybody(&self.chat);
         true
+    }
+
+    /// Whoever speaks in the part of the story that says nothing of who was there knows
+    /// all of that part. Somebody who joins later speaks only after it.
+    fn fill_in(&mut self) {
+        let mut there: Vec<String> = Vec::new();
+        for message in self.chat.iter().filter(|message| message.everybody) {
+            if let Some(speaker) = &message.speaker
+                && !there.contains(speaker)
+            {
+                there.push(speaker.clone());
+            }
+        }
+        for message in self.chat.iter_mut().filter(|message| message.everybody) {
+            message.present.clone_from(&there);
+        }
     }
 
     fn look<T>(&self, look: impl FnOnce(&View) -> T) -> T {

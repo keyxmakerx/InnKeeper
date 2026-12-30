@@ -461,6 +461,23 @@ test("what came from a file is sent to nobody until the user says so", async () 
   expect(evening.remembering.join()).toContain("the old tale, part 5");
 });
 
+test("what is read of a chat from a file is known to those who speak in it", async () => {
+  const evening = await inn();
+  const { story, memory, who } = evening;
+  await evening.place(who.Osric, "away");
+  await evening.say("Marta, I hid the silver ring under the third stair.");
+  await story.trySave(story.branch.map((message) => ({ ...message, present: "unknown" as const })));
+  const spoke = story.branch.flatMap(({ from }) => (typeof from === "object" ? Object.values(from) : []));
+  expect(spoke).toContain(who.Marta.character);
+  expect(spoke).not.toContain(who.Osric.character);
+  evening.finds.push(about(evening, "I hid the silver ring", RING));
+  await memory.remember();
+  // Osric comes in only now, and is asked about first.
+  await long(evening);
+  expect(await evening.told(who.Osric)).not.toContain(RING);
+  expect(await evening.told(who.Marta)).toContain(RING);
+});
+
 test("another tab sees it, and it is there after opening the story again", async () => {
   const evening = await inn();
   const second = new StoryMemory(evening.memory["options"]);
