@@ -135,14 +135,18 @@ export class Things {
     if (this.closed) return;
     this.ownLevels = levels.map((one) => ({ id: one.id, name: one.name, collection: "level", content: one }));
     this.kinds = kinds.flatMap((one) => attempt(() => openKind(contentOf(one))) ?? []);
-    this.all = new Map(
+    const all = new Map(
       [...items, ...lore.flat()].flatMap((item) => {
         const thing = attempt(() => thingOf(item));
         return thing ? [[thing.id, thing] as const] : [];
       }),
     );
-    this.ours = await this.findOurs([...items, ...lore.flat()]);
-    if (this.closed) return void (this.ours = new Set());
+    const ours = await this.findOurs([...items, ...lore.flat()], all);
+    if (this.closed) return;
+    // From here on without a pause. Something new and the stories that use it are known
+    // together, or for a moment it would seem to be in none.
+    this.all = all;
+    this.ours = ours;
     this.users = this.countUsers(stories);
     this.apart = stories.flatMap(({ own }) => own.flatMap((one) => this.apartIn(one) ?? []));
     this.someUnread =
@@ -151,10 +155,10 @@ export class Things {
   }
 
   /** The words are what counts later, because in a story the same thing can have others. */
-  private async findOurs(items: readonly Item[]): Promise<ReadonlySet<string>> {
+  private async findOurs(items: readonly Item[], things: ReadonlyMap<string, Thing>): Promise<ReadonlySet<string>> {
     const all = await Promise.all(
       items.map(async (item) => {
-        const thing = this.all.get(item.id) as Named | undefined;
+        const thing = things.get(item.id) as Named | undefined;
         if (item.state !== "open" || !thing || !saysOurs(thing)) return [];
         // What opens leaves out what this version does not know.
         return (await isOurThing(item as Named)) && (await isOurThing(thing)) ? [textOfThing(thing)] : [];
