@@ -11,7 +11,9 @@ person who runs the server can and cannot see is in the
   circles when nothing happens. An event, a nudge or a message of your own helps. Large
   models have not been tried over a long story.
 - **A reply reads at most 16,000 tokens** of your story unless you set another number.
-  "How much characters keep in mind" in the story's settings makes it 24,000.
+  "How much characters keep in mind" in the story's settings makes it 24,000 or 10,000.
+  Until that is full, the whole chat goes along word for word, once for each character
+  who answers.
   More lets the AI see more at once, and costs more with every reply, most of all at a
   service without a discount for what repeats. Memory and the search for old messages
   bring back what no longer fits.

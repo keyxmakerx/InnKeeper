@@ -23,7 +23,7 @@
   import { eventsIn } from "./happens";
   import { hasMinors } from "../characters/level";
   import Level, { levels } from "../characters/Level.svelte";
-  import InMind, { keepsMore } from "./InMind.svelte";
+  import InMind, { inMind } from "./InMind.svelte";
   import { saysAges } from "../characters/level";
   import { askedOther } from "./asked.svelte";
   import type { Playing } from "./playing.svelte";
@@ -118,7 +118,7 @@
     inWords(
       saved.ledger.runs === "off" ? "No Ledger" : "The Ledger is kept",
       ...on("lore that fits comes in", saved.lore_fits),
-      ...on("more kept in mind", keepsMore(saved)),
+      ...on(`${inMind(saved)} kept in mind`, inMind(saved) !== "usual"),
     ),
   );
   const seen = $derived(

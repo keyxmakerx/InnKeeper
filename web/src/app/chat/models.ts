@@ -16,9 +16,10 @@ export function asTuned(model: Choice, own: Tuning | null): Choice {
   return { ...model, context_tokens: Math.min(set, model.context_tokens ?? set) };
 }
 
-/** What a reply reads if a story is set to keep more in mind, in tokens. Half as much again
- * as usual. The engine never sends more than the model reads. */
+/** What a reply reads if a story is set to keep more or less in mind than the usual 16,000, in
+ * tokens. The engine never sends more than the model reads. */
 export const MORE_IN_MIND = 24_000;
+export const LESS_IN_MIND = 10_000;
 
 /** One string for a menu. */
 export const modelKey = ({ service, model }: ModelRef) => JSON.stringify([service, model]);
