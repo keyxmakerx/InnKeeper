@@ -40,7 +40,7 @@
       {#each question.things as thing (thing.id)}
         {const told = $derived(toldOf(thing.id))}
         <li>
-          <Shown text={thing.name || "Without a name"} />
+          <Shown text={talk.drafts.nameOf(thing) || "Without a name"} />
           {#if told}
             {#if told.names.length > told.fresh.length}
               <details>

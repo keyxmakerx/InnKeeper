@@ -94,6 +94,21 @@ test("what somebody says shows as a draft, and only their press puts it on the m
   expect(names()).toEqual(["Greywether Pass", "The Lantern Inn"]);
 });
 
+test("its lines for the map are never shown as its words, and an answer in words is", async () => {
+  const { talk, drafting } = await open();
+  const shown = vi.spyOn(talk as unknown as { update: (change: (now: object) => object) => void }, "update");
+  const texts = () => shown.mock.calls.map(([change]) => JSON.stringify(change({ text: "" })));
+  ai.moves = ["MAP\nnonsense\nEND", "MAP\nadd river\nEND"];
+  await talk.askMap("A river");
+  expect(drafting.lines).toHaveLength(1);
+  expect(texts().join()).toContain("Look at the map.");
+  expect(texts().join()).not.toMatch(/nonsense|add river/);
+  drafting.drop();
+  ai.moves = ["Where should it go?"];
+  await talk.askMap("A river");
+  expect(talk.said.at(-1)!.text).toBe("Where should it go?");
+});
+
 test("what Keeper named is marked, until the person gives it a name", async () => {
   const { page, talk, drafting } = await open();
   page.addPlace();

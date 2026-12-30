@@ -37,6 +37,8 @@
   import SituationPart from "../story/SituationPart.svelte";
   import { isPerson, linkableOf, partOf, peopleIn, rowOf } from "../story/values";
   import WaysPart from "../story/WaysPart.svelte";
+  import Covered from "../story/Covered.svelte";
+  import { Surprises } from "../story/surprises.svelte";
   import { Shelf } from "./shelf.svelte";
 
   let { data, thing: id }: Inside & { thing: string } = $props();
@@ -88,8 +90,10 @@
 
   /** The one that is unfolded, on the whole page. */
   let open = $state<string>();
+  const surprises = new Surprises(() => page.lore);
   $effect(() => {
-    opener.entry = open;
+    // Nobody talks about what is still covered.
+    opener.entry = surprises.covers(open) ? undefined : open;
     return () => (opener.entry = undefined);
   });
 
@@ -105,11 +109,11 @@
       .filter((piece) => partOf(piece) === part)
       .map((piece) => ({ ...lineOf(piece), on: piece.usage.enabled }));
   const world = $derived(loreIn("world"));
-  const events = $derived(loreIn("events"));
+  const events = $derived(loreIn("events").map((line) => surprises.row(line)));
   const rules = $derived(loreIn("rules"));
 
   const linkable = $derived(
-    [...page.cast.map(({ piece }) => piece), ...page.lore].map((piece) => linkableOf(piece, page.kinds)),
+    [...page.cast.map(({ piece }) => piece), ...page.lore].map((piece) => ({ ...linkableOf(piece, page.kinds), name: surprises.nameOf(piece) })),
   );
 
   const groupOf = (group: string | null) => scene?.groups.find((one) => one.id === group)?.name ?? "";
@@ -175,7 +179,9 @@
 {#snippet unfold(line: PieceLine)}
   {const piece = $derived(page.piece(line.id))}
   {const member = $derived(scene?.cast.find((one) => one.piece === line.id))}
-  {#if piece}
+  {#if piece && surprises.covers(piece.id)}
+    <Covered name={line.name} onlook={() => (surprises.looked = true)} onclose={() => (open = undefined)} />
+  {:else if piece}
     <OpenThing
       {page}
       {assistant}
@@ -320,6 +326,7 @@
       {rules}
       {list}
       {back}
+      {surprises}
       onadd={add}
       onperson={(name, kind) => (open = page.addPerson(name, kind))}
     />

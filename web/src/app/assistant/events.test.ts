@@ -286,3 +286,67 @@ test("whom an event brings in", () => {
   expect(strangersIn("A crate falls. Nell Avery's hand shakes.", "Nell Avery")).toEqual([]);
   expect(strangersIn("Then the bell rings, and {{user}} hears it.", "")).toEqual([]);
 });
+
+test("if only the answer to the first saving is lost, the next try uses the same lorebook", async () => {
+  for (const isAfter of [true, false]) {
+    talk.startOver();
+    store = new Store();
+    talk.close();
+    talk = begin();
+    ai.moves = [{ draft: quay(), "draft#2": mara() }];
+    await talk.send("Make a scene on a quay with a ferrywoman");
+    const draft = sceneOf();
+    const [bell, boat] = talk.drafts.eventsOn(draft) as [Draft, Draft];
+    const { saveAll } = store;
+    store.saveAll = async (all) => {
+      store.saveAll = saveAll;
+      if (isAfter) await saveAll.call(store, all);
+      throw new Error("No room");
+    };
+    await talk.drafts.keepNew(bell);
+    expect(bell.exists).toBe(false);
+    // The other one first, which goes into the same.
+    await talk.drafts.keepAll(boat);
+    await talk.drafts.keepAll(bell);
+    await talk.drafts.keepAll(draft);
+    expect(await store.list("lorebook")).toHaveLength(1);
+    expect((await scene(draft)).books).toEqual([bell.book]);
+    expect(await store.list("lore", bell.book!)).toHaveLength(2);
+  }
+});
+
+test("Keeper finds its own surprises after “Start over”, and those of nobody else", async () => {
+  ai.moves = [{ draft: quay(), "draft#2": mara() }];
+  await talk.send("Make a scene on a quay with a ferrywoman");
+  const draft = sceneOf();
+  const [bell, boat] = talk.drafts.eventsOn(draft) as [Draft, Draft];
+  await talk.drafts.keepAll(draft);
+  await store.save({ collection: "lore", parent: bell.book!, content: { ...(await piece(bell))!, id: crypto.randomUUID(), name: "The bellows" } });
+  expect((await piece(boat))!.spoiler).toBe(true);
+  talk.startOver();
+  const found = async () => {
+    ai.moves = [{ search: { words: "", kind: "lore" } }, "Here."];
+    await talk.send("Which events do I have?");
+    return toolAnswers();
+  };
+  const told = await found();
+  expect(told).toContain("The bell\"");
+  expect(told).toContain("The boat");
+  expect(told).not.toContain("bellows");
+  // It hears that they are covered, and the screen names neither.
+  expect(told.match(/say nothing about them/g)).toHaveLength(2);
+  const shown = () => answerOf(talk).found.map(({ thing }) => talk.drafts.nameOf(thing));
+  expect(shown()).toEqual(["A surprise", "A surprise"]);
+  ai.asked.length = 0;
+  ai.moves = [{ read: { ref: "lore-1" } }, { open: { page: "change", ref: "lore-1" } }, "Done."];
+  await talk.send("Change the first event");
+  expect(toolAnswers()).toContain("say nothing about them");
+  expect(answerOf(talk).links.map(({ label }) => label)).toEqual(["Open A surprise"]);
+
+  // Nothing of it is stored, so with a new page they are covered for it too.
+  talk.startOver();
+  talk.close();
+  talk = begin();
+  ai.asked.length = 0;
+  expect(await found()).not.toMatch(/The b/);
+});

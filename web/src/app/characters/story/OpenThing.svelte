@@ -97,7 +97,10 @@
     if (isPlanned) void inside?.readStory();
   });
   const events = $derived(
-    page.lore.filter((one) => one.id !== id && partOf(one) === "events"),
+    page.lore
+      .filter((one) => one.id !== id && partOf(one) === "events")
+      // One that is covered on the page has no name here either.
+      .map((one) => ({ ...one, name: linkable.find((it) => it.id === one.id)?.name ?? one.name })),
   );
   // Events and rules stand in lists of their own, and start with settings of their own.
   const loreKinds = ["place", "faction", "thing", "plot", "other"] as const;

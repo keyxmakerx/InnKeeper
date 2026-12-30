@@ -230,6 +230,8 @@ test("after a fault at any step the next press goes on, and nobody is there twic
     // Both events, once each, in the one lorebook that the scene has.
     expect(scenes[0]!.books, fault).toHaveLength(1);
     expect(await store.list("lore", scenes[0]!.books[0]), fault).toHaveLength(EVENTS.length);
+    // And no empty one beside it.
+    expect(await store.list("lorebook"), fault).toHaveLength(1);
     const stories = await saved<SavedRoleplay>("chat");
     expect(stories, fault).toHaveLength(1);
     expect(stories[0]!.cast, fault).toHaveLength(2);

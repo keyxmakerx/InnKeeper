@@ -44,6 +44,8 @@
   import { waitingIn } from "./scribe";
   import SituationPart from "./SituationPart.svelte";
   import WaysPart from "./WaysPart.svelte";
+  import Covered from "./Covered.svelte";
+  import { Surprises } from "./surprises.svelte";
   import { inherited, rows, settingsOf, toSettings } from "./settings";
   import {
     adjust,
@@ -95,10 +97,12 @@
   };
 
   const story = $derived(page.story);
+  const surprises = new Surprises(() => page.lore);
   let query = $state("");
   let open = $state<string>();
   $effect(() => {
-    opener.entry = open;
+    // Nobody talks about what is still covered.
+    opener.entry = surprises.covers(open) ? undefined : open;
     return () => (opener.entry = undefined);
   });
   let unfolded = $state<Record<string, boolean>>({});
@@ -139,7 +143,7 @@
     ),
   );
   const world = $derived(loreIn("world").map(withSwitch));
-  const events = $derived(loreIn("events").map(withSwitch));
+  const events = $derived(loreIn("events").map((piece) => surprises.row(withSwitch(piece))));
   const rules = $derived(loreIn("rules").map(withSwitch));
   const you = $derived(
     page.personas.map((piece) => ({ ...lineOf(piece), line: piece.summary || personaLine(piece) })),
@@ -168,7 +172,7 @@
   });
 
   const linkable = $derived(
-    [...page.cast.map(({ piece }) => piece), ...page.lore].map((piece) => linkableOf(piece, page.kinds)),
+    [...page.cast.map(({ piece }) => piece), ...page.lore].map((piece) => ({ ...linkableOf(piece, page.kinds), name: surprises.nameOf(piece) })),
   );
 
   function visit(id: string | undefined) {
@@ -199,7 +203,10 @@
 
   /** What the Scribe would change but asks about first. */
   const asked = $derived(
-    waitingIn(page, (id) => page.piece(id)?.name ?? page.kinds.find((kind) => kind.id === id)?.name),
+    waitingIn(page, (id) => {
+      const piece = page.piece(id);
+      return piece ? surprises.nameOf(piece) : page.kinds.find((kind) => kind.id === id)?.name;
+    }),
   );
   let unanswered = $state(false);
   async function answer(changes: string[], yes: boolean) {
@@ -261,7 +268,9 @@
 
 {#snippet unfold(line: PieceLine)}
   {const piece = $derived(page.piece(line.id))}
-  {#if piece}
+  {#if piece && surprises.covers(piece.id)}
+    <Covered name={line.name} onlook={() => (surprises.looked = true)} onclose={() => (open = undefined)} />
+  {:else if piece}
     <OpenThing
       {page}
       {assistant}
@@ -401,6 +410,7 @@
       {rules}
       {list}
       {back}
+      {surprises}
       onadd={add}
       onperson={(name, kind) => (open = page.addPerson(name, kind))}
     >

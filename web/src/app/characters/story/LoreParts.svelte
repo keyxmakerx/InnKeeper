@@ -12,6 +12,7 @@
   import type { ScenePage } from "../scene.svelte";
   import FromCollection from "./FromCollection.svelte";
   import type { StoryPage } from "./page.svelte";
+  import type { Surprises } from "./surprises.svelte";
 
   type Part = "world" | "events" | "rules";
   type Props = {
@@ -24,13 +25,14 @@
     /** Draws one of the page's lists, by its name. */
     list: Snippet<[string, readonly PieceLine[]]>;
     back: Snippet<[string, string]>;
+    surprises: Surprises;
     onadd: (part: Part, kind: KindRef, name: string) => void;
     /** Somebody of a kind of the user's own. */
     onperson: (name: string, kind: KindRef) => void;
     /** Before the other buttons of the world. */
     first?: Snippet;
   };
-  let { data, page, what, world, events, rules, list, back, onadd, onperson, first }: Props = $props();
+  let { data, page, what, world, events, rules, list, back, surprises, onadd, onperson, first }: Props = $props();
 
   const id = $props.id();
   let bringing = $state(false);
@@ -93,6 +95,11 @@
 <PagePart id="events" title="Events" count={events.length}>
   {#snippet action()}
     {@render back("events", "the events")}
+    {#if surprises.count}
+      <Button small icon={surprises.looked ? undefined : "show"} aria-expanded={surprises.looked} onclick={() => (surprises.looked = !surprises.looked)}>
+        {surprises.looked ? "Cover the surprises" : "Show the surprises"}
+      </Button>
+    {/if}
     <Button small icon="add" onclick={() => onadd("events", { built_in: "event" }, "New event")}>
       New event
     </Button>

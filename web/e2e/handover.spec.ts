@@ -320,4 +320,20 @@ test("with nobody to play the button asks who one is, and all pictures come with
     return (await Promise.all(books.map(({ id }) => data.list("lore", id)))).flat().flatMap(({ content }) => (content?.name?.startsWith("The b") ? [content.spoiler] : []));
   });
   expect(names).toEqual([true, true]);
+
+  // Nor does the page where the story is changed, until somebody asks for it.
+  await page.evaluate(() => (location.hash += "/write"));
+  const events = page.getByRole("list", { name: "Events" });
+  await expect(events.getByRole("button", { name: /^A surprise/ })).toHaveCount(2);
+  await expect(page.getByText(/^The b[a-z]+$/)).toHaveCount(0);
+  await events.scrollIntoViewIfNeeded();
+  await picture(page, "covered-while-changing");
+  await events.getByRole("button", { name: "A surprise (1)" }).click();
+  await expect(events.getByText("to be found out by playing")).toBeVisible();
+  await picture(page, "covered-opened");
+  await events.getByRole("button", { name: "Leave it covered" }).click();
+  await page.getByRole("button", { name: "Show the surprises" }).click();
+  await expect(events.getByRole("button", { name: /^The b/ })).toHaveCount(2);
+  await page.getByRole("button", { name: "Cover the surprises" }).click();
+  await expect(events.getByRole("button", { name: /^A surprise/ })).toHaveCount(2);
 });

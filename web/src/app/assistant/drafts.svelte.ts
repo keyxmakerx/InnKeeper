@@ -314,6 +314,9 @@ export class Draft {
 /** The drafts of one conversation. They are gone with it. */
 export class Drafts {
   all = $state.raw<readonly Draft[]>([]);
+  /** Events that Keeper wrote before the person started over. They are no surprise for it
+   * later either. Only their ids, and only until the page closes. */
+  readonly eventsBefore = new Set<string>();
   private queue: Promise<unknown> = Promise.resolve();
 
   /** Whether a draft has a card of its own. The events of a new scene come with that one. */
@@ -352,7 +355,18 @@ export class Drafts {
 
   /** Lets go of all that was not kept. */
   clear(): void {
+    for (const { id, kind, isNew, exists } of this.all) if (kind === "event" && isNew && exists) this.eventsBefore.add(id);
     this.all = [];
+  }
+
+  /** An event that Keeper wrote, and that waits covered for the person. It may know of it, and
+   * neither says nor shows what it is called. */
+  isCovered({ id, content }: Pick<Thing, "id" | "content">): boolean {
+    return "spoiler" in content && content.spoiler && !this.all.some((one) => one.id === id && one.wasSeen);
+  }
+  /** What the screen calls it. */
+  nameOf(thing: Pick<Thing, "id" | "name" | "content">): string {
+    return this.isCovered(thing) ? "A surprise" : thing.name;
   }
 
   byRef(ref: string): Draft | undefined {
@@ -986,7 +1000,7 @@ export class Drafts {
   /** The lorebook that this scene alone uses. One that others share would bring the lore to them. */
   private async ownBook({ forScene }: Draft): Promise<string | undefined> {
     const scene = forScene ? await this.data.get<Scene>(forScene) : undefined;
-    const beside = this.all.flatMap((one) => (one.forScene === forScene && one.exists && !one.picked && one.book ? [one.book] : []));
+    const beside = this.all.flatMap((one) => (one.forScene === forScene && (one.exists || one.arrived.has(one.book!)) && !one.picked && one.book ? [one.book] : []));
     for (const book of new Set([...beside, ...(scene?.state === "open" ? scene.content.books : [])])) {
       if ((await this.data.get(book))?.state !== "open") continue;
       if ((await this.usersOf(book)).every((id) => id === forScene)) return book;
@@ -1125,14 +1139,25 @@ export class Drafts {
       const { home } = draft;
       const named = home?.name ? { name: home.name } : await this.sceneOf(draft);
       const book = { ...newBook(), ...named, for_story: !!home };
-      await this.data.saveAll([
-        { id: book.id, collection: "lorebook", parent: null, content: book },
-        { id, collection, parent: book.id, content },
-      ]);
+      // Known before it is saved. If the answer gets lost, a second try finds this one, and
+      // doesn't leave it empty beside another.
       draft.book = book.id;
-      if (draft.forScene) draft.arrived.add(book.id);
-      if (home) await this.addBook(home.id, book.id);
+      draft.arrived.add(book.id);
+      try {
+        await this.data.saveAll([
+          { id: book.id, collection: "lorebook", parent: null, content: book },
+          { id, collection, parent: book.id, content },
+        ]);
+      } catch (error) {
+        const isThere = await this.data.get(book.id).catch(() => true);
+        if (!isThere) {
+          draft.book = null;
+          draft.arrived.delete(book.id);
+        }
+        throw error;
+      }
     }
+    if (draft.home && draft.book && draft.arrived.has(draft.book)) await this.addBook(draft.home.id, draft.book);
     draft.exists = true;
     await this.letNextWait(draft);
   }
@@ -1163,6 +1188,7 @@ export class Drafts {
       const item = await this.data.get(story);
       if (item?.state !== "open") throw new NotApplied("gone");
       const now = opened("chat", item.content) as SavedRoleplay;
+      if (now.books.includes(book)) return;
       const content = { ...now, books: [...now.books, book] };
       check("chat", content);
       await this.data.save({ id: story, collection: "chat", content });
