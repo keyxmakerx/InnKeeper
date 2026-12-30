@@ -2160,7 +2160,10 @@ same assistant with the open card in view.
   stands on it instead of on cards, and one line in the assistant's window opens it again.
   After text by others there is no such page, and the cards stay. The names on a story's map
   count as such text unless all of the story is the person's own and none of their notes
-  says that a copy from the library went into a story (`hasOwnMap` in `things.ts`). That
+  says that a copy from the library went into a story (`hasOwnMap` in `things.ts`). Things
+  of our ready-made stories count as the person's own there, and nowhere else, as long as they
+  still are, word for word, what we ship: their prints stand in `examples/things.json`, and
+  the name of their maker alone proves nothing. That
   holds until “Start over”. What is saved after a map has its marks either way.
   - It is only another view of the same drafts, so a lock or a reload loses nothing. What
     the person picks there is kept in the conversation, locked like the rest: the number of

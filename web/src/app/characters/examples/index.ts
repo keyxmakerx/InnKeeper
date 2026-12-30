@@ -6,6 +6,7 @@ import { checkStory, copyStory } from "../../../engine";
 import type { Copied } from "../../../engine/types/Copied";
 import type { Kind } from "../../../protocol/Kind";
 import type { PublicStory } from "../../../protocol/PublicStory";
+import { MADE_BY } from "./made-by";
 
 export interface Example {
   /** Stays the same when the story is renamed. */
@@ -187,8 +188,7 @@ export const examples: Example[] = [
   },
 ];
 
-/** Whom the copies name as the one who made them. */
-export const MADE_BY = "InnKeeper";
+export { MADE_BY };
 
 export async function readExample(example: Example): Promise<PublicStory> {
   const story = (await example.load()).default as PublicStory;
