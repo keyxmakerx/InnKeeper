@@ -1120,6 +1120,8 @@ export class Desk {
     await things.ready();
     const now = things.get(story.id);
     const isOwnText = now?.collection === "chat" && (await isOurs(now.content));
+    // Before the last look at what is open, or that could change once more until it is told.
+    await this.lookAtMap(story.id);
     const open = map();
     // The person may have gone to another page while the question was open.
     if (!now || !this.mayGoTo(now, service) || open?.story !== story.id || !open.canChange || open.unsure) return undefined;
@@ -1130,7 +1132,6 @@ export class Desk {
     else this.take(now, true);
     this.texts ||= isMarked;
     this.maps.add(story.id);
-    await this.lookAtMap(story.id);
     this.toldOf.add(story.id);
     return { map: open.tell(), places: open.tellPlaces(), scene };
   }

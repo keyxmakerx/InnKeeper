@@ -851,3 +851,18 @@ test("an event whose name is taken says that it means the event", async () => {
   const [note] = notesOn(bell, { asked: "", hasNamesake: true, hasOnlyOwn: true });
   expect(note!.text).toContain("You already have an event with this name.");
 });
+
+test("a map that stops opening while it is looked at whose it is stays untold", async () => {
+  const story = own();
+  let isUnsure = false;
+  const tell = vi.fn(() => "The hidden mill");
+  onMap.map = { story: story.id, canChange: true, get unsure() { return isUnsure; }, tell, tellPlaces: tell, propose: () => ({ shown: 1, problems: [] }) };
+  const list = store.list.bind(store);
+  vi.spyOn(store, "list").mockImplementation((async (...wanted: Parameters<Store["list"]>) => {
+    if (wanted[0] === "settings") isUnsure = true;
+    return list(...wanted);
+  }) as never);
+  await withYes("", ["No."], () => talk.askMap(DRAW_PLACE));
+  expect(isUnsure).toBe(true);
+  expect(tell).not.toHaveBeenCalled();
+});
