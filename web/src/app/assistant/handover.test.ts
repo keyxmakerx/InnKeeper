@@ -704,3 +704,11 @@ test("whoever was written after a stranger's text has the marks from the first s
     expect(names(await saved<Piece>("character")), fault).toEqual(["Mara Quill"]);
   }
 });
+
+test("a text that Keeper meant for fewer has a dot too", async () => {
+  const profile = { title: "Profile", text: "She rows by night.", reader: "narrator" };
+  const sections = [...(WHOLE as unknown as { sections: { title: string }[] }).sections.filter(({ title }) => title !== "Profile"), profile];
+  await write({ ...ALL, "draft#2": who("Mara Quill", { sections }) });
+  expect(somebody("Mara Quill").notes.find(({ id }) => id.startsWith("wider "))).toMatchObject({ hasDot: true });
+  expect(somebody("Tom Quill").notes.some(({ hasDot }) => hasDot)).toBe(false);
+});
