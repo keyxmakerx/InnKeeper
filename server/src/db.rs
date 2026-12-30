@@ -81,6 +81,14 @@ pub async fn keep_clean(db: SqlitePool) {
     }
 }
 
+/// Closes it so that the file holds everything and can be moved by itself. Closing alone is
+/// not enough: if two connections end at the same moment, each leaves the write-ahead file to
+/// the other. False if something else was in the way.
+pub async fn close_into_one_file(db: SqlitePool) -> Result<bool, sqlx::Error> {
+    db.close().await;
+    empty_write_ahead(&db).await
+}
+
 /// False if something was in the way. The next turn tries again.
 async fn empty_write_ahead(db: &SqlitePool) -> Result<bool, sqlx::Error> {
     let options = (*db.connect_options()).clone().busy_timeout(EMPTY_WAIT);
