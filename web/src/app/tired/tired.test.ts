@@ -44,7 +44,7 @@ test("what can't stand on the list is refused, however it is written", async () 
   const tired = await open(data);
   expect(tired.add("Well?")).toBe("too_short");
   expect(tired.add("one two three four five six seven eight nine")).toBe("too_long");
-  for (const words of ["No, wait", "Not that", "NEVER mind", "Please stop", "Don't go", "I can’t say", "dont go", "Oh no"]) {
+  for (const words of ["No, wait", "Not that", "NEVER mind", "Please stop", "Don't go", "I can’t say", "dont go", "Oh no", "Let go of me", "Leave me alone", "Donʼt go"]) {
     expect(tired.add(words), words).toBe("refusal");
   }
   for (let at = 0; at < MOST_TIRED; at++) expect(tired.add(`well ${at}`)).toBeUndefined();
