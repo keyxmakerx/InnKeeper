@@ -65,6 +65,17 @@ fn apply(states: &mut HashMap<Uuid, EventState>, change: &EventChange) {
     states.insert(change.event, state);
 }
 
+/// What the story is at, for an event that waits for a moment that fits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Moment {
+    Calm,
+    /// Tender or dangerous.
+    Close,
+    /// The user has just said no or stop. An event would call the narrator, and whoever
+    /// has to let go would not get their turn.
+    Refused,
+}
+
 /// The moment after a message was added, or after the user started or ended an
 /// event by hand.
 pub struct EventTurn<'a> {
@@ -86,13 +97,13 @@ pub struct EventTurn<'a> {
 /// again once they are stored gives none.
 ///
 /// `appears` says whether the newest messages hold the words, `roll` gives
-/// a number from 0 up to but not including 100, and `is_close` says whether the moment
-/// is a tender or dangerous one.
+/// a number from 0 up to but not including 100, and `moment` says whether one
+/// that comes "some time" may begin now.
 pub fn advance_events(
     turn: &EventTurn,
     appears: &dyn Fn(&Triggers) -> bool,
     roll: &mut dyn FnMut() -> f64,
-    is_close: &dyn Fn() -> bool,
+    moment: &dyn Fn() -> Moment,
 ) -> Vec<EventChange> {
     let Some(newest) = turn.branch.last() else {
         return Vec::new();
@@ -203,7 +214,7 @@ pub fn advance_events(
     for change in begun {
         apply(&mut states, change);
     }
-    if let Some(event) = comes_now(turn, &states, is_close) {
+    if let Some(event) = comes_now(turn, &states, moment) {
         changes.push(EventChange {
             event,
             change: EventStep::Started,
@@ -225,7 +236,7 @@ fn due_at(seed: u32, event: Uuid, since: u32, from: u32, until: u32) -> usize {
 fn comes_now(
     turn: &EventTurn,
     states: &HashMap<Uuid, EventState>,
-    is_close: &dyn Fn() -> bool,
+    moment: &dyn Fn() -> Moment,
 ) -> Option<Uuid> {
     let count = turn.branch.len();
     let state_of = |id: Uuid| states.get(&id).copied().unwrap_or_default();
@@ -264,7 +275,12 @@ fn comes_now(
             EventState::Ended { messages, .. } => messages < REST && (!is_late || is_alike()),
         }
     });
-    (!is_in_the_way && (is_late || !is_close())).then_some(event)
+    let fits = || match moment() {
+        Moment::Calm => true,
+        Moment::Close => is_late,
+        Moment::Refused => false,
+    };
+    (!is_in_the_way && fits()).then_some(event)
 }
 
 /// The time for which an event is planned, if the story has come to it just now. Many of
@@ -425,7 +441,7 @@ mod tests {
                 seed: SEED,
             };
             let appears = |words: &Triggers| !words.any.is_empty();
-            advance_events(&turn, &appears, &mut || rolled, &|| false)
+            advance_events(&turn, &appears, &mut || rolled, &|| Moment::Calm)
         };
         let changes = step(branch);
         branch.last_mut().unwrap().extend(changes.clone());
@@ -591,7 +607,7 @@ mod tests {
     fn begin_at(
         events: &[&Piece],
         length: usize,
-        is_close: impl Fn(usize) -> bool,
+        moment: impl Fn(usize) -> Moment,
     ) -> Vec<(u128, usize)> {
         let mut branch: Vec<Vec<EventChange>> = Vec::new();
         let mut begun = Vec::new();
@@ -605,7 +621,7 @@ mod tests {
                 found: &[],
                 seed: SEED,
             };
-            let changes = advance_events(&turn, &|_| false, &mut || 0.0, &|| is_close(count));
+            let changes = advance_events(&turn, &|_| false, &mut || 0.0, &|| moment(count));
             let starts = changes.iter().filter(|one| one.change == START);
             begun.extend(starts.map(|one| (one.event.as_u128(), count)));
             *branch.last_mut().unwrap() = changes;
@@ -633,17 +649,21 @@ mod tests {
         let mut storm = sometime(STORM, 5, 30, Some(2));
         set(&mut storm, Some(2), Again::AfterPause { messages: 1 });
         let due = due_at(SEED, storm.id, 0, 5, 30);
-        assert_eq!(begin_at(&[&storm], 90, |_| false), [(STORM, due)]);
+        assert_eq!(begin_at(&[&storm], 90, |_| Moment::Calm), [(STORM, due)]);
         storm.usage.enabled = false;
-        assert_eq!(begin_at(&[&storm], 90, |_| false), []);
+        assert_eq!(begin_at(&[&storm], 90, |_| Moment::Calm), []);
     }
 
     #[test]
     fn some_time_waits_for_a_calm_moment_but_not_for_good() {
         let storm = sometime(STORM, 10, 10, Some(2));
-        let begins = |is_close: &dyn Fn(usize) -> bool| begin_at(&[&storm], 60, is_close);
-        assert_eq!(begins(&|count| count < 14), [(STORM, 14)]);
-        assert_eq!(begins(&|_| true), [(STORM, 30)]);
+        let until = |end: usize, before: Moment| {
+            let moment = |count| if count < end { before } else { Moment::Calm };
+            begin_at(&[&storm], 60, moment)
+        };
+        assert_eq!(until(14, Moment::Close), [(STORM, 14)]);
+        assert_eq!(until(60, Moment::Close), [(STORM, 30)]);
+        assert_eq!(until(35, Moment::Refused), [(STORM, 35)], "never into a no");
     }
 
     #[test]
@@ -652,11 +672,11 @@ mod tests {
         let mut calm = event(CALM, vec![Start::AfterMessages { messages: 10 }]);
         set(&mut calm, Some(3), Again::Never);
         // It runs from 10 to 13, and then five more pass.
-        let begun = begin_at(&[&storm, &calm], 60, |_| false);
+        let begun = begin_at(&[&storm, &calm], 60, |_| Moment::Calm);
         assert_eq!(begun, [(CALM, 10), (STORM, 18)]);
         // One without an end holds it back only so long.
         set(&mut calm, None, Again::Never);
-        let begun = begin_at(&[&storm, &calm], 60, |_| false);
+        let begun = begin_at(&[&storm, &calm], 60, |_| Moment::Calm);
         assert_eq!(begun, [(CALM, 10), (STORM, 30)]);
     }
 
@@ -664,7 +684,7 @@ mod tests {
     fn several_that_come_some_time_come_one_after_the_other() {
         let all: Vec<Piece> = (1..=4).map(|n| sometime(n, 3, 3, Some(14))).collect();
         let all: Vec<&Piece> = all.iter().collect();
-        let begun = begin_at(&all, 120, |_| false);
+        let begun = begin_at(&all, 120, |_| Moment::Calm);
         let at: Vec<usize> = begun.iter().map(|(_, at)| *at).collect();
         assert_eq!(at, [3, 22, 41, 60], "14 messages and a rest of 5");
     }

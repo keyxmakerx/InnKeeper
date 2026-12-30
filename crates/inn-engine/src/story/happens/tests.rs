@@ -124,6 +124,30 @@ fn what_comes_some_time_waits_until_a_tender_moment_is_over() {
 }
 
 #[test]
+fn what_comes_some_time_never_begins_right_after_a_no() {
+    let some = Start::Sometime {
+        since: 0,
+        from: 1,
+        until: 1,
+    };
+    let mut texts = vec!["Rain."; 24];
+    texts.push("She kisses him.");
+    texts.push("\"Stop.\"");
+    let mut now = story(vec![event(STORM, "Storm", vec![some])], &texts);
+    now.branch.last_mut().unwrap().from = Speaker::Persona(id(9));
+    assert_eq!(store(&mut now, &[]), [], "though it is late");
+    let mut waited = 0;
+    loop {
+        now.branch.push(said(200 + waited, "They count the coins."));
+        waited += 1;
+        if !store(&mut now, &[]).is_empty() {
+            break;
+        }
+        assert!(waited < 8, "not for good");
+    }
+}
+
+#[test]
 fn only_one_event_at_a_time_begins_because_of_the_count() {
     let after = || vec![Start::AfterMessages { messages: 1 }];
     let events = vec![

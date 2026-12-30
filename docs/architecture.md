@@ -1090,7 +1090,7 @@ which, so nothing is rolled or stored on the way, and a rewind changes nothing. 
 on it waits while the moment is tender or dangerous (by fixed English words), while another
 event runs, and for five messages after one has ended. Twenty messages after the later
 length it begins anyway, and waits only for others of its kind and for one that begins
-with the same message. It happens once. No AI is asked, and none is told that something
+with the same message, and never begins right after the user has said no or stop. It happens once. No AI is asked, and none is told that something
 waits. In something published it counts from the beginning of the new story.
 
 While it runs, its text goes to the narrator, or its line or name if nobody wrote
