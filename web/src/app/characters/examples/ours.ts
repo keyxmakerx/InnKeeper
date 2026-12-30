@@ -1,5 +1,8 @@
 /** Which stories still say, word for word, what the app wrote where they play. */
 import type { SavedRoleplay } from "../../../protocol/SavedRoleplay";
+import { isFromOthers, type Named } from "../outside";
+import { MADE_BY } from "./made-by";
+import things from "./things.json";
 
 /**
  * Of the name and the whole text of each example. Their files are never fetched to
@@ -31,10 +34,45 @@ export const toldOfPlace = ({ sections }: Pick<Told, "sections">): string =>
     .join("\n");
 
 export async function printOf(story: Told): Promise<string> {
-  const text = new TextEncoder().encode(JSON.stringify([story.name, toldOfPlace(story)]));
+  return hashOf([story.name, toldOfPlace(story)]);
+}
+
+async function hashOf(what: unknown): Promise<string> {
+  const text = new TextEncoder().encode(JSON.stringify(what));
   const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", text));
   return Array.from(hash, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 /** Who made it, its scene and its ids prove nothing: only the words themselves count. */
 export const isOurs = async (story: Told): Promise<boolean> => OURS.includes(await printOf(story));
+
+const ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const isId = (what: unknown): boolean => what === null || (typeof what === "string" && ID.test(what));
+/** Each copy has ids of its own, and pictures come later. They are left out only while they
+ * hold nothing else. */
+const IDS: ReadonlySet<string> = new Set(["id", "picture", "links", "books", "piece", "group", "speaker", "stage", "event"]);
+/** What `isOurThing` looks at by itself, and where somebody keeps it. */
+const APART: ReadonlySet<string> = new Set(["creator", "kept", "drafted_from_outside", "for_story"]);
+/** On a scene these are the person's own, and none comes from outside. */
+const OWN: ReadonlySet<string> = new Set(["level", "note"]);
+
+/** All that it holds, also what this version does not know, in an order that is always the same. */
+function wholeOf(what: unknown): unknown {
+  if (Array.isArray(what)) return what.map(wholeOf);
+  if (typeof what !== "object" || what === null) return what;
+  const all = Object.entries(what).filter(([key, one]) => !(IDS.has(key) && (Array.isArray(one) ? one.every(isId) : isId(one))));
+  return all.sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, one]) => [key, wholeOf(one)]);
+}
+
+/** Of one thing in an example: its scene, somebody, a lorebook or a piece of lore. */
+export function printOfThing({ collection, content }: Pick<Named, "collection" | "content">): Promise<string> {
+  const all = Object.entries(content).filter(([key]) => !APART.has(key) && !(collection === "scene" && OWN.has(key)));
+  return hashOf([collection, wholeOf(Object.fromEntries(all))]);
+}
+
+/** Whether it still says, word for word, what the app wrote. Anybody can call themselves
+ * by our name, so that alone proves nothing. */
+export async function isOurThing({ collection, content }: Pick<Named, "collection" | "content">): Promise<boolean> {
+  if (content.creator !== MADE_BY || isFromOthers({ ...content, creator: "" })) return false;
+  return (things as readonly string[]).includes(await printOfThing({ collection, content }));
+}

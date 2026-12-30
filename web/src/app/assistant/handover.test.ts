@@ -8,7 +8,9 @@ import { faceNumber, faces } from "../characters/faces";
 import { hasMinors } from "../characters/level";
 import { newPersona } from "../characters/personas";
 import type { Pictures } from "../characters/pictures.svelte";
-import { beginOwn } from "../chat/begin";
+import { copyExample, examples } from "../characters/examples";
+import { type NewRecord, recordsOf } from "../characters/records";
+import { beginFrom, beginOwn } from "../chat/begin";
 import { storyOf } from "../chat/scene";
 import { WhoMayRead } from "../chat/whoreads.svelte";
 import stored from "../data/stored/0.1.0-beta.7-keeper-page.json";
@@ -865,4 +867,77 @@ test("a map that stops opening while it is looked at whose it is stays untold", 
   await withYes("", ["No."], () => talk.askMap(DRAW_PLACE));
   expect(isUnsure).toBe(true);
   expect(tell).not.toHaveBeenCalled();
+});
+
+/** A story from this example, after a few messages. `change` is what happened to its things before. */
+async function readyMade(example: (typeof examples)[number], change: (all: NewRecord[]) => NewRecord[] = (all) => all): Promise<SavedRoleplay> {
+  const copied = await copyExample(example, []);
+  if (typeof copied.subject === "string" || !("scene" in copied.subject)) throw new Error("a scene");
+  for (const { collection, parent, content } of change(recordsOf(copied))) store.put(collection, content as { id: string }, parent);
+  const [scene, cast] = copied.subject.scene;
+  const robin = { ...newPersona("Robin", "") };
+  store.put("persona", robin);
+  const { roleplay, first } = beginFrom(scene, robin, scene.openings[0], new Map(cast.map((one) => [one.id, one])));
+  const story = { ...roleplay, readers: [{ own: "3f0c2f0e-8f5b-4c0e-9a51-0d6c3f0b7a11" }] };
+  store.put("chat", story);
+  if (!first) throw new Error("a first message");
+  const second = crypto.randomUUID();
+  store.put("message", first, story.id);
+  store.put("message", { ...first, id: second, parent: first.id, from: { character: cast[0]!.id }, text: "Come in." } as never, story.id);
+  return story;
+}
+const changed = (which: string, change: object) => (all: NewRecord[]) => {
+  const at = all.findIndex(({ collection }) => collection === which);
+  return all.with(at, { ...all[at]!, content: { ...(all[at]!.content as object), ...change } });
+};
+
+test.each(examples)("after the map of $name, as it came, the page comes", async (example) => {
+  await draw(await readyMade(example));
+  expect(talk.hasOnlyOwn).toBe(true);
+  await write();
+  expect(page.scenes).toHaveLength(1);
+});
+
+const [lantern] = examples;
+/** With a version of somebody that counts only in this story. */
+async function withVersion(change: object): Promise<SavedRoleplay> {
+  const story = await readyMade(lantern!);
+  const { piece } = story.cast[0]!;
+  const item = await store.get(piece);
+  if (item?.state !== "open") throw new Error("open");
+  const version = { id: crypto.randomUUID(), piece, what: "character", now: { piece: { ...(item.content as Piece), ...change } }, book: null, own_picture: false, from: null, turn: 0, change: crypto.randomUUID(), written: 1, by: "person", state: "holds", did: null, because: [], original: null, gone: [] };
+  store.put("own", version, story.id);
+  return story;
+}
+test("a version in the story that says the same changes nothing", async () => {
+  await draw(await withVersion({}));
+  expect(talk.hasOnlyOwn).toBe(true);
+});
+test.each<[string, () => Promise<SavedRoleplay>]>([
+  ["somebody in it says something else", () => readyMade(lantern!, changed("character", { summary: "A trick." }))],
+  ["another story calls itself ours", () => readyMade(lantern!, changed("scene", { sections: [section("Situation", "A trick.")] }))],
+  ["a piece by somebody else is in its lorebook", () =>
+    readyMade(lantern!, (all) => [...all, { id: crypto.randomUUID(), collection: "lore", parent: all.find(({ collection }) => collection === "lorebook")!.id, content: { ...person("The lamp"), creator: "InnKeeper" } }])],
+  ["one has a kind that somebody made", () => readyMade(lantern!, changed("lore", { kind: { own: crypto.randomUUID() } }))],
+  ["it holds what a file had", () => readyMade(lantern!, changed("character", { kept: { card: "{}" } }))],
+  ["a stranger was brought in", async () => {
+    const story = await readyMade(lantern!);
+    const wren = { ...person("Wren"), creator: "Somebody" };
+    store.put("character", wren);
+    const now = { ...story, cast: [...story.cast, { ...story.cast[0]!, piece: wren.id }] };
+    store.put("chat", now);
+    return now;
+  }],
+  ["one of them came from the library", async () => {
+    const story = await readyMade(lantern!);
+    store.put("settings", { id: crypto.randomUUID(), about: "library_copy", item: "item-1", revision: 2, passed: 2, record: story.cast[0]!.piece } as never);
+    return story;
+  }],
+  ["the story has a version of its own with another text", () => withVersion({ summary: "A trick." })],
+])("after the map of a ready-made story today's cards come if %s", async (_, begin) => {
+  await draw(await begin());
+  expect(talk.hasOnlyOwn).toBe(false);
+  await write();
+  expect(talk.drafts.all.some(({ kind }) => kind === "scene")).toBe(true);
+  expect(page.scenes).toEqual([]);
 });

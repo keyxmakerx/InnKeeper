@@ -1579,6 +1579,39 @@ test("a whole place is drawn from what an AI says is there", async ({ page }) =>
   await expect(mark("Kitchen")).toHaveCount(0);
 });
 
+test("a new story gets its page after the map of a ready-made one", async ({ page }) => {
+  await enter(page);
+  // Whoever plays has let the AI read the story already.
+  const world = page.url();
+  await page.getByRole("link", { name: "Start the story" }).click();
+  ai.moves = ["Marta looks up."];
+  await page.getByRole("textbox", { name: /^Your message/ }).fill("Is there room?");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await button(page, "Allow for this story").click();
+  await expect(page.getByText("Marta looks up.").first()).toBeVisible();
+  await page.goto(world);
+  await page.locator('[data-part="world"]').getByRole("link", { name: "Map" }).click();
+  await button(page, "Draw").click();
+  await button(page, "Say what to change").click();
+  ai.moves = ["INSIDE The Lantern Inn\nTaproom | large | fireplace\nKitchen | usual | stove\nEND"];
+  await button(page, "Draw this place").click();
+  await page.getByRole("region", { name: "What Keeper would change" }).getByRole("button", { name: "Keep" }).click();
+
+  // Nobody else wrote this ready-made story, so a new one still gets its page.
+  await page.evaluate(() => (location.hash = "#/"));
+  ai.moves = [
+    {
+      draft: { kind: "scene", name: "The Quay", line: "A landing in the fog", sections: [{ title: "Situation", text: "Fog lies on the quay." }], cast: ["Mara Quill"] },
+      "draft#2": { kind: "character", name: "Mara Quill", age: 40, line: "Rows the ferry.", sections: [{ title: "Profile", text: "Rows the ferry from the first light on." }] },
+    },
+    "Here.",
+  ];
+  await button(page, "Ask Keeper").click();
+  await panel(page).getByRole("textbox", { name: "Ask Keeper" }).fill("Make a scene on a quay with a ferrywoman");
+  await panel(page).getByRole("button", { name: "Ask", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "A new story" })).toContainText("The Quay");
+});
+
 test("a village that was just drawn is in sight with its roofs", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await enter(page);
