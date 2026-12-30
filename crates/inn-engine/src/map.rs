@@ -440,6 +440,8 @@ struct Gazetteer<'a> {
     stood: Option<MapPlace>,
     /// The house in which they are, or were before it.
     house: Option<MapPlace>,
+    /// See [`Sources::by_words`].
+    by_words: bool,
     /// The position of the message that is being read.
     reading: Option<usize>,
     macros: Macros,
@@ -483,6 +485,7 @@ impl<'a> Gazetteer<'a> {
             scene: None,
             stood: None,
             house: None,
+            by_words: sources.by_words,
             reading: None,
             macros: Macros {
                 char: String::new(),
@@ -616,13 +619,14 @@ impl<'a> Gazetteer<'a> {
         let loose = self.loose(place)?;
         let is_own = self.own.contains_key(&bare(main_part(place))) || self.kept.contains(&loose);
         let is_laid = self.drawn_rooms.is_laid(&loose);
-        if is_own && !is_laid {
+        let around = self.house.as_ref();
+        let around = around.filter(|around| self.is_room_of(place, around));
+        if is_own && !is_laid && !(self.by_words && around.is_some()) {
             return Some(loose);
         }
         // "The Copper Kettle, taproom" and then "Taproom": the same room of the same house,
         // even if there is another taproom somewhere: not everybody has heard of that one.
-        let around = self.house.as_ref();
-        if let Some(around) = around.filter(|around| self.is_room_of(place, around)) {
+        if let Some(around) = around {
             return Some(around.clone());
         }
         if self.told_of(&loose).is_some() {
@@ -1029,6 +1033,9 @@ struct Sources<'a> {
     memories: &'a [MapMemory],
     /// Whom other people play, if this is for them.
     players: &'a [Uuid],
+    /// Who hears whom is asked. What somebody drew has no say in that where the words of the
+    /// story already lead to a room.
+    by_words: bool,
 }
 
 /// The story as one reader knows it.
@@ -1488,6 +1495,7 @@ impl MapQuestion {
             people: &self.people,
             memories: &self.memories,
             players: &[],
+            by_words: false,
         }
     }
 
@@ -1507,12 +1515,19 @@ impl MapQuestion {
     /// screen: that two groups are close can be a secret.
     pub fn is_same_place(&self, other: Uuid) -> bool {
         let ledger = self.open_ledger();
-        let mut chart = Chart::new(&ledger, &self.sources(), LedgerReader::Narrator);
+        let sources = Sources {
+            by_words: true,
+            ..self.sources()
+        };
+        let mut chart = Chart::new(&ledger, &sources, LedgerReader::Narrator);
         let mut place = |who: Uuid| {
             let seen = &chart.people.get(&who)?.seen;
             // The room has a place of its own, or it is only in the words. Or it is all
             // that the words say, unless the house itself is also called by it.
-            let is_room = is_room(&seen.stamp) || inner(&seen.stamp).is_some();
+            // Of a taproom only if they say no more, or those of two houses would be one.
+            let is_inner =
+                inner(&seen.stamp).is_some() && main_part(&seen.stamp) == seen.stamp.trim();
+            let is_room = is_room(&seen.stamp) || is_inner;
             let is_only_room = is_room && chart.places.fit(&seen.stamp).is_none();
             let found = &chart.places.found[seen.place?];
             let house = if is_only_room {
@@ -1903,6 +1918,7 @@ pub(crate) fn whereabouts_told(
         people: &names,
         memories: &[],
         players: &[],
+        by_words: false,
     };
     let chart = Chart::new(ledger, &sources, reader);
     let told = chart.people.iter().filter_map(|(who, person)| {

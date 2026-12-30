@@ -1061,3 +1061,35 @@ fn a_room_by_its_name_alone_is_no_other_room_of_the_house() {
         assert_eq!(question.is_same_place(MARA), is_same, "{other}");
     }
 }
+
+#[test]
+fn a_drawn_house_does_not_decide_who_is_in_the_same_room() {
+    let mut plain = question();
+    plain.maps.clear();
+    plain.pieces.clear();
+    plain.say("The Lantern Inn, taproom", &[MARA], "One.");
+    plain.say("Taproom", &[TOM, MARA], "Two.");
+    plain.say("The Lantern Inn, taproom", &[TOM], "Three.");
+    plain.persona = TOM;
+    assert!(plain.is_same_place(MARA));
+    let drawn = with_a_drawn_house(plain, &["Taproom", "Kitchen"]);
+    assert!(drawn.is_same_place(MARA));
+}
+
+#[test]
+fn rooms_of_the_same_name_in_two_houses_are_two_rooms() {
+    for (one, other) in [
+        ("Taproom, The Copper Kettle", "Taproom, The Lantern Inn"),
+        ("Galley, The Halcyon", "Galley, The Meridian"),
+        ("Taproom", "Taproom, The Copper Kettle"),
+        ("The Galley, back table", "The Galley, front door"),
+    ] {
+        let mut question = question();
+        question.maps.clear();
+        question.pieces.clear();
+        question.say(one, &[TOM], "One.");
+        question.say(other, &[MARA], "Two.");
+        question.persona = TOM;
+        assert!(!question.is_same_place(MARA), "{one} and {other}");
+    }
+}
