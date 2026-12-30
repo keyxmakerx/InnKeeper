@@ -373,7 +373,16 @@ pub fn check_lore(story: &Story, own: &[OwnPiece], facts: &[NewFact]) -> Vec<Lor
         is_update(one) && one.state != OwnState::Undone && one.because.iter().all(is_here)
     });
     let checked = ours.filter_map(|one| {
-        let added = added_lines(one.piece_now()?);
+        // A line that an earlier change brought is looked at with that one. Otherwise a
+        // change that only stands above it would go with its memory.
+        let before = own
+            .iter()
+            .filter(|other| other.piece == one.piece && other.turn < one.turn && is_update(other));
+        let before: HashSet<&str> = before
+            .filter_map(|other| other.piece_now())
+            .flat_map(added_lines)
+            .collect();
+        let added = added_lines(one.piece_now()?).filter(|line| !before.contains(line));
         let mut check = LoreCheck {
             change: one.change,
             is_gone: false,
