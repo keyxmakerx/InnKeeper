@@ -14,6 +14,8 @@ export type Problem =
   /** Too many requests to our own server. */
   | "slow_down"
   | "allowance_spent"
+  /** The admin's service gave no answer. Only the admin can look at its address. */
+  | "shared_unreachable"
   /** The admin's account at the service has no credit, or its plan has ended. */
   | "shared_out_of_credit"
   /** The service does not accept the admin's key, or not for this model. */
@@ -88,6 +90,8 @@ const WORDS: Record<Problem, string> = {
   model_gone: "This model is no longer offered. Pick another one.",
   slow_down: "That was a lot at once. Wait a minute and try again.",
   allowance_spent: "You have used up today's allowance for shared models. It starts again at midnight UTC.",
+  shared_unreachable:
+    "The AI service did not answer. You did nothing wrong. Try again in a moment, or pick another model. If it goes on, whoever runs this InnKeeper needs to look at it.",
   shared_out_of_credit:
     "The AI service wants to be paid before MODEL can answer. You did nothing wrong. Whoever runs this InnKeeper needs to look at it. Until then, pick another model.",
   shared_no_access:

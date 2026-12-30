@@ -24,7 +24,7 @@
     readers?: readonly { value: string; label: string }[];
     /** Lets anyone answer again. */
     onanyone: () => void;
-    /** While they talk. `of` only after a message, where it says how many follow. `busy` while a reply is arriving. */
+    /** While they talk. `at` is the reply being written, or the next one. `of` only after a message, where it says how many may follow. `busy` while a reply is arriving. */
     talk?: { at: number; of?: number; paused: boolean; busy: boolean };
     /** Holds them after the reply being written, for the person to say something. */
     mine?: { next: boolean; onclick: () => void };
@@ -95,7 +95,7 @@
     if (narrator) all.push({ label: `Ask ${narrator.name}`, onclick: narrator.next ? undefined : then(narrator.onclick) });
     return all;
   });
-  const count = $derived(!talk || talk.paused ? "" : talk.of ? `${talk.at} of ${talk.of}` : `Reply ${talk.at}`);
+  const count = $derived(!talk || talk.paused ? "" : talk.of ? `Reply ${Math.min(talk.at, talk.of)} of up to ${talk.of}` : `Reply ${talk.at}`);
   /** Said aloud, unlike the count. */
   const held = $derived(talk?.paused ? (talk.busy ? "Pausing…" : mine?.next ? "Your turn" : "Paused") : "");
 </script>

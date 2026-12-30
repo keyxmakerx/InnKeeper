@@ -69,3 +69,16 @@ test("a story has the badge of its level only where the level counts", async () 
   const own = { id: "own", parent: "story", collection: "own", content: { now: { piece: young.content } } };
   expect(await levelOf({}, [own])).toBeNull();
 });
+
+test("a screen that is gone gets nothing more, also when it was still being read for", async () => {
+  const { data, store } = pretendData();
+  const content = { name: "Inn", picture: null, cast: [], personas: [], newest: null };
+  await store.saveAll([{ id: "story", collection: "chat" as const, content }] as never);
+  const read = vi.spyOn(data, "list");
+  const stories = new OwnStories(data);
+  expect(read).toHaveBeenCalled();
+  stories.close();
+  await new Promise((done) => setTimeout(done, 20));
+  expect(stories.rows).toEqual([]);
+  expect(stories.ready).toBe(false);
+});

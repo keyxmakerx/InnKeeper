@@ -487,7 +487,7 @@
     const writing = playing.writing ?? playing.coming;
     if (!stretch || stretch.talk === 1 || (stretch.talk === null && usual === 1)) return undefined;
     return {
-      at: stretch.ids.length + (writing || paused || mine ? 0 : 1),
+      at: stretch.ids.length + 1,
       of: stretch.talk === null ? usual : undefined,
       paused: paused || mine,
       busy: writing !== undefined,

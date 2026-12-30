@@ -33,6 +33,7 @@ const LINE_TIME = 45_000;
 /** With a shared model, only the admin can do something about these. */
 const forUsers = (code: RelayErrorCode): Problem => {
   if (code === "out_of_credit") return "shared_out_of_credit";
+  if (code === "unreachable") return "shared_unreachable";
   return code === "bad_credentials" || code === "not_allowed" ? "shared_no_access" : code;
 };
 
