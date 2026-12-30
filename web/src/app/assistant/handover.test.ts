@@ -10,7 +10,7 @@ import { newPersona } from "../characters/personas";
 import type { Pictures } from "../characters/pictures.svelte";
 import { storyOf } from "../chat/scene";
 import { WhoMayRead } from "../chat/whoreads.svelte";
-import stored from "../data/stored/0.1.0-beta.8-keeper-page.json";
+import stored from "../data/stored/0.1.0-beta.7-keeper-page.json";
 import { loadVault } from "../data/testing";
 import { painted } from "../home/painted";
 import type { Screen } from "../shell/address";
