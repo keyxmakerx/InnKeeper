@@ -226,9 +226,12 @@ pub fn advance_events(
 /// The length of the story at which an event that comes "some time" is due. The same after
 /// a rewind and on every branch, so nothing about it is stored.
 fn due_at(seed: u32, event: Uuid, since: u32, from: u32, until: u32) -> usize {
-    let span = until.saturating_sub(from) as usize + 1;
+    // The page counts in 32 bits.
+    let span = (until.saturating_sub(from) as usize).saturating_add(1);
     let picked = Random::from_text(seed, &event.to_string()).below(span);
-    since as usize + from as usize + picked
+    (since as usize)
+        .saturating_add(from as usize)
+        .saturating_add(picked)
 }
 
 /// The one that comes "some time" and begins with the newest message. `states` holds what
@@ -252,7 +255,9 @@ fn comes_now(
         let starts = plan.starts.iter().filter_map(|start| match *start {
             Start::Sometime { since, from, until } => Some((
                 due_at(turn.seed, piece.id, since, from, until),
-                since as usize + until as usize + WAITS_LONGER,
+                (since as usize)
+                    .saturating_add(until as usize)
+                    .saturating_add(WAITS_LONGER),
             )),
             _ => None,
         });
