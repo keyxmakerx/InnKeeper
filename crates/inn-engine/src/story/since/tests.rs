@@ -490,3 +490,27 @@ fn a_change_does_not_go_with_the_memory_of_an_earlier_one() {
         "{text}"
     );
 }
+
+#[test]
+fn a_change_that_brings_no_line_of_a_memory_stands_without_one() {
+    let story = story();
+    let below = written(&story, fallen(), &writing()).remove(0);
+    let mut above = below.clone();
+    (above.id, above.change, above.turn) = (id(390), id(391), below.turn + 1);
+    let mut piece = below.piece_now().unwrap().clone();
+    let more = section(999, "What has changed", "It is guarded.", Reader::Narrator);
+    piece.sections.push(more);
+    above.now = OwnContent::Piece(Box::new(piece));
+    let own = [below, above];
+    let gone = |facts: &[NewFact]| -> Vec<(bool, usize)> {
+        let checks = check_lore(&story, &own, facts);
+        let checks = checks.iter();
+        checks.map(|one| (one.is_gone, one.unaware.len())).collect()
+    };
+    assert_eq!(gone(&[]), [(true, 0), (false, 0)]);
+    let secret = NewFact {
+        known_by: Some(vec![id(PERSONA)]),
+        ..fallen()
+    };
+    assert_eq!(gone(&[secret]), [(false, 1), (false, 0)]);
+}
