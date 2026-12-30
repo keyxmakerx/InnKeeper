@@ -1,25 +1,37 @@
 import { arrivalsIn, timeInStory, whatEventsDo } from "../../engine";
+import type { Knowers } from "../../engine/types/Knowers";
 import type { Reached } from "../../engine/types/Reached";
+import type { ShownMemory } from "../../engine/types/ShownMemory";
 import type { EventChange } from "../../protocol/EventChange";
 import type { HintNote } from "../../protocol/HintNote";
 import type { Outcome } from "../../protocol/Outcome";
 import type { Piece } from "../../protocol/Piece";
+import type { Plan } from "../../protocol/Plan";
 import type { SavedMessage } from "../../protocol/SavedMessage";
+import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Today } from "../../ui/plan";
 import type { StoryMemory } from "../memory/memory.svelte";
 import { comesSomeTime } from "./encounters";
 import { type Moment, newSeed, storyOf } from "./scene";
-import type { Story } from "./story.svelte";
+import { groupThatHeard, peopleIn } from "./groups";
+import { type Story, speakerId } from "./story.svelte";
 
 /**
  * The changes to the events of a story that `message` brings, to be stored with it.
  * `moment` is how things stood just before it. `found` is what the scene director
  * noticed.
  */
-export function eventsOf(moment: Moment, message: SavedMessage, found: Reached[] = []): EventChange[] {
+export function eventsOf(
+  moment: Moment,
+  message: SavedMessage,
+  found: Reached[] = [],
+  /** The story after the message, if somebody comes or goes with it. */
+  after: SavedRoleplay = moment.roleplay,
+): EventChange[] {
   try {
     const branch = [...moment.branch.filter(({ id }) => id !== message.id), message];
-    return whatEventsDo(storyOf({ ...moment, branch }, newSeed()), found);
+    const changes = whatEventsDo(storyOf({ ...moment, branch }, newSeed()), found);
+    return changes.filter((change) => mayComeOut(eventsIn(moment), change, message, after));
   } catch {
     // Nobody's words may be lost over this.
     return [];
@@ -46,19 +58,55 @@ export const eventsIn = ({ pieces, books }: Pick<Moment, "pieces" | "books">): P
   return [...new Map(all.filter(({ plan }) => plan).map((piece) => [piece.id, piece])).values()];
 };
 
-/** Remembers how events ended with this message. Asks no AI. */
-export async function rememberEnds(
+/** What comes out when this event begins, as something to remember. */
+function secretOf(story: Story, plan: Plan<string> | null | undefined): Outcome<string> | undefined {
+  const { piece, section } = plan?.reveals ?? {};
+  const secret = piece && story.pieces.get(piece)?.sections.find(({ id }) => id === section);
+  if (!secret || !secret.text.trim()) return undefined;
+  return { id: secret.id, point: secret.text, fact: "", watched: false, unnoticed: false };
+}
+
+/** Who heard a message and is still there after it. */
+function stillThere(saved: SavedRoleplay, message: SavedMessage): string[] {
+  const { present, from } = message;
+  const heard = new Set(present === "unknown" ? [] : present.known);
+  if (typeof from === "object") heard.add(speakerId(from));
+  return peopleIn(saved, groupThatHeard(saved, message)).filter((one) => heard.has(one));
+}
+
+/** Whether whoever's secret would come out is there, both when it is said and afterwards.
+ * Everything else may begin. */
+function mayComeOut(events: readonly Piece[], { event, change }: EventChange, message: SavedMessage, after: SavedRoleplay): boolean {
+  const owner = change === "started" && events.find(({ id }) => id === event)?.plan?.reveals?.piece;
+  return !owner || stillThere(after, message).includes(owner);
+}
+
+/** Whose secret waits for them to be there, if this event is to begin now. */
+export function waitsFor({ saved, branch }: Story, { plan }: Piece): string | undefined {
+  const owner = plan?.reveals?.piece;
+  const newest = branch.findLast(({ hidden }) => !hidden);
+  return owner && !(saved && newest && stillThere(saved, newest).includes(owner)) ? owner : undefined;
+}
+
+/** Remembers how events ended with this message, and the secrets that came out with it:
+ * whoever is there knows it from then on, and nobody else. Asks no AI. */
+export async function rememberEvents(
   { story, memory }: { story: Story; memory: StoryMemory },
   id: string,
   changes: readonly EventChange[],
 ): Promise<void> {
+  // Whoever goes with the message or has gone since is not told what comes out.
+  const message = story.find(id);
+  const among = message && story.saved ? stillThere(story.saved, message) : [];
   for (const { event, change } of changes) {
-    if (typeof change !== "object") continue;
-    const outcome = eventsIn(story)
-      .find((piece) => piece.id === event)
-      ?.plan?.outcomes.find((one): one is Outcome<string> => one.id === change.ended.outcome);
+    if (change === "missed") continue;
+    const plan = eventsIn(story).find((piece) => piece.id === event)?.plan;
+    const outcome =
+      change === "started" ? secretOf(story, plan) : plan?.outcomes.find(({ id }) => id === change.ended.outcome);
     const at = story.branch.findIndex((message) => message.id === id);
-    if (outcome && at >= 0) await memory.act({ type: "event", at, event, outcome });
+    if (!outcome || at < 0) continue;
+    const secret = change === "started" ? { lasting: true, among } : {};
+    await memory.act({ type: "event", at, event, outcome, ...secret });
   }
 }
 
@@ -79,10 +127,12 @@ export async function addEvents(
     // Somebody may have been quicker, such as with a second tap.
     const known = now.events.length;
     const newer = new Set(message.events.slice(known).map((one) => one.event));
-    still = changes.filter(({ event }) => !since.has(event) && !newer.has(event));
+    still = changes.filter(
+      (one) => !since.has(one.event) && !newer.has(one.event) && mayComeOut(eventsIn(story), one, message, story.saved!),
+    );
     return { ...message, events: [...message.events, ...still] };
   });
-  if (saved) await rememberEnds(playing, asked.id, still);
+  if (saved) await rememberEvents(playing, asked.id, still);
   return saved && still.length > 0;
 }
 
@@ -120,4 +170,28 @@ export function calledFor(story: Story): { id: string; isNamed: boolean }[] {
   } catch {
     return [];
   }
+}
+
+/** A secret that waits to come out, or has. */
+export interface Secret {
+  /** The section that holds it. */
+  section: string;
+  /** Who knows it since it came out, or everyone. Undefined while it has not. */
+  knows?: Knowers;
+}
+
+/** Those among the sections of `piece` that events of the story bring out. Who knows is
+ * what is remembered, because not everybody who heard the message was still there. */
+export function secretsIn(
+  piece: string,
+  events: readonly Piece[],
+  branch: readonly SavedMessage[],
+  memories: readonly ShownMemory[],
+): Secret[] {
+  return events.flatMap(({ id, plan }) => {
+    if (plan?.reveals?.piece !== piece) return [];
+    const isOut = branch.some((one) => one.events.some(({ event, change }) => event === id && change === "started"));
+    const versions = memories.flatMap((one) => one.versions).filter((one) => !one.undone && one.wording.pieces.includes(id));
+    return [{ section: plan.reveals.section, ...(isOut && { knows: versions.at(-1)?.wording.known_by ?? { only: [] } }) }];
+  });
 }

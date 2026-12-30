@@ -532,7 +532,7 @@ fn write_place(entry: &mut Entry, wanted: PromptPlace) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use inn_protocol::{Outcome, Plan, Start};
+    use inn_protocol::{Outcome, Plan, Reveals, Start};
 
     use super::super::testing::{counter, id, piece, section};
     use super::*;
@@ -760,6 +760,28 @@ mod tests {
         assert_ne!(theirs, text);
         let theirs = crate::Lorebook::from_json(theirs.as_bytes()).unwrap();
         assert_eq!(read(&theirs), [sometime(0)]);
+    }
+
+    #[test]
+    fn a_file_brings_out_no_secret_of_anybody() {
+        let mut before = rich();
+        before.pieces[0].plan = Some(Plan {
+            reveals: Some(Reveals {
+                piece: id(3),
+                section: id(31),
+            }),
+            ..Plan::default()
+        });
+        let file = export(&before);
+        let text = String::from_utf8(file.to_json()).unwrap();
+        assert!(!text.contains("reveals"));
+        // A file that somebody else wrote, with the ids of the user's own.
+        let secret = json!({"piece": id(3), "section": id(31)});
+        let theirs = text.replace("\"again\"", &format!("\"reveals\": {secret}, \"again\""));
+        assert_ne!(theirs, text);
+        let theirs = crate::Lorebook::from_json(theirs.as_bytes()).unwrap();
+        let plan = import(&theirs).pieces[0].plan.clone().unwrap();
+        assert_eq!(plan.reveals, None);
     }
 
     #[test]

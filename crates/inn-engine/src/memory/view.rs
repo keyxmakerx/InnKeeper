@@ -137,6 +137,8 @@ pub struct Remembered<'a> {
     pub locked: bool,
     /// The user's note on it cannot be read, so only the narrator is told it.
     pub unreadable: bool,
+    /// One of its wordings is [`Change::lasting`], so it stays so once it is reworded.
+    pub(super) lasting: bool,
     /// Oldest first, undone ones included.
     pub versions: Vec<Version<'a>>,
 }
@@ -174,6 +176,11 @@ impl<'a> Version<'a> {
 }
 
 impl<'a> Remembered<'a> {
+    /// Whether it is told before what only fits the moment.
+    pub(super) fn comes_first(&self) -> bool {
+        self.pinned || self.lasting
+    }
+
     /// The newest wording that counts. `None` if every version was undone or is
     /// withheld.
     pub fn current(&self) -> Option<&Version<'a>> {
@@ -301,6 +308,7 @@ impl Book {
                 pinned: note.pinned,
                 locked: note.locked,
                 unreadable: false,
+                lasting: false,
                 versions: vec![Version {
                     kind: *kind,
                     wording: note.known(wording),
@@ -351,10 +359,13 @@ impl Book {
                         pinned: note.is_some_and(|n| n.pinned),
                         locked: note.is_some_and(|n| n.locked),
                         unreadable,
+                        lasting: false,
                         versions: Vec::new(),
                     });
                     memories.len() - 1
                 });
+                memories[index].lasting |=
+                    change.lasting && !change.undone && *state == State::Whole;
                 memories[index].versions.push(Version {
                     kind: change.kind,
                     wording: self.wording(&run.id, change),

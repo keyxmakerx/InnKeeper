@@ -1,5 +1,6 @@
 import { lengthForEvents, newPiece } from "../../engine";
 import type { Piece } from "../../protocol/Piece";
+import type { Section } from "../../protocol/Section";
 import { storyOf } from "./scene";
 import type { Story } from "./story.svelte";
 
@@ -45,19 +46,39 @@ export function whenOf(piece: Piece): When | undefined {
 export const isOnlyHere = ({ own }: Pick<Story, "own">, piece: Piece): boolean =>
   comesSomeTime(piece) && own.some((one) => one.piece === piece.id && one.what === "lore" && one.book === null);
 
+/** Whose secrets can come out: everybody whom an AI plays, unless they are a surprise. */
+export const mayHaveSecrets = ({ roleplay, pieces }: Pick<Story, "roleplay" | "pieces">): Piece[] =>
+  (roleplay?.cast ?? []).flatMap(({ piece }) => {
+    const one = pieces.get(piece);
+    return one && !one.spoiler ? [one] : [];
+  });
+
 /**
  * Leaves it to the story when this happens. It is an ordinary event that is in this story
  * alone, and no AI is told of it before it begins. Only the person's own words are stored.
+ *
+ * With `about` it is a secret of theirs that comes out. They and the narrator know it from
+ * the start, so that they play along, and whoever is there learns it when it begins.
  */
-export async function wishFor(story: Story, text: string, when: When): Promise<void> {
+export async function wishFor(
+  story: Story,
+  text: string,
+  when: When,
+  about?: string,
+  /** The same for a second try, which then finds what the first one saved. */
+  as: string = crypto.randomUUID(),
+): Promise<void> {
   const moment = story.moment(story.branch.at(-1)?.id ?? null);
   const words = inOneLine(text);
   if (!moment || !words) return;
   const { from, until } = WHEN[when];
   const made = newPiece({ built_in: "event" }, []);
   // Without a narrator whoever speaks tells of it, and they get only what everyone may read.
-  const reader = moment.roleplay.narrator.style === "none" ? "everyone" : "narrator";
-  await story.addHere(`event ${made.id}`, {
+  // Not of a secret: somebody who was not there could speak.
+  const reader = moment.roleplay.narrator.style === "none" && !about ? "everyone" : "narrator";
+  const secret: Section = { ...SECRET, id: as, text: words };
+  if (about) await addSection(story, about, secret);
+  await story.addHere(`event ${as}`, {
     ...made,
     name: nameFor(words),
     sections: made.sections.slice(0, 1).map((one) => ({ ...one, text: words, reader })),
@@ -66,13 +87,31 @@ export async function wishFor(story: Story, text: string, when: When): Promise<v
       lasts: LASTS,
       outcomes: [],
       again: "never",
+      ...(about && { reveals: { piece: about, section: secret.id } }),
     },
   });
 }
 
+const SECRET = { title: "A secret", reader: "character", locked: false, place: null, shows: null } as const;
+
+const addSection = (story: Story, piece: string, section: Section) =>
+  story.changeHere(piece, (now) => ({
+    ...now,
+    sections: [...now.sections.filter(({ id }) => id !== section.id), section],
+  }));
+
 /** Takes it out of the story. Gives back what brings it in again. */
 export async function takeOut(story: Story, piece: Piece): Promise<() => Promise<void>> {
+  const reveals = piece.plan?.reveals;
+  const secret = reveals && story.pieces.get(reveals.piece)?.sections.find(({ id }) => id === reveals.section);
   await story.dropOwn((one) => one.piece === piece.id);
-  // A new one, because the record of the old one is gone for good.
-  return () => story.addHere(`event ${crypto.randomUUID()}`, piece);
+  // Or they would go on hiding something that never comes out.
+  if (secret) {
+    await story.changeHere(reveals.piece, (now) => ({ ...now, sections: now.sections.filter(({ id }) => id !== secret.id) }));
+  }
+  return async () => {
+    if (secret) await addSection(story, reveals.piece, secret);
+    // A new one, because the record of the old one is gone for good.
+    await story.addHere(`event ${crypto.randomUUID()}`, piece);
+  };
 }

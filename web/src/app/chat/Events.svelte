@@ -4,13 +4,14 @@
   import type { EventStep } from "../../protocol/EventStep";
   import type { Piece } from "../../protocol/Piece";
   import Button from "../../ui/Button.svelte";
+  import Select from "../../ui/Select.svelte";
   import Segments from "../../ui/Segments.svelte";
   import TextArea from "../../ui/TextArea.svelte";
   import Row from "../../ui/Row.svelte";
   import { dayParts, isOver, whenInStory } from "../../ui/plan";
   import { planValue } from "../characters/story/values";
-  import { isOnlyHere, LONGEST, takeOut, WHEN, type When, whenOf, wishFor } from "./encounters";
-  import { addEvents, eventsIn, todayIn } from "./happens";
+  import { isOnlyHere, LONGEST, mayHaveSecrets, takeOut, WHEN, type When, whenOf, wishFor } from "./encounters";
+  import { addEvents, eventsIn, todayIn, waitsFor } from "./happens";
   import type { Playing } from "./playing.svelte";
   import { storyOf } from "./scene";
 
@@ -66,7 +67,19 @@
   let busy = $state(false);
   let unsaved = $state(false);
   let undo = $state<() => Promise<void>>();
+  /** The wish that is being written. The answer to a saving can get lost, and a second try
+   * must not make another. */
+  let writing = { about: "", as: crypto.randomUUID() };
   const { from, until } = $derived(WHEN[when]);
+  /** Whose secret it is. Empty for none. */
+  let about = $state("");
+  const people = $derived(mayHaveSecrets(story));
+  const whose = $derived(people.find(({ id }) => id === about));
+  /** Whose secret waits here for them to be there. */
+  const missing = (piece: Piece) => {
+    const who = waitsFor(story, piece);
+    return who && story.nameOf({ character: who });
+  };
 
   async function save(change: () => Promise<void>) {
     if (busy) return;
@@ -82,8 +95,11 @@
   }
   const keep = () =>
     save(async () => {
-      await wishFor(story, wish, when);
+      if (writing.about !== about) writing = { about, as: crypto.randomUUID() };
+      await wishFor(story, wish, when, whose?.id, writing.as);
+      writing = { about: "", as: crypto.randomUUID() };
       wish = "";
+      about = "";
       undo = undefined;
     });
   const remove = (piece: Piece) => save(async () => void (undo = await takeOut(story, piece)));
@@ -107,6 +123,14 @@
     placeholder="Somebody from my past turns up."
     bind:value={wish}
   />
+  {#if people.length > 0}
+    <Select
+      label="Is it a secret about somebody?"
+      hint={whose && `Until it comes out only ${whose.name} and the narrator know it. Then whoever is there learns it.`}
+      options={[{ value: "", label: "No, it just happens" }, ...people.map(({ id, name }) => ({ value: id, label: `About ${name}` }))]}
+      bind:value={about}
+    />
+  {/if}
   <div class="when">
     <Segments
       label="Roughly when"
@@ -145,6 +169,7 @@
             {:else}
               {#if piece.summary.trim()}<p>{piece.summary}</p>
               {:else if whenOf(piece)}<p>{piece.sections[0]?.text}</p>{/if}
+              {#if piece.plan?.reveals}<p>A secret about {story.nameOf({ character: piece.plan.reveals.piece })}.</p>{/if}
               {#if isRunning(piece)}
                 {#each piece.plan?.outcomes ?? [] as outcome (outcome.id)}
                   <Button small onclick={() => set(piece, { ended: { outcome: outcome.id } })}>
@@ -153,7 +178,8 @@
                 {/each}
                 <Button small onclick={() => set(piece, { ended: { outcome: null } })}>It is over</Button>
               {:else}
-                <Button small disabled={!newest} onclick={() => set(piece, "started")}>Begin now</Button>
+                {#if missing(piece)}<p>It waits until {missing(piece)} is there.</p>{/if}
+                <Button small disabled={!newest || !!missing(piece)} onclick={() => set(piece, "started")}>Begin now</Button>
               {/if}
             {/if}
             {#if isOnlyHere(story, piece) && stateOf(piece) === "not_started"}

@@ -1,3 +1,6 @@
+import type { Piece } from "../../protocol/Piece";
+import { wishFor } from "./encounters";
+import { addEvents, eventsIn, waitsFor } from "./happens";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
@@ -666,4 +669,34 @@ test("a story that has split stays where it has gone, and one that never did goe
   const left = off.map((one) => (one.id === harbour ? emptiedIn(apart, off, one) : one));
   expect(stampIn(apart, left, apart.elsewhere[0]!.id)?.place).toBe("The harbour");
   expect(stampIn(apart, left, null)?.place).toBe("The mill");
+});
+
+test("a secret comes out only in the group of the one whose it is", async () => {
+  const inn = await apart(["The waves are high." + YOURS, "Marta shrugs." + LENAS, "A gull cries." + YOURS]);
+  const { playing, story, store, sam, lena, marta, osric, pim } = inn;
+  const secret = async (whose: string, text: string) => {
+    await wishFor(story, text, "later", whose);
+    return eventsIn(story).find(({ plan }) => plan?.reveals?.piece === whose)!;
+  };
+  const begin = (event: Piece) =>
+    addEvents(playing, story.branch.findLast(({ hidden }) => !hidden)!, [{ event: event.id, change: "started" }]);
+  const kept = (text: string) => {
+    const all = [...store.items.values()].filter(({ collection }) => collection === "memory").map((one) => JSON.stringify(one));
+    const found = all.filter((one) => one.includes(text));
+    return found.map((one) => [sam, lena, marta, osric, pim].filter((id) => one.includes(id)));
+  };
+  const [duke, thief] = [await secret(osric, "Osric is a duke."), await secret(marta, "Marta is a thief.")];
+  // The newest message was heard at the harbour, by Sam and Osric.
+  expect(waitsFor(story, thief)).toBe(marta);
+  expect(await begin(thief)).toBe(false);
+  expect(waitsFor(story, duke)).toBeUndefined();
+  expect(await begin(duke)).toBe(true);
+  await vi.waitFor(() => expect(kept("a duke")).toEqual([[sam, osric]]));
+
+  await playing.play(lena);
+  await say(inn, "Where did he go?");
+  expect(waitsFor(story, thief)).toBeUndefined();
+  expect(await begin(thief)).toBe(true);
+  await vi.waitFor(() => expect(kept("a thief")).toEqual([[lena, marta, pim]]));
+  expect(kept("a duke")).toEqual([[sam, osric]]);
 });

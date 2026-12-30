@@ -91,6 +91,17 @@ pub struct EventTurn<'a> {
     pub found: &'a [Reached],
     /// The story's own, which stays the same as long as there is the story.
     pub seed: u32,
+    /// Who is in the scene.
+    pub present: &'a [Uuid],
+}
+
+impl EventTurn<'_> {
+    /// Whether it may begin by itself at all. A secret can't come out without the one
+    /// whose it is.
+    fn is_free(&self, piece: &Piece, plan: &Plan<Uuid>) -> bool {
+        let mut reveals = plan.reveals.iter();
+        piece.usage.enabled && reveals.all(|one| self.present.contains(&one.piece))
+    }
 }
 
 /// The changes to add to the newest message, after those it has. Calling it
@@ -156,14 +167,14 @@ pub fn advance_events(
     let mut one_by_count = false;
     let due = plans().filter_map(|(piece, plan)| {
         let state = states.get(&piece.id).copied().unwrap_or_default();
-        let is_free = piece.usage.enabled && may_start(plan, state);
+        let is_free = turn.is_free(piece, plan) && may_start(plan, state);
         let due = is_free.then(|| due_since(turn, piece.id, plan, state))??;
         Some((due, piece.id))
     });
     let by_time = due.min_by_key(|(due, _)| *due).map(|(_, event)| event);
     for (piece, plan) in plans() {
         let state = states.get(&piece.id).copied().unwrap_or_default();
-        if !piece.usage.enabled || !may_start(plan, state) {
+        if !turn.is_free(piece, plan) || !may_start(plan, state) {
             continue;
         }
         let missed = newest
@@ -249,7 +260,7 @@ fn comes_now(
     };
     // When it is due, and from when on it waits for nothing but others of its kind.
     let waits = plans().filter_map(|(piece, plan)| {
-        if !piece.usage.enabled || state_of(piece.id) != EventState::NotStarted {
+        if !turn.is_free(piece, plan) || state_of(piece.id) != EventState::NotStarted {
             return None;
         }
         let starts = plan.starts.iter().filter_map(|start| match *start {
@@ -396,6 +407,8 @@ mod tests {
     const STORM: u128 = 1;
     const CALM: u128 = 2;
     const PASSES: u128 = 5;
+    /// Who is in the scene.
+    const MIRA: u128 = 7;
     const SEED: u32 = 3;
 
     fn event(number: u128, starts: Vec<Start<Uuid>>) -> Piece {
@@ -444,6 +457,7 @@ mod tests {
                 times: &vec![(None, false); branch.len()],
                 found,
                 seed: SEED,
+                present: &[id(MIRA)],
             };
             let appears = |words: &Triggers| !words.any.is_empty();
             advance_events(&turn, &appears, &mut || rolled, &|| Moment::Calm)
@@ -625,6 +639,7 @@ mod tests {
                 times: &vec![(None, false); count],
                 found: &[],
                 seed: SEED,
+                present: &[id(MIRA)],
             };
             let changes = advance_events(&turn, &|_| false, &mut || 0.0, &|| moment(count));
             let starts = changes.iter().filter(|one| one.change == START);
@@ -632,6 +647,28 @@ mod tests {
             *branch.last_mut().unwrap() = changes;
         }
         begun
+    }
+
+    #[test]
+    fn a_secret_waits_for_the_one_whose_it_is_and_holds_up_nobody() {
+        let secret_of = |whose, number| {
+            let mut event = sometime(number, 1, 1, Some(2));
+            event.plan.as_mut().unwrap().reveals = Some(inn_protocol::Reveals {
+                piece: id(whose),
+                section: id(90),
+            });
+            event
+        };
+        let (away, here) = (secret_of(MIRA + 1, STORM), secret_of(MIRA, CALM));
+        let begun = begin_at(&[&away, &here], 200, |_| Moment::Calm);
+        assert_eq!(begun.len(), 1);
+        assert_eq!(begun[0].0, CALM);
+
+        // In whatever way it would begin.
+        let mut away = away;
+        let plan = away.plan.as_mut().unwrap();
+        plan.starts = vec![Start::AfterMessages { messages: 1 }];
+        assert_eq!(begin_at(&[&away], 50, |_| Moment::Calm), []);
     }
 
     #[test]

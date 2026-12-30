@@ -779,6 +779,7 @@ fn an_event_is_there_only_while_it_runs() {
         lasts: None,
         outcomes: Vec::<Outcome<Uuid>>::new(),
         again: Again::default(),
+        reveals: None,
     });
     story.roleplay.books = vec![id(20)];
     story.books = vec![book(20, vec![storm])];

@@ -1022,6 +1022,7 @@ fn an_outcome_is_remembered_where_it_happened() {
             known_by,
             ..wording(text)
         },
+        lasting: false,
     };
     let everyone = won(None, "Mara won.", Knowers::Everyone);
     let secret = won(None, "The judge was bribed.", Knowers::Only(Vec::new()));
@@ -1062,6 +1063,96 @@ fn an_outcome_is_remembered_where_it_happened() {
         told(&book, &chat, "ilse"),
         ["The lantern festival: Nobody won."]
     );
+}
+
+#[test]
+fn what_lasts_is_told_long_after_and_only_where_it_came_out() {
+    let mut book = Book::default();
+    let chat = talk("a", 240);
+    let secret = |lasting| Fact {
+        memory: None,
+        kind: Kind::Event,
+        wording: Wording {
+            known_by: Knowers::Only(vec!["ilse".into()]),
+            ..wording("Osric is the lost duke.")
+        },
+        lasting,
+    };
+    let is_told = |book: &Book, chat: &[Message], who: &str| {
+        let all = told(book, chat, who);
+        all.iter().any(|one| one.contains("lost duke"))
+    };
+    let at = chat[20].at.clone();
+    let mut plain = Book::default();
+    plain.add_outcome("o".into(), at.clone(), vec![secret(false)], || "s".into());
+    let others = |book: &mut Book| {
+        for n in 0..60 {
+            let fact = Fact {
+                wording: wording(&format!("Ilse and Mara count {n} lanterns by the harbour.")),
+                ..secret(false)
+            };
+            let id = format!("m{n}");
+            book.add_outcome(
+                format!("x{n:02}"),
+                chat[30 + n].at.clone(),
+                vec![fact],
+                || id.clone(),
+            );
+        }
+    };
+    others(&mut plain);
+    book.add_outcome("o".into(), at, vec![secret(true)], || "s".into());
+    others(&mut book);
+    let tight = |book: &Book, who: &str| {
+        let refs: Vec<MessageRef> = chat.iter().map(|one| one.at.clone()).collect();
+        let branch = Branch::new(&refs);
+        let view = book.view(&branch);
+        let moment = Moment {
+            pieces: &cast(),
+            stage: &["ilse".to_owned(), "mara".to_owned()],
+            recent: "The harbour lanterns.",
+            history_from: Some(230),
+        };
+        let limits = Limits {
+            tokens: 60,
+            count: &|text| text.len() / 4,
+        };
+        let chosen = view.choose(Viewer::Character(who), &moment, limits);
+        assert!(chosen.iter().all(|one| !one.pinned));
+        chosen.iter().any(|one| one.text.contains("lost duke"))
+    };
+    assert!(tight(&book, "ilse") && !tight(&plain, "ilse"));
+    assert!(!tight(&book, "teo") && !is_told(&book, &chat, "teo"));
+    // Before it came out, and so after a rewind.
+    assert!(!is_told(&book, &chat[..20], "ilse"));
+
+    // Another wording of the same memory.
+    let mut reworded = Fact {
+        memory: Some("s".into()),
+        ..secret(false)
+    };
+    reworded.wording.text = "Osric, the lost duke, wants his hill back.".into();
+    book.add_outcome("p".into(), chat[100].at.clone(), vec![reworded], || {
+        "y".into()
+    });
+    assert!(tight(&book, "ilse"));
+    // It is the user's to delete all the same.
+    book.delete("s");
+    assert!(!is_told(&book, &chat, "ilse"));
+}
+
+#[test]
+fn a_lasting_memory_is_marked_only_where_it_is_one() {
+    let fact = Fact::of_event(
+        uuid::Uuid::nil(),
+        &serde_json::from_value(json!({"id": uuid::Uuid::nil(), "point": "It is out.",
+            "watched": false, "fact": "", "unnoticed": false}))
+        .unwrap(),
+        &["ilse".into()],
+        None,
+        false,
+    );
+    assert!(!serde_json::to_string(&fact).unwrap().contains("lasting"));
 }
 
 #[test]
@@ -2151,7 +2242,7 @@ fn an_event_is_known_to_those_on_stage_or_to_nobody() {
     let mut outcome: inn_protocol::Outcome<Uuid> =
         serde_json::from_value(json!({"id": Uuid::nil(), "point": "The dam breaks."})).unwrap();
     let there = ["mara".to_owned()];
-    let of = |outcome: &_| Fact::of_event(Uuid::nil(), outcome, &there, None);
+    let of = |outcome: &_| Fact::of_event(Uuid::nil(), outcome, &there, None, false);
     let fact = of(&outcome);
     assert_eq!(fact.wording.text, "The dam breaks.");
     let chat = talk("a", 2);

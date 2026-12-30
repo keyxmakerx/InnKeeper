@@ -1098,6 +1098,12 @@ such an event from the person's own words, for this story alone: a piece of its 
 without a lorebook, so Keeper and other stories never find it. The chat doesn't say when
 it begins.
 
+An event can also bring out a **secret** (`Plan.reveals`): a section of somebody that only
+they and the narrator read. As it begins, the text becomes something to remember, known
+to whoever heard that message and is still there after it. No AI is asked, and the section keeps its
+reader. Such an event begins by itself only while the one whose secret it is is there, and
+until then it is in nobody's way. A rewind takes back what came out.
+
 While it runs, its text goes to the narrator, or its line or name if nobody wrote
 one. If there is no narrator, whoever speaks gets the sections that they may read. Text for the narrator only then goes to
 nobody, here and everywhere else, and the screen warns about it. If all of its text is one

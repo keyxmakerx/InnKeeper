@@ -291,6 +291,10 @@ impl PublicStory {
                 .pieces()
                 .map(|piece| (piece.number, piece.plan.as_ref()))
                 .collect(),
+            sections: self
+                .pieces()
+                .map(|piece| (piece.number, piece.sections.len()))
+                .collect(),
             pictures,
             pictures_used: HashSet::new(),
             explicit,
@@ -343,6 +347,8 @@ struct Check<'a> {
     /// Whether each describes people.
     kinds: HashMap<u16, bool>,
     plans: HashMap<u16, Option<&'a Plan<u16>>>,
+    /// How many each piece has.
+    sections: HashMap<u16, usize>,
     pictures: usize,
     pictures_used: HashSet<u16>,
     explicit: bool,
@@ -420,6 +426,10 @@ impl Check<'_> {
                 let is_known = other.is_some() && outcome.as_ref().is_none_or(has);
                 known(StoryPart::Starts, is_known)?;
             }
+        }
+        if let Some(Reveals { piece, section }) = plan.reveals {
+            let all = self.sections.get(&piece).copied().unwrap_or(0);
+            known(StoryPart::Plan, usize::from(section) < all)?;
         }
         Ok(())
     }

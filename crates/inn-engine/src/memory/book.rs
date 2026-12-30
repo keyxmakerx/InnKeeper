@@ -142,6 +142,10 @@ pub struct Change {
     /// the messages were stamped when they were read.
     #[serde(default)]
     pub stamps: Vec<Stamp>,
+    /// It is told as long as there is any room, as a secret that has come out. Unlike a
+    /// pin, which is the user's own, it holds only where this run does.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lasting: bool,
 }
 
 /// That one memory says the same as another, or is no longer true because of it. Both
@@ -375,6 +379,9 @@ pub struct Fact {
     pub memory: Option<String>,
     pub kind: Kind,
     pub wording: Wording,
+    /// As [`Change::lasting`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lasting: bool,
 }
 
 impl Fact {
@@ -386,9 +393,11 @@ impl Fact {
         outcome: &inn_protocol::Outcome<Uuid>,
         present: &[String],
         memory: Option<String>,
+        lasting: bool,
     ) -> Self {
         Self {
             memory,
+            lasting,
             kind: Kind::Event,
             wording: Wording {
                 title: String::new(),
@@ -630,6 +639,7 @@ impl Book {
                 forgotten: Vec::new(),
                 follows: Vec::new(),
                 stamps: Vec::new(),
+                lasting: fact.lasting,
             });
         }
         self.add_run(Run {

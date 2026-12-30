@@ -264,6 +264,8 @@ export function toPlan(value: PlanValue, before: Plan<string>): Plan<string> {
       }),
     ),
     again: value.again === undefined ? "never" : { after_pause: { messages: value.again } },
+    // Not on this form.
+    ...(before.reveals && { reveals: before.reveals }),
   };
 }
 

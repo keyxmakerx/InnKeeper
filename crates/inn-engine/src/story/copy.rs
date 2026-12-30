@@ -137,10 +137,33 @@ pub fn copy_story(
     let everyone = people
         .iter_mut()
         .chain(books_out.iter_mut().flat_map(|book| &mut book.pieces));
+    let mut parts: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
     for piece in everyone {
+        let sections = piece.sections.iter().map(|section| section.id);
+        parts.insert(piece.id, sections.collect());
         if let Some(voice) = &mut piece.voice {
             let own = owned.iter().filter(|(_, owner)| *owner == piece.id);
             voice.books = own.map(|(book, _)| *book).collect();
+        }
+    }
+
+    // What a secret belongs to can come after the event.
+    for piece in story.pieces() {
+        let Some(reveals) = piece.plan.as_ref().and_then(|plan| plan.reveals) else {
+            continue;
+        };
+        let reveals = out.ids.get(&reveals.piece).and_then(|id| {
+            let section = parts.get(id)?.get(usize::from(reveals.section))?;
+            Some(Reveals {
+                piece: *id,
+                section: *section,
+            })
+        });
+        let id = out.ids[&piece.number];
+        let mut copies = books_out.iter_mut().flat_map(|book| &mut book.pieces);
+        let copy = copies.find(|copy| copy.id == id);
+        if let Some(plan) = copy.and_then(|copy| copy.plan.as_mut()) {
+            plan.reveals = reveals;
         }
     }
 
@@ -303,6 +326,8 @@ impl Copier<'_> {
             lasts,
             outcomes,
             again,
+            // Set once every section has its id.
+            reveals: _,
         } = plan;
         let start = |start: &Start<u16>| {
             Some(match start {
@@ -354,6 +379,7 @@ impl Copier<'_> {
             lasts: *lasts,
             outcomes: outcomes.iter().map(outcome).collect(),
             again: *again,
+            reveals: None,
         }
     }
 

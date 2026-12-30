@@ -70,7 +70,7 @@ import { cutsIn } from "./cuts";
 import { isAtHome, quiet } from "./athome";
 import { corrected } from "./corrected";
 import { type Look, StoryDirector } from "./director.svelte";
-import { addEvents, addHints, eventsOf, rememberEnds } from "./happens";
+import { addEvents, addHints, eventsOf, rememberEvents } from "./happens";
 import { StoredMaps } from "../map/stored";
 import { StoryLedger } from "./ledger.svelte";
 import { groupOf, groupThatHeard, isHeardIn, isPersona, moved, ownOf, peopleIn, withArrival, without } from "./groups";
@@ -1028,7 +1028,7 @@ export class Playing {
       });
       // An event that was changed here could begin by its old words.
       if (story.unsure) return made;
-      return { ...made, events: eventsOf(this.now(here), made) };
+      return { ...made, events: eventsOf(this.now(here), made, [], trip?.change(saved) ?? saved) };
     };
     const { here } = this;
     here.who = saved.playing;
@@ -1046,7 +1046,7 @@ export class Playing {
     }
     places.sent(trip !== undefined);
     const sent = story.find(id)!;
-    void rememberEnds(this, id, sent.events);
+    void rememberEvents(this, id, sent.events);
     // The reply that is being written elsewhere comes after it.
     if (this.writing && !this.isThere(this.writing.id)) this.writing.after = id;
     await places.follow(sent, true);
@@ -2134,13 +2134,13 @@ export class Playing {
             if (!now || isDeleted(now)) return [];
             const words = reworded(now, seam(now.text, text));
             const whole = { ...words, present: withArrival(now.present, moves.enters), model: model.ref, ended };
-            more = eventsOf(moment, whole);
+            more = eventsOf(moment, whole, [], moved(this.story.saved!, placeNow(), moves));
             return [{ ...whole, events: [...whole.events, ...more] }];
           }),
           (now) => moved(now, placeNow(), moves),
         );
         this.places.tell(finishes, placeNow(), moves);
-        void rememberEnds(this, finishes, more);
+        void rememberEvents(this, finishes, more);
       } else if (spoken) {
         const message = () => {
           const heardBy = without(withArrival(present, moves.enters), moves.behind);
@@ -2165,7 +2165,7 @@ export class Playing {
             again ? after : this.follows(after, group),
           );
           const hints = hint && !problem ? [{ hint: hint.hint, what: "given" as const }] : [];
-          return { ...made, events: eventsOf(moment, made), hints };
+          return { ...made, events: eventsOf(moment, made, [], moved(this.story.saved!, placeNow(), moves)), hints };
         };
         await save(
           () => [message()],
@@ -2173,7 +2173,7 @@ export class Playing {
         );
         this.places.tell(id, placeNow(), moves);
         this.wasCut(id, cut);
-        void rememberEnds(this, id, story.find(id)?.events ?? []);
+        void rememberEvents(this, id, story.find(id)?.events ?? []);
         // Whoever is where the scene goes hears what comes next.
         await this.places.follow(story.find(id)!);
       }

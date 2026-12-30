@@ -283,18 +283,39 @@ impl Publisher<'_> {
             .collect()
     }
 
+    /// None if whose secret it is does not come along, or the secret itself does not.
+    fn reveals(&mut self, reveals: Reveals<Uuid>) -> Result<Option<Reveals<u16>>, PublishError> {
+        let of = self.pieces.get(&reveals.piece);
+        let mut public = of
+            .iter()
+            .flat_map(|piece| &piece.sections)
+            .filter(is_public);
+        let Some(at) = public.position(|section| section.id == reveals.section) else {
+            return Ok(None);
+        };
+        Ok(Some(Reveals {
+            piece: self.numbers.of(reveals.piece)?,
+            section: u16::try_from(at).map_err(|_| PublishError::TooMany)?,
+        }))
+    }
+
     fn plan(&mut self, plan: &Plan<Uuid>) -> Result<Plan<u16>, PublishError> {
         let Plan {
             starts,
             lasts,
             outcomes,
             again,
+            reveals,
         } = plan;
         let mut public = Plan {
             starts: Vec::new(),
             lasts: *lasts,
             outcomes: Vec::new(),
             again: *again,
+            reveals: match reveals {
+                Some(reveals) => self.reveals(*reveals)?,
+                None => None,
+            },
         };
         for start in starts {
             public.starts.push(match start {
@@ -509,6 +530,11 @@ fn text(text: &Private<String>) -> Private<String> {
 
 fn texts(all: &[Private<String>]) -> Vec<Private<String>> {
     all.iter().map(text).collect()
+}
+
+/// Whether it goes into the item at all.
+fn is_public(section: &&Section) -> bool {
+    section.reader != Reader::Nobody
 }
 
 fn sections(sections: &[Section]) -> Vec<PublicSection> {
@@ -790,6 +816,10 @@ mod tests {
                     until: 25,
                 },
             ],
+            reveals: Some(Reveals {
+                piece: id(1),
+                section: id(12),
+            }),
             ..Plan::default()
         });
 
@@ -1069,6 +1099,55 @@ mod tests {
     }
 
     #[test]
+    fn a_secret_stays_behind_without_the_one_whose_it_is() {
+        let revealed = |example: &Example| {
+            let published = publish_scene(example, &mut Numbers::default());
+            let story = published.story;
+            story.check(true, published.pictures.len()).unwrap();
+            let mut plans = story.pieces().filter_map(|piece| piece.plan.as_ref());
+            plans.find_map(|plan| plan.reveals)
+        };
+        let mut example = example();
+        assert!(revealed(&example).is_some());
+        // A section for no AI is never published.
+        example.cast[0].sections[1].reader = Reader::Nobody;
+        assert_eq!(revealed(&example), None);
+        example.cast[0].sections[1].reader = Reader::Character;
+        example.scene.cast.remove(0);
+        assert_eq!(revealed(&example), None);
+    }
+
+    #[test]
+    fn an_item_brings_out_nothing_but_a_secret_of_its_own() {
+        let Published { story, pictures } = publish_scene(&example(), &mut Numbers::default());
+        let with = |piece: u16, section: u16| {
+            let mut story = story.clone();
+            let mut lore = story.books.iter_mut().flat_map(|book| &mut book.pieces);
+            let plan =
+                lore.find_map(|piece| piece.plan.as_mut().filter(|plan| plan.reveals.is_some()));
+            plan.unwrap().reveals = Some(Reveals { piece, section });
+            story
+        };
+        let PublicBody::Scene(scene) = &story.body else {
+            panic!("a scene");
+        };
+        let (wren, sections) = (
+            scene.cast[0].piece.number,
+            scene.cast[0].piece.sections.len(),
+        );
+        with(wren, 0).check(true, pictures.len()).unwrap();
+        for (piece, section) in [(999, 0), (wren, u16::try_from(sections).unwrap())] {
+            let theirs = with(piece, section);
+            assert!(theirs.check(true, pictures.len()).is_err());
+            // It means nothing also where nobody has checked it.
+            let copied = copy_story(&theirs, "Gull", &[], &mut counter());
+            let lore = copied.books.iter().flat_map(|book| &book.pieces);
+            let mut plans = lore.filter_map(|piece| piece.plan.as_ref());
+            assert!(plans.all(|plan| plan.reveals.is_none()));
+        }
+    }
+
+    #[test]
     fn a_copy_is_complete_and_asks_for_no_requests() {
         let example = example();
         let Published { story, pictures } = publish_scene(&example, &mut Numbers::default());
@@ -1118,6 +1197,11 @@ mod tests {
                 },
             ]
         );
+
+        let reveals = lore[1].plan.as_ref().unwrap().reveals.unwrap();
+        assert_eq!(reveals.piece, cast[0].id);
+        assert_eq!(reveals.section, cast[0].sections[1].id);
+        assert_eq!(cast[0].sections[1].title.expose(), "Fear");
 
         // The scene shows one picture twice, and each use is its own.
         let records: Vec<_> = copied

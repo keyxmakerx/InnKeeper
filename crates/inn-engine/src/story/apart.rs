@@ -63,7 +63,7 @@ impl Groups {
     }
 }
 
-fn on_stage(roleplay: &SavedRoleplay) -> impl Iterator<Item = Uuid> {
+pub(super) fn on_stage(roleplay: &SavedRoleplay) -> impl Iterator<Item = Uuid> {
     let stage = roleplay.cast.iter();
     let stage = stage.filter(|member| member.place == Presence::Stage);
     std::iter::once(roleplay.playing).chain(stage.map(|member| member.piece))

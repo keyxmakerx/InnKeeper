@@ -654,6 +654,13 @@ fn rename_in(piece: &mut Piece, is: &dyn Fn(Uuid) -> Uuid) {
             *event = is(*event);
         }
     }
+    let reveals = piece
+        .plan
+        .iter_mut()
+        .filter_map(|plan| plan.reveals.as_mut());
+    for reveals in reveals {
+        reveals.piece = is(reveals.piece);
+    }
 }
 
 /// The messages of the branch as if each piece had always been the one it is. Only to
