@@ -26,16 +26,16 @@ const MOST_IN_A_ROW: usize = 3;
 /// Whoever says one of these may be refusing something, and every AI that reads on would
 /// take it as a yes without them. Everything on "n't" as well, and [`REFUSED_IN_TWO`]. Some words
 /// too many, such as in "right away", do no harm: then it stays.
-const REFUSALS: [&str; 66] = [
+const REFUSALS: [&str; 69] = [
     "no", "not", "never", "stop", "cannot", "nope", "nothing", "none", "neither", "nor", "without",
     "dont", "wont", "cant", "isnt", "arent", "wasnt", "werent", "didnt", "doesnt", "hasnt",
     "havent", "hadnt", "wouldnt", "couldnt", "shouldnt", "mustnt", "neednt", "aint", "shant",
     "mightnt", "darent", "nah", "nobody", "refuse", "off", "away", "leave", "wait", "enough",
     "quit", "alone", "hurt", "hurts", "hurting", "refused", "refusing", "dead", "forget", "quits",
-    "stops", "unhand", "nein", "nicht", "nichts", "kein", "keine", "keinen", "nie", "niemals",
-    "niemand", "non", "pas", "jamais", "nunca", "nada",
+    "stops", "unhand", "scared", "scaring", "hate", "nein", "nicht", "nichts", "kein", "keine",
+    "keinen", "nie", "niemals", "niemand", "non", "pas", "jamais", "nunca", "nada",
 ];
-const REFUSED_IN_TWO: [[&str; 2]; 13] = [
+const REFUSED_IN_TWO: [[&str; 2]; 26] = [
     ["let", "go"],
     ["me", "go"],
     ["us", "go"],
@@ -49,6 +49,19 @@ const REFUSED_IN_TWO: [[&str; 2]; 13] = [
     ["stand", "back"],
     ["stay", "back"],
     ["spare", "me"],
+    ["changed", "my"],
+    ["slow", "down"],
+    ["too", "fast"],
+    ["red", "light"],
+    ["keep", "back"],
+    ["fat", "chance"],
+    ["as", "if"],
+    ["help", "me"],
+    ["somebody", "help"],
+    ["please", "help"],
+    ["get", "lost"],
+    ["your", "dreams"],
+    ["like", "hell"],
 ];
 /// What begins with these after a comma cannot stand alone.
 const HANGS_ON: [&str; 61] = [
@@ -1101,6 +1114,9 @@ mod tests {
             NoPhrase::TooLong
         );
         assert_eq!(error(&format!("so {}", "o".repeat(200))), NoPhrase::TooLong);
+        for typed in ["How can I help you", "Lost, are you?", "What the hell"] {
+            assert!(matches!(tired_phrase(typed), TiredPhrase::Ok(_)), "{typed}");
+        }
         for typed in [
             "No",
             "Never mind that",
@@ -1126,6 +1142,21 @@ mod tests {
             "You don\u{2bc}t say",
             "You don\u{b4}t say",
             "STOP it",
+            "I changed my mind",
+            "Slow down",
+            "Too fast",
+            "Red light",
+            "I'm scared",
+            "You're scaring me",
+            "I hate this",
+            "Somebody help",
+            "Please, help me",
+            "Get lost",
+            "Keep back",
+            "In your dreams",
+            "Fat chance",
+            "Like hell",
+            "As if",
         ] {
             assert_eq!(error(typed), NoPhrase::Refusal, "{typed}");
         }
