@@ -137,7 +137,7 @@ export const examples: Example[] = [
     tags: ["adventure", "heist", "desert"],
     cast: [
       { name: "Leyla Haddar", face: "80" },
-      { name: "Idris Kaal", face: "82" },
+      { name: "Idris Kaal", face: "84" },
       { name: "Yusef Darwen", face: "81" },
       { name: "Nasrin Toor", face: "83" },
     ],

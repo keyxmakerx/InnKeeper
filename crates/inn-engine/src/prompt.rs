@@ -5282,6 +5282,7 @@ mod tests {
                     Present::Known(ids) => ids.iter().map(Uuid::to_string).collect(),
                     Present::Unknown => Vec::new(),
                 },
+                everybody: false,
             })
             .collect();
         let refs: Vec<MessageRef> = chat.iter().map(|message| message.at.clone()).collect();

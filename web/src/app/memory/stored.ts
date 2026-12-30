@@ -53,8 +53,9 @@ export function forMemory(message: SavedMessage): MemoryMessage {
     by_ai: !isPersona,
     out_of_character: message.out_of_character !== null || from === "outside",
     hidden,
-    // Of a message nobody knows the listeners of, no character is told.
+    // Where nobody noted who was there, the engine finds out who was in the story then.
     present: typeof present === "object" ? present.known : [],
+    everybody: typeof present !== "object",
     stamp: stamp?.stamp ?? null,
     mark,
   };

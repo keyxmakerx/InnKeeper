@@ -4,10 +4,12 @@ import { mount } from "svelte";
 import "../../src/ui/theme.css";
 import App from "../../src/app/App.svelte";
 import { screens } from "../../src/app/shell/screens";
+import { showSaved } from "../../src/app/shell/theme";
 import { quiet } from "../../src/app/chat/athome";
 import { watchForInvites } from "../../src/app/together/link.svelte";
 import Examples from "./Examples.svelte";
 
+showSaved();
 watchForInvites();
 screens.examples = Examples;
 // The pretend AI is on this computer, and nobody waits 20 seconds in a test.

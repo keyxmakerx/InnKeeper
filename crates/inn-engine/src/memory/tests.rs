@@ -12,6 +12,7 @@ use crate::Passage;
 
 mod apart;
 mod ends;
+mod from_file;
 mod unread;
 
 const PLENTY: Limits<'static> = Limits {
@@ -53,6 +54,7 @@ fn message(id: &str, speaker: &str, present: &[&str]) -> Message {
         stamp: None,
         mark: None,
         present: present.iter().map(|id| (*id).to_owned()).collect(),
+        everybody: false,
     }
 }
 
@@ -2205,6 +2207,7 @@ fn long_chat(prefix: &str, first: usize, count: usize, dice: &mut Dice) -> Vec<M
                 stamp: None,
                 mark: None,
                 present: present.clone(),
+                everybody: false,
             }
         })
         .collect()

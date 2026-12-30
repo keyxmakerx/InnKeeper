@@ -61,6 +61,19 @@ const amount = ({ what, count }: Part): string | undefined => {
 const wasSent = ({ sent }: Part) => !(sent in WHY);
 
 /**
+ * How much of the chat goes along. Only its oldest messages are ever left out for lack of
+ * room. "All" is not said of the whole chat where a voice may not read some of it.
+ */
+const ofTheChat = ({ count }: Part, parts: readonly Part[]): string => {
+  const left = parts.filter((part) => part.what === "messages" && !wasSent(part));
+  const older = left.find(({ sent }) => sent === "no_room")?.count ?? 0;
+  const all = (count + older).toLocaleString();
+  const share = older > 0 ? `The newest ${count.toLocaleString()} of ${all}` : count === 1 ? "The only one" : `All ${all}`;
+  const theirs = left.some(({ sent }) => sent !== "no_room") ? " that they may read" : "";
+  return `${share}${theirs}, word for word`;
+};
+
+/**
  * The next request in words for the user: what is sent, and what stays out and
  * why. It can name what the AI must not know, so it goes nowhere but the screen.
  * What was marked as a spoiler, and a hint, has no name and no words unless `spoilers`
@@ -93,7 +106,7 @@ export function explainRequest(
     }
     const about = [
       part.title && NAMES[part.what],
-      amount(part),
+      part.what === "messages" ? ofTheChat(part, prompt.parts) : amount(part),
       part.sent === "in_part" && "only what fits",
       part.sent === "fits" && "because it fits the scene",
       part.sent === "name_only" && "only the name",
