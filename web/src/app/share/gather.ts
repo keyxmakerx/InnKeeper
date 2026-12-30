@@ -13,6 +13,7 @@ import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Share } from "../../protocol/Share";
 import { sourcesOf, storyHere } from "../chat/sources";
+import { withoutWaiting } from "../chat/waiting";
 import type { Data } from "../data";
 import { ApiError } from "../data";
 import type { Shareable } from "../shell/address";
@@ -41,6 +42,8 @@ export interface Gathered {
   characters: Piece[];
   /** The branch on screen, oldest first. */
   messages: SavedMessage[];
+  /** How many events of a story stay behind, because they have not begun. */
+  waiting: number;
 }
 
 /** Something that it needs does not open, or is not on this device. */
@@ -72,7 +75,7 @@ export async function gather(data: Data, what: Shareable, id: string): Promise<G
   };
 
   const [kinds, characters] = await Promise.all([all("kind", openKind), all("character", openPiece)]);
-  const nothing = { cast: [], personas: [], pieces: [], books: [], messages: [], kinds, characters };
+  const nothing = { cast: [], personas: [], pieces: [], books: [], messages: [], waiting: 0, kinds, characters };
   if (what === "character") {
     const [own] = await kept([id], "character");
     if (!own) throw new Incomplete();
@@ -94,7 +97,7 @@ export async function gather(data: Data, what: Shareable, id: string): Promise<G
     ),
     story.newest,
   );
-  const here = storyHere(story, messages, sources, true);
+  const here = withoutWaiting(storyHere(story, messages, sources, true), sources.own, messages);
   const { roleplay } = here;
   const keep = (ids: readonly string[], collection: Collection): Kept[] =>
     ids.flatMap((id) => {
@@ -116,6 +119,7 @@ export async function gather(data: Data, what: Shareable, id: string): Promise<G
       pieces: pieces.map(openPiece),
     })),
     messages: messagesHere(messages, [...here.same]),
+    waiting: here.waiting,
   };
 }
 

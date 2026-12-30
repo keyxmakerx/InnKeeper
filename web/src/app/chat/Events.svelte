@@ -75,6 +75,7 @@
   let about = $state("");
   const people = $derived(mayHaveSecrets(story));
   const whose = $derived(people.find(({ id }) => id === about));
+  const hasNarrator = $derived(story.saved?.narrator.style !== "none");
   /** Whose secret waits here for them to be there. */
   const missing = (piece: Piece) => {
     const who = waitsFor(story, piece);
@@ -126,7 +127,7 @@
   {#if people.length > 0}
     <Select
       label="Is it a secret about somebody?"
-      hint={whose && `Until it comes out only ${whose.name} and the narrator know it. Then whoever is there learns it.`}
+      hint={whose && `Until it comes out only ${whose.name} ${hasNarrator ? "and the narrator know" : "knows"} it. Then whoever is there learns it.`}
       options={[{ value: "", label: "No, it just happens" }, ...people.map(({ id, name }) => ({ value: id, label: `About ${name}` }))]}
       bind:value={about}
     />

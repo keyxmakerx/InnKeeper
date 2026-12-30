@@ -94,6 +94,11 @@ test("a secret comes out only for those who are there, and their page says so", 
     await expect(page.getByText(text)).toBeVisible();
   };
   await looks("This secret has not come out yet.");
+  // Whoever gets the story is not given it, or told more than that there is something.
+  await button(page, "Share privately").click();
+  await expect(page.getByRole("main")).toContainText("1 thing that has not happened yet");
+  await expect(page.getByRole("main")).not.toContainText("duke");
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/sharing.png`, fullPage: true });
   await page.goto(played);
   const again = await openEvents(page);
   await again.getByRole("button", { name: new RegExp(SECRET) }).click();

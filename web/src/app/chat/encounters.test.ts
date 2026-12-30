@@ -173,6 +173,25 @@ test("one is written, taken out and brought back on the page", async () => {
   }
 });
 
+test("it says who knows a secret, also without a narrator", async () => {
+  const { playing, story, who } = await playInn();
+  const target = document.createElement("div");
+  const page = mount(Events, { target, props: { playing } });
+  try {
+    flushSync();
+    const select = target.querySelector("select")!;
+    select.value = who.Osric.character;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    flushSync();
+    expect(target.textContent).toContain("only Osric Vane and the narrator know it");
+    await story.trySave([], (now) => ({ ...now, narrator: { ...now.narrator, style: "none" } }));
+    flushSync();
+    expect(target.textContent).toContain("only Osric Vane knows it");
+  } finally {
+    await unmount(page);
+  }
+});
+
 test("only a wish of this story can be taken out", async () => {
   const inn = await playInn();
   for (const piece of eventsIn(inn.story)) expect(isOnlyHere(inn.story, piece)).toBe(false);
@@ -207,6 +226,7 @@ test("a secret is known to nobody else before it comes out, and then to those wh
   expect([reads("narrator"), reads(who.Osric), reads(who.Marta), reads(who.Pim)]).toEqual([true, true, false, false]);
   expect(memories()).not.toContain("duke");
   expect(secretsIn(piece, eventsIn(story), story.branch, inn.playing.memory.shown())).toEqual([{ section }]);
+  expect(secretsIn(piece, [{ ...event!, spoiler: true }], story.branch, [])).toEqual([]);
 
   const begun = () => story.branch.find(({ events }) => events.some((one) => one.event === event!.id && one.change === "started"));
   for (let n = 0; n < 45 && !begun(); n++) await say(inn, "Hm.");
