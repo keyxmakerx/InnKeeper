@@ -13,6 +13,7 @@ import Somebody from "../characters/somebody/Somebody.svelte";
 import Likes from "../characters/likes/Likes.svelte";
 import LevelsPage from "../levels/LevelsPage.svelte";
 import TastePage from "../taste/TastePage.svelte";
+import TiredPage from "../tired/TiredPage.svelte";
 import WorthPage from "../worth/WorthPage.svelte";
 import MapOwn from "../together/MapOwn.svelte";
 import Bring from "../files/Bring.svelte";
@@ -70,6 +71,8 @@ interface Screens {
   likes?: Component<Inside & { persona: string }>;
   /** What the user enjoys in stories, whoever they play. */
   taste?: Component<Inside>;
+  /** What nobody in a story may open with any more. */
+  tired?: Component<Inside>;
   /** What the user wants in all their stories of a level. */
   levels?: Component<Inside>;
   /** What waits for a yes or no. */
@@ -104,6 +107,7 @@ export const screens: Screens = {
   somebody: Somebody,
   likes: Likes,
   taste: TastePage,
+  tired: TiredPage,
   levels: LevelsPage,
   worth: WorthPage,
   collection: Collection,

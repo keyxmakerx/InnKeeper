@@ -471,6 +471,22 @@ pub fn typed_out_of_character(text: &str) -> Option<String> {
     inn_engine::typed_out_of_character(text)
 }
 
+/// What a finished reply opens with and a player could be tired of.
+#[wasm_bindgen]
+pub fn openings(reply: &str) -> Answer {
+    write(&inn_engine::openings(reply))
+}
+
+#[wasm_bindgen(js_name = tiredPhrase)]
+pub fn tired_phrase(typed: &str) -> Answer {
+    write(&inn_engine::tired_phrase(typed))
+}
+
+#[wasm_bindgen(js_name = sameTired)]
+pub fn same_tired(one: &str, other: &str) -> bool {
+    inn_engine::same_tired(one, other)
+}
+
 /// Takes the engine's own lines out of a story reply while it streams.
 #[wasm_bindgen]
 pub struct ReplyReader(inn_engine::ReplyReader);
@@ -478,11 +494,12 @@ pub struct ReplyReader(inn_engine::ReplyReader);
 #[wasm_bindgen]
 impl ReplyReader {
     #[wasm_bindgen(constructor)]
-    pub fn new(scene: &str, speaker: &str) -> Result<Self, String> {
+    pub fn new(scene: &str, speaker: &str, tired: Vec<String>) -> Result<Self, String> {
         let speaker = read::<Speaker>(speaker)?;
         Ok(Self(inn_engine::ReplyReader::new(
             &read::<Roleplay>(scene)?,
             speaker,
+            &tired,
         )))
     }
 

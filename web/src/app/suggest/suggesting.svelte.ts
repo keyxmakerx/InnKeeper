@@ -162,7 +162,8 @@ export class Suggesting {
       params: { ...params, max_tokens: most, stop: [...(params.stop ?? []), ...stop] },
     };
 
-    const reader = readReply(scene, speaker);
+    // These are the user's own words, so nothing is cut from them.
+    const reader = readReply(scene, speaker, []);
     let text = "";
     let whole = true;
     for await (const event of playing.stream(model.target, chat, moment.roleplay.readers, signal)) {
