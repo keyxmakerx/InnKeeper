@@ -147,6 +147,8 @@ export interface Presses {
   /** Saves a new one. */
   onpersonaadd: (persona: Piece) => Promise<void>;
   onevents: (isOut: boolean) => void;
+  /** What comes was uncovered, so it is no surprise any more. */
+  onlook: () => void;
   onlevel: (level: LibraryLevel | null) => void;
   onage: (id: string, age: number) => void | Promise<unknown>;
   onstop: () => void;

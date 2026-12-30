@@ -213,7 +213,7 @@ test("the two events that Keeper writes with a scene start one after the other, 
   const inn = await playInn(["Aye.\n[Next: Sam]"]);
   const like = [...inn.pieces.values()][0]!;
   const open: Plan<string> = { starts: [], lasts: null, outcomes: [], again: "never" };
-  const event = { ...like, name: "The bell", voice: null, summary: "", spoiler: false, plan: open };
+  const event = { ...like, name: "The bell", voice: null, summary: "", spoiler: true, plan: open };
   const parent = inn.story.books[0]!.book.id;
   await inn.store.saveAll([
     { id: THAW.id, collection: "lore", parent, content: planned({ ...event, id: THAW.id }, undefined) },
@@ -225,6 +225,8 @@ test("the two events that Keeper writes with a scene start one after the other, 
   for (let n = 0; n < 5; n++) await say(inn, "Hm.");
   expect(seen()).toEqual([]);
   for (let n = 0; n < 12; n++) await say(inn, "Hm.");
+  // Unless the person looked they are spoilers, so the chat names neither.
+  expect(inn.story.branch.map((one) => whatHappened(inn.story, one)).filter(Boolean)).toEqual([]);
   const [starts, ends, next] = seen();
   expect(starts).toEqual(["bell", "started", 12]);
   expect(ends).toEqual(["bell", { ended: { outcome: null } }, 26]);

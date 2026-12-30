@@ -39,7 +39,7 @@ const SAID: Readonly<Record<string, RegExp>> = {
   inn: /\b(?:inn|guest ?house|mountain (?:lodge|hut)|snowed in)\b/g,
   street: /\b(?:book ?shop|book ?store|cobbled (?:street|lane|alley))\b/g,
   market: /\b(?:bazaar|souk|caravanserai|desert (?:market|town|city)|market in the desert)\b/g,
-  harbour: /\b(?:harbou?r(?: (?:town|city))?|(?:port|seaside|fishing) (?:town|city)|(?:town|city) by the sea)\b/g,
+  harbour: /\b(?:harbou?r(?: (?:town|city))?|(?:port|seaside|fishing) (?:town|city)|(?:town|city|village) by the sea|(?:seaside|fishing) village|ferry(?: boat)?|quay(?:side)?|pier|the docks|wharf|jetty|lighthouse)\b/g,
   manor: /\b(?:manor(?: house)?|(?:haunted|gothic|old) (?:house|mansion)|country house|hedge maze)\b/g,
   station: /\b(?:(?:space|orbital) station|station in (?:space|orbit|deep space))\b/g,
   circus: /\b(?:circus|big top)\b/g,
@@ -48,7 +48,7 @@ const SAID: Readonly<Record<string, RegExp>> = {
   bar: /\b(?:(?:neon|space|cyberpunk|orbital) (?:bar|cantina)|(?:bar|cantina) (?:above a planet|in orbit|in space|on a space station))\b/g,
   library: /\bdragon(?:s| s)? library\b|\blibrary (?:of|with|for) (?:a |the )?dragons?\b/g,
   wave: /\b(?:shipwreck|tidal wave|(?:stormy|storm lashed) (?:coast|sea|shore)|storm at sea)\b/g,
-  hall: /\b(?:tavern|tap ?room|(?:warm|farmhouse|cottage) kitchen)\b/g,
+  hall: /\b(?:tavern|tap ?room|alehouse|bakery|bakehouse|(?:warm|farmhouse|cottage) kitchen)\b/g,
 };
 /** Right before it: the story is somewhere else, or it is no more. */
 const ELSEWHERE = /\b(?:no|not|never|without|near|from|above|over|under|below|beneath|behind|beyond|opposite|outside|after|before|leaving|left|piccadilly|media|flea|sex)(?: (?:a|an|the|this|that|their|his|her|its|old))*$/;
@@ -89,6 +89,8 @@ export function placeFor(name: string, about: string): (typeof painted)[number] 
   const found = new Set([...here, ...(SOMEWHERE.test(told) && !here.length ? [] : placesIn(called))]);
   // A bar in a space station is a bar.
   if (found.has("bar")) found.delete("station");
+  // By the sea, and it says more: a storm there, or what one sees indoors.
+  if (found.has("wave") || found.has("hall")) found.delete("harbour");
   if (found.size !== 1) return undefined;
   const [id] = found;
   if (AHEAD.test(`${called} ${told}`) && !AHEAD_TOO.has(id!)) return undefined;

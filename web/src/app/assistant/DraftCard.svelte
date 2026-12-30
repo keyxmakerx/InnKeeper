@@ -98,7 +98,7 @@
   const everywhere = $derived(undecided.filter(({ what }) => what === "level" || what === "note"));
   const voices = $derived(draft.fields.filter(({ voicing, state }) => voicing && state !== "gone"));
   const isCareful = $derived(isCarefulWith(draft));
-  const note = $derived(notesOn(draft, { asked: talk.asked, hasNamesake: talk.hasNamesake(draft) }).map(({ text }) => text).join(" ") || undefined);
+  const note = $derived(notesOn(draft, { asked: talk.asked, hasNamesake: talk.hasNamesake(draft), hasOnlyOwn: talk.hasOnlyOwn }).map(({ text }) => text).join(" ") || undefined);
 
   function decide(field: DraftField) {
     const { drafts } = talk;
@@ -160,6 +160,10 @@
   /** After a stranger's text nothing is covered. */
   const isOpen = $derived(events.some(({ careful }) => careful));
   let looks = $state(false);
+  // An event has a card only where one can read it.
+  $effect(() => {
+    if (draft.kind === "event" && !draft.coming) draft.wasSeen = true;
+  });
   /** Before they have drafts of their own. */
   const awaitedEvents = $derived(draft.coming ? draft.events : 0);
   const count = $derived(still.length || awaitedEvents);

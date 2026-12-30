@@ -13,8 +13,10 @@
     onas: (as: "mine" | "idea") => void;
     onpersona: (id: string) => void;
     onpersonaadd: (persona: Piece) => Promise<void>;
+    /** The form for a new one is open. */
+    adding: boolean;
   };
-  let { you, onas, onpersona, onpersonaadd }: Props = $props();
+  let { you, onas, onpersona, onpersonaadd, adding = $bindable() }: Props = $props();
   let others = $state(false);
   function pick(id: string) {
     others = false;
@@ -42,7 +44,7 @@
 </fieldset>
 <div><Button small icon="people" aria-expanded={others} onclick={() => (others = !others)}>Somebody else</Button></div>{/if}
 {#if others || !all.length}
-  <div transition:unfold><PersonaPicker personas={you.personas.filter(({ id }) => id !== you.mine?.id)} value={undefined} onchange={pick} onadd={onpersonaadd} /></div>
+  <div transition:unfold><PersonaPicker personas={you.personas.filter(({ id }) => id !== you.mine?.id)} value={undefined} onchange={pick} onadd={onpersonaadd} bind:adding /></div>
 {/if}
 
 <style>

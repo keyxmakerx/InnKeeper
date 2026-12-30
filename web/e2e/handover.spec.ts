@@ -282,3 +282,42 @@ test("a dot stands on whoever has a line that may tell a secret, until they are 
   await expect(story(page).getByText(/^The line may give away/)).toBeVisible();
   await expect(tom).not.toContainText("A note stands beside them.");
 });
+
+test("with nobody to play the button asks who one is, and all pictures come without the texts", async ({ page }) => {
+  await enter(page, "phone");
+  await page.evaluate(async () => {
+    const { data } = window as unknown as { data: { list: (what: string) => Promise<{ id: string }[]>; remove: (id: string) => Promise<void> } };
+    for (const { id } of await data.list("persona")) await data.remove(id);
+  });
+  const child = who("Pip Quill", { age: 9, line: "Carries the lamp." });
+  ai.moves = [written(who("Mara Quill"), child), "Here."];
+  await ask(page, "Make a scene on a quay with a ferrywoman and her son");
+
+  await story(page).getByRole("button", { name: "Pip", exact: true }).click();
+  const pictures = story(page).getByRole("group", { name: "All pictures" });
+  const all = story(page).getByRole("button", { name: "All pictures" });
+  await all.click();
+  await expect(pictures.getByRole("button").first()).toBeInViewport();
+  await expect(story(page).getByText("Tall and a little stooped")).toHaveCount(0);
+  await looksRight(page);
+  await picture(page, "all-pictures");
+  await all.click();
+  await expect(pictures).toHaveCount(0);
+
+  await story(page).getByRole("button", { name: "Say who you are first" }).click();
+  const form = page.getByRole("dialog", { name: "Add a persona" });
+  await form.getByRole("textbox", { name: "Name" }).fill("Robin");
+  await looksRight(page);
+  await picture(page, "who-you-are");
+  await form.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(form).toHaveCount(0);
+  await story(page).getByRole("button", { name: "Begin", exact: true }).click();
+  await expectBegun(page);
+  // Nobody pressed “Look”, so nothing in the story names what comes.
+  const names = await page.evaluate(async () => {
+    const { data } = window as unknown as { data: { list: (what: string, of?: string) => Promise<{ id: string; content?: { name?: string; spoiler?: boolean } }[]> } };
+    const books = await data.list("lorebook");
+    return (await Promise.all(books.map(({ id }) => data.list("lore", id)))).flat().flatMap(({ content }) => (content?.name?.startsWith("The b") ? [content.spoiler] : []));
+  });
+  expect(names).toEqual([true, true]);
+});

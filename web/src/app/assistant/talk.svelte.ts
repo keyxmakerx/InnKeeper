@@ -199,6 +199,11 @@ export class Talk {
     return this.options.models.ready;
   }
 
+  /** Nobody else wrote any of what this conversation holds, though a map can make its drafts
+   * careful. */
+  get hasOnlyOwn(): boolean {
+    return this.desk.hasOnlyOwn;
+  }
   // For the screen, which shows more than the AI is told.
   placeOf = (thing: Pick<Thing, "id" | "collection">): string => placeOf(thing, this.options.has);
   /** Where a draft went: the page of the story, if it counts only there. */

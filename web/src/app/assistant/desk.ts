@@ -513,6 +513,13 @@ export class Desk {
   /** It holds the names of a map, some of which an AI may have made up in a story, and what
    * the story says of its place. */
   private readonly maps = new Set<string>();
+  /** One of these maps may hold names by others. It stays so, because the names stay in the
+   * conversation when what they came with leaves the story. */
+  private hasTheirMap = false;
+  /** Nothing in it is by others, though a map makes it careful. */
+  get hasOnlyOwn(): boolean {
+    return !this.texts && !this.hasTheirMap;
+  }
   private get outside(): boolean {
     return this.texts || this.maps.size > 0;
   }
@@ -554,7 +561,7 @@ export class Desk {
       const draft = drafts.byRef(ref);
       const id = draft?.isNew && draft.exists ? draft.id : this.refs.get(ref);
       const thing = id !== undefined && (draft || this.sources.has(id)) ? things.get(id) : undefined;
-      if (!thing || isHidden(thing) || things.isSpoiler(thing)) problems.push(`No such ref: ${ref.slice(0, 40)}. Search first.`);
+      if (!thing || isHidden(thing) || this.isSpoiler(thing)) problems.push(`No such ref: ${ref.slice(0, 40)}. Search first.`);
       else if (things.isShared(thing)) problems.push(`${ref} is a story with others. The person leaves it on its own page.`);
       else return [thing];
       return [];
@@ -601,6 +608,7 @@ export class Desk {
       this.sources.set(id, { ...(thing ?? { id, collection, content: {} }), name } as Thing);
     }
     for (const id of kept.maps) this.maps.add(id);
+    for (const id of kept.maps) await this.lookAtMap(id);
     for (const id of kept.refused) this.refused.add(id);
     this.messages.push(...kept.typed);
     this.published = kept.published;
@@ -653,7 +661,7 @@ export class Desk {
     // “A brother for Vera” is new too, and what is drafted here needs no look.
     const drafted = this.options.drafts.all.flatMap(({ kind, names }) => (kind ? [...names] : []));
     const { things } = this.options;
-    const theirs = things.of("character").flatMap((one) => (things.isSpoiler(one) ? [] : [one.name]));
+    const theirs = things.of("character").flatMap((one) => (this.isSpoiler(one) ? [] : [one.name]));
     const isNew = wantsNew(withoutNames(words, drafted), theirs);
     this.older = new Set(this.options.drafts.all);
     this.makesNew = isNew || (this.makesNew && !points(words) && !words.includes("?"));
@@ -690,7 +698,7 @@ export class Desk {
     const isHidden = await this.hiddenHere();
     const toldName = (id: string): string | undefined => {
       const [told, now] = [this.sources.get(id), things.get(id)];
-      return told && now && !things.isSpoiler(told) && !isHidden(now) ? told.name : undefined;
+      return told && now && !this.isSpoiler(told) && !isHidden(now) ? told.name : undefined;
     };
     const read = [...this.opened].slice(-MOST_KNOWN).flatMap((id) => {
       const name = drafts.all.some((one) => one.id === id) ? undefined : toldName(id);
@@ -747,6 +755,15 @@ export class Desk {
     if (id === place.id) return true;
     const thing = members.get(id)?.thing;
     return !!thing && !this.isLeftOut(thing) && (place.collection === "chat" || this.mayGoTo(thing, service));
+  }
+
+  /** Not told to the AI. An event that it wrote here is no secret for it, only for the person
+   * who plays, and it can be asked to change that. */
+  private isSpoiler(thing: Thing): boolean {
+    return this.options.things.isSpoiler(thing) && !this.isOwnEvent(thing.id);
+  }
+  private isOwnEvent(id: string): boolean {
+    return this.options.drafts.all.some((one) => one.id === id && one.kind === "event" && one.isNew);
   }
 
   /** “Don't read Osric” counts whether or not anything would ask. Whatever is open, they talk
@@ -854,7 +871,7 @@ export class Desk {
   async handOver(id: string, service: ServiceRef): Promise<string | "waits" | undefined> {
     await this.options.things.ready();
     const thing = this.options.things.get(id);
-    if (!thing || this.options.things.isSpoiler(thing)) return undefined;
+    if (!thing || this.isSpoiler(thing)) return undefined;
     if (this.options.things.isShared(thing) && !this.mayGoTo(thing, service)) {
       await this.options.things.askOthers(thing, service);
       return "waits";
@@ -1113,8 +1130,13 @@ export class Desk {
     else this.take(now, true);
     this.texts ||= isMarked;
     this.maps.add(story.id);
+    await this.lookAtMap(story.id);
     this.toldOf.add(story.id);
     return { map: open.tell(), places: open.tellPlaces(), scene };
+  }
+
+  private async lookAtMap(story: string): Promise<void> {
+    this.hasTheirMap ||= !(await this.options.things.hasOwnMap(story).catch(() => false));
   }
 
   /** Changes nothing. The person keeps what they like, on the map. */
@@ -1274,7 +1296,7 @@ export class Desk {
     if (!id) return problem("No such ref. Search first.");
     await things.ready();
     const known = things.get(id);
-    if (!known || things.isSpoiler(known)) return problem("It is not there any more.");
+    if (!known || this.isSpoiler(known)) return problem("It is not there any more.");
     if (this.isLeftAlone(known)) return NOT_READ;
     const home = await this.homeFor(known, service, draft);
     const asked = await this.whomToAsk(known, home, service);
@@ -1287,7 +1309,7 @@ export class Desk {
     // It may have changed while the question was open.
     await things.ready();
     let thing = things.get(id);
-    if (!thing || things.isSpoiler(thing) || !this.mayGoTo(thing, service)) {
+    if (!thing || this.isSpoiler(thing) || !this.mayGoTo(thing, service)) {
       return problem("It is not there any more.");
     }
     if (home) {
@@ -1301,7 +1323,7 @@ export class Desk {
         this.texts ||= here.own.byAi && things.isFromOutside(story);
       }
       thing = here.thing;
-      if (things.isSpoiler(thing)) return problem("It is not there any more.");
+      if (this.isSpoiler(thing)) return problem("It is not there any more.");
     }
     const part = thing.collection === "chat" && this.partOf(thing, wanted);
     const pages = part ? await part : await this.pagesOf(thing, service);
@@ -1390,17 +1412,17 @@ export class Desk {
   private async hiddenHere(): Promise<(thing: Thing) => boolean> {
     const { things } = this.options;
     const home = this.home === undefined ? undefined : things.get(this.home);
-    if (home?.collection !== "chat") return (thing) => things.isSpoiler(thing);
+    if (home?.collection !== "chat") return (thing) => this.isSpoiler(thing);
     const story = await things.inStory(home.content);
     const isHidden = (thing: Thing): boolean => {
-      if (things.isSpoiler(thing)) return true;
+      if (this.isSpoiler(thing)) return true;
       if (thing.collection === "lorebook") {
         const owners = things.ownersOf(thing.id);
         return owners.length > 0 && owners.every(isHidden);
       }
       if (!things.isUsedIn(thing, home.id)) return false;
       const book = thing.collection === "lore" ? things.get(thing.book) : undefined;
-      return story?.piece(thing.id)?.spoiler !== false || (book !== undefined && isHidden(book));
+      return (story?.piece(thing.id)?.spoiler !== false && !this.isOwnEvent(thing.id)) || (book !== undefined && isHidden(book));
     };
     return isHidden;
   }
@@ -1523,7 +1545,7 @@ export class Desk {
       }
       return this.fill(this.beginNew(wanted.kind as NewKind), wanted, service);
     }
-    if (things.isSpoiler(thing)) return notDrafted("No such ref. Search first.");
+    if (this.isSpoiler(thing)) return notDrafted("No such ref. Search first.");
     const home = await this.homeFor(thing, service);
     // Or it would write over what it does not know.
     if (!this.seen.has(this.placeOf(thing.id, home?.id))) {
@@ -1597,7 +1619,7 @@ export class Desk {
     }
     if (draft.collection === "lore" && home?.collection === "chat") {
       draft.home = { id: home.id, name: home.name };
-      const book = home.content.books.flatMap((id) => things.get(id) ?? []).find((one) => !things.isSpoiler(one));
+      const book = home.content.books.flatMap((id) => things.get(id) ?? []).find((one) => !this.isSpoiler(one));
       if (book) draft.suggestBook(book.id);
     }
     this.besideScene(draft, home?.collection === "chat" ? undefined : open);
@@ -1817,7 +1839,7 @@ export class Desk {
     if (!place) return false;
     const lacks = (id: string) => {
       const thing = this.options.things.get(id);
-      return !!thing && !this.options.things.isSpoiler(thing) && "age" in thing.content && thing.content.age === null;
+      return !!thing && !this.isSpoiler(thing) && "age" in thing.content && thing.content.age === null;
     };
     return /\bages?\b/i.test(this.words) || peopleIn(place).some(lacks);
   }
@@ -1829,7 +1851,7 @@ export class Desk {
     const story = place.collection === "chat" ? await things.inStory(place.content) : undefined;
     return peopleIn(place).flatMap((id) => {
       const thing = things.get(id);
-      if (!thing || !isPerson(thing) || things.isSpoiler(thing)) return [];
+      if (!thing || !isPerson(thing) || this.isSpoiler(thing)) return [];
       if (place.collection === "scene") return [{ thing }];
       const piece = story?.piece(id);
       if (!piece || piece.spoiler) return [];
@@ -2227,7 +2249,7 @@ export class Desk {
       const { things, drafts } = this.options;
       const id = typeof ref === "string" ? (this.refs.get(ref) ?? drafts.byRef(ref)?.id ?? this.called(ref)) : undefined;
       const thing = id ? things.get(id) : undefined;
-      if (thing?.collection === "character" && !things.isSpoiler(thing)) {
+      if (thing?.collection === "character" && !this.isSpoiler(thing)) {
         cast.set(thing.id, { id: thing.id, name: thing.name });
         continue;
       }
@@ -2277,7 +2299,7 @@ export class Desk {
       // If it does not open as it is there, the original does not stand in: something may be hidden in it.
       if (story && !piece && known?.collection !== "lorebook") return [];
       const thing = known && piece ? ({ ...known, name: piece.name, content: piece } as Thing) : known;
-      if (!thing || this.options.things.isSpoiler(thing) || this.isLeftAlone(thing) || !this.mayGoTo(thing, service)) return [];
+      if (!thing || this.isSpoiler(thing) || this.isLeftAlone(thing) || !this.mayGoTo(thing, service)) return [];
       this.take(thing);
       return [this.lineOf(thing)];
     });

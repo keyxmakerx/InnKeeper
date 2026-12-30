@@ -232,6 +232,18 @@ export class Things {
     return book?.collection === "lorebook" && isFromOthers(book.content);
   }
 
+  /**
+   * Whether nobody else can have named anything on the map of this story. A published map
+   * leaves names there that say nothing of where they come from, and the note about a copy
+   * tells only of the last story that it went to. So with any such note nobody knows.
+   */
+  async hasOwnMap(id: string): Promise<boolean> {
+    const thing = this.all.get(id);
+    if (thing?.collection !== "chat" || (await isStoryFromOthers(this.data, thing.content, this.isShared(thing)))) return false;
+    const notes = await this.data.list<{ about?: string; story?: string }>("settings");
+    return notes.every((one) => one.state === "open" && !(one.content.about === "library_copy" && one.content.story));
+  }
+
   /** Hidden from whoever plays, so the assistant says nothing of it either. That
    * goes for the lorebooks of nobody but such a character too. */
   isSpoiler(thing: Thing): boolean {

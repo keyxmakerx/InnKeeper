@@ -1,7 +1,6 @@
 <script lang="ts">
   import Button from "../../../ui/Button.svelte";
-  import { unfold } from "../../../ui/motion";
-  import { faces } from "../../characters/faces";
+  import AllFaces from "./AllFaces.svelte";
   import type { Person } from "./story";
   import Texts from "./Texts.svelte";
 
@@ -37,12 +36,7 @@
   </div>
   <input bind:this={input} class="unseen" type="file" tabindex="-1" accept="image/png,image/jpeg,image/webp,image/gif" aria-label="A picture of your own for {person.name}" onchange={() => { const [file] = input.files ?? []; if (file) onfile(file); input.value = ""; }} />
   {#if all}
-    <!-- All at once: a log would show how far somebody scrolled. -->
-    <div class="all" role="group" aria-label="All pictures" transition:unfold>
-      {#each faces as face, at (face)}
-        <button type="button" aria-label="Picture {at + 1}" aria-pressed={person.face === face} onclick={() => onpick(face)}><img src={face} alt="" /></button>
-      {/each}
-    </div>
+    <AllFaces {person} {onpick} />
   {/if}
 </div>
 
@@ -60,36 +54,5 @@
     flex-basis: 100%;
     color: var(--mut);
     font-size: 14px;
-  }
-  .all {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(62px, 1fr));
-    gap: 6px;
-    max-height: 300px;
-    padding: 3px;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    scrollbar-color: var(--edge) transparent;
-    scrollbar-width: thin;
-  }
-  .all button {
-    aspect-ratio: 1;
-    border-radius: min(var(--r-face), 12px);
-  }
-  img {
-    width: 100%;
-    height: 100%;
-    border-radius: inherit;
-    object-position: 50% 15%;
-  }
-  .all button:hover img {
-    filter: brightness(1.1);
-  }
-  [aria-pressed="true"] {
-    outline: 3px solid var(--acc);
-    outline-offset: -1px;
-  }
-  .all button:focus-visible {
-    outline: 3px solid var(--ink);
   }
 </style>
