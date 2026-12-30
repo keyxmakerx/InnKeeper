@@ -79,7 +79,9 @@ pub use wording::{
 
 use rooms::{DrawnRooms, Rooms};
 pub use words::{RoomKind, Storey, is_room};
-use words::{bare, is_building, is_short_for, main_part, only_house, only_kind, short, ways};
+use words::{
+    bare, inner, is_building, is_short_for, main_part, only_house, only_kind, short, ways,
+};
 
 /// How many messages somebody stays where they went: this many, and up to
 /// `STAY_MORE` more.
@@ -436,6 +438,10 @@ struct Gazetteer<'a> {
     /// Where those of the message that is being read are, or were before it. Of a story at
     /// several places, `scene` can be somebody else's.
     stood: Option<MapPlace>,
+    /// The house in which they are, or were before it.
+    house: Option<MapPlace>,
+    /// See [`Sources::by_words`].
+    by_words: bool,
     /// The position of the message that is being read.
     reading: Option<usize>,
     macros: Macros,
@@ -478,6 +484,8 @@ impl<'a> Gazetteer<'a> {
             rooms: Rooms::default(),
             scene: None,
             stood: None,
+            house: None,
+            by_words: sources.by_words,
             reading: None,
             macros: Macros {
                 char: String::new(),
@@ -611,7 +619,17 @@ impl<'a> Gazetteer<'a> {
         let loose = self.loose(place)?;
         let is_own = self.own.contains_key(&bare(main_part(place))) || self.kept.contains(&loose);
         let is_laid = self.drawn_rooms.is_laid(&loose);
-        if (is_own && !is_laid) || self.told_of(&loose).is_some() {
+        let around = self.house.as_ref();
+        let around = around.filter(|around| self.is_room_of(place, around));
+        if is_own && !is_laid && !(self.by_words && around.is_some()) {
+            return Some(loose);
+        }
+        // "The Copper Kettle, taproom" and then "Taproom": the same room of the same house,
+        // even if there is another taproom somewhere: not everybody has heard of that one.
+        if let Some(around) = around {
+            return Some(around.clone());
+        }
+        if self.told_of(&loose).is_some() {
             return Some(loose);
         }
         if is_room(place) && !house.is_empty() && !is_room(house) {
@@ -1015,6 +1033,9 @@ struct Sources<'a> {
     memories: &'a [MapMemory],
     /// Whom other people play, if this is for them.
     players: &'a [Uuid],
+    /// Who hears whom is asked. What somebody drew has no say in that where the words of the
+    /// story already lead to a room.
+    by_words: bool,
 }
 
 /// The story as one reader knows it.
@@ -1171,6 +1192,7 @@ impl<'a> Chart<'a> {
                 Some(_) => places.scene.clone(),
                 None => before.map(|at| places.found[at].id.clone()),
             };
+            places.house = from.and_then(|from| places.house_at(from));
             // Whoever comes in sees where they are, also if the story went there
             // without them.
             let here = match by_player {
@@ -1211,6 +1233,7 @@ impl<'a> Chart<'a> {
             stood[at] = here;
             places.scene = last.map(|at| places.found[at].id.clone());
             places.stood = here.map(|at| places.found[at].id.clone());
+            places.house = places.house_at(at);
             while let Some(note) = notes.next_if(|note| note.at <= at) {
                 let to = note.to.and_then(|to| match is_player(note.at) {
                     true => places.at_by_player(to, house, MapKnown::Named),
@@ -1227,6 +1250,8 @@ impl<'a> Chart<'a> {
                 });
             }
         }
+        // Whatever is asked from now on is not said there.
+        places.house = None;
         ways.extend(places.links());
 
         let atlas = places.draw(sources, &ways);
@@ -1470,6 +1495,7 @@ impl MapQuestion {
             people: &self.people,
             memories: &self.memories,
             players: &[],
+            by_words: false,
         }
     }
 
@@ -1489,12 +1515,20 @@ impl MapQuestion {
     /// screen: that two groups are close can be a secret.
     pub fn is_same_place(&self, other: Uuid) -> bool {
         let ledger = self.open_ledger();
-        let mut chart = Chart::new(&ledger, &self.sources(), LedgerReader::Narrator);
+        let sources = Sources {
+            by_words: true,
+            ..self.sources()
+        };
+        let mut chart = Chart::new(&ledger, &sources, LedgerReader::Narrator);
         let mut place = |who: Uuid| {
             let seen = &chart.people.get(&who)?.seen;
             // The room has a place of its own, or it is only in the words. Or it is all
             // that the words say, unless the house itself is also called by it.
-            let is_only_room = is_room(&seen.stamp) && chart.places.fit(&seen.stamp).is_none();
+            // Of a taproom only if they say no more, or those of two houses would be one.
+            let is_inner =
+                inner(&seen.stamp).is_some() && main_part(&seen.stamp) == seen.stamp.trim();
+            let is_room = is_room(&seen.stamp) || is_inner;
+            let is_only_room = is_room && chart.places.fit(&seen.stamp).is_none();
             let found = &chart.places.found[seen.place?];
             let house = if is_only_room {
                 ""
@@ -1693,7 +1727,11 @@ impl MapQuestion {
             .filter_map(|(who, there)| {
                 let stamp = there.stamp_here()?;
                 let place = charts.iter_mut().find_map(|chart| {
-                    let at = chart.places.look(stamp)?;
+                    // Whoever was with them knows where that was.
+                    let with = chart.people.get(who).map(|one| &one.seen);
+                    let with = with.filter(|seen| seen.moment.message == there.seen.moment.message);
+                    let with = with.and_then(|seen| seen.place);
+                    let at = with.or_else(|| chart.places.look(stamp))?;
                     let found = &chart.places.found[at];
                     (found.known >= MapKnown::Named).then(|| shared(found))
                 });
@@ -1880,6 +1918,7 @@ pub(crate) fn whereabouts_told(
         people: &names,
         memories: &[],
         players: &[],
+        by_words: false,
     };
     let chart = Chart::new(ledger, &sources, reader);
     let told = chart.people.iter().filter_map(|(who, person)| {

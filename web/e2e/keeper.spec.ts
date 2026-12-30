@@ -1118,6 +1118,55 @@ test("a map is changed in words: it shows as a draft, and only a press keeps it"
   await expect(page.getByRole("textbox", { name: "Say what to change" })).toHaveValue("A dragon");
 });
 
+test("what Keeper puts on a map comes into sight on a phone and stays there, and no name lies on another", async ({ page }) => {
+  await page.setViewportSize({ width: 411, height: 801 });
+  await enter(page);
+  await page.locator('[data-part="world"]').getByRole("link", { name: "Map" }).click();
+  await button(page, "Draw").click();
+  ai.moves = [
+    "MAP\nadd house, west of Greywether Pass\nadd well, east of Greywether Pass\nadd fire, east of The Lantern Inn\nadd place: Old Mill, west of The Lantern Inn\nadd place: Old Watchtower, south of The Lantern Inn\nEND",
+  ];
+  await button(page, "Say what to change").click();
+  await page.getByRole("textbox", { name: "Say what to change" }).fill("More around it");
+  await page.keyboard.press("Enter");
+  await panel(page).getByRole("button", { name: "Let it read" }).click();
+  const draft = page.getByRole("region", { name: "What Keeper would change" });
+  await expect(draft).toBeVisible();
+  const view = page.locator(".view");
+  const added = page.locator(".thing, .mark:not(:has-text('Greywether Pass'), :has-text('The Lantern Inn'))");
+  /** How many of them have their middle in sight. */
+  const inSight = async () => {
+    const map = (await view.boundingBox())!;
+    const all = await Promise.all((await added.all()).map((one) => one.boundingBox()));
+    const isIn = (one: (typeof all)[number]) => {
+      const [x, y] = [one!.x + one!.width / 2 - map.x, one!.y + one!.height / 2 - map.y];
+      return x > 0 && x < map.width && y > 0 && y < map.height;
+    };
+    return all.filter(isIn).length;
+  };
+  await expect(added).toHaveCount(5);
+  await expect.poll(inSight).toBe(5);
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/map-added-draft.png` });
+  await draft.getByRole("button", { name: "Keep" }).click();
+  await expect(draft).toHaveCount(0);
+  await expect.poll(inSight).toBe(5);
+
+  // From far away some have no room for their names. They come back closer up.
+  const names = page.locator(".mark .name");
+  const written = () =>
+    names.evaluateAll((all) => all.filter((one) => getComputedStyle(one).opacity === "1").map((one) => one.getBoundingClientRect().toJSON() as DOMRect));
+  const overlaps = async () => {
+    const all = await written();
+    const meet = (a: DOMRect, b: DOMRect) => a.left + 6 < b.right && b.left + 6 < a.right && a.top + 6 < b.bottom && b.top + 6 < a.bottom;
+    return all.flatMap((one, at) => all.slice(at + 1).filter((other) => meet(one, other))).length;
+  };
+  while (await button(page, "Further away").isEnabled()) await button(page, "Further away").click();
+  await expect.poll(overlaps).toBe(0);
+  await expectAccessible(page);
+  for (let n = 0; n < 4; n++) await button(page, "Closer").click();
+  await expect.poll(async () => (await written()).length).toBe(4);
+});
+
 test("after Keeper read text by others, only the changes that are ticked are kept", async ({ page }) => {
   await enter(page);
   await button(page, "Ask Keeper").click();

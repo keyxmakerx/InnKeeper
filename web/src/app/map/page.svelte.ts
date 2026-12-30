@@ -215,7 +215,7 @@ export class MapPage {
   /** Where the persona is. */
   readonly here = $derived.by((): MapPlace | undefined => this.self?.at ?? undefined);
   /** The same, or the room of that house, if the story named one. */
-  private readonly room = $derived.by(() => this.self?.room ?? this.here);
+  readonly room = $derived.by(() => this.self?.room ?? this.here);
   /** Where one can go from there, as far as the persona knows, also on another map. */
   waysFrom(place: MapPlace): MapPlace[] {
     const ways = (this.known?.ways ?? []).filter((way) => way.includes(place));

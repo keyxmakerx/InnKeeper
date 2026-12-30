@@ -185,8 +185,14 @@ test("the story goes to the rooms that were drawn, in a story that comes with th
   await write(page, "Good evening.");
   await button(page, "Allow for this story").click();
   await expect(newest(page)).toContainText("Marta looks up.");
-  const openMap = async () => {
+  const openMap = async (room?: string) => {
     await page.getByRole("button", { name: /Place: / }).click();
+    if (room) {
+      await expect(here(page).getByRole("heading", { name: "The Lantern Inn", exact: true })).toBeVisible();
+      await expect(here(page).getByText(room, { exact: true }).first()).toBeVisible();
+      await expect(here(page).getByRole("button", { name: "Taproom" })).toBeVisible();
+      await expect(here(page).getByRole("button", { name: room })).toHaveCount(0);
+    }
     await here(page).getByRole("button", { name: "Whole map" }).click();
     await expect(page).toHaveTitle("Map · InnKeeper");
   };
@@ -207,7 +213,7 @@ test("the story goes to the rooms that were drawn, in a story that comes with th
     service.answers = [at(place, words[n]!)];
     await write(page, "I go on.");
     await expect(newest(page)).toContainText(words[n]!);
-    await openMap();
+    await openMap("Kitchen");
     await expect(kitchen).toHaveCount(1);
     await expect(kitchen).toContainText("Marta");
     await expect(page.locator("[data-mark]").filter({ hasText: "Taproom" })).toHaveCount(1);

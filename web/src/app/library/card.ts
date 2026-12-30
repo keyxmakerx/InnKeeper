@@ -89,7 +89,7 @@ interface Box extends Point {
 /** Where the places stand. The rooms of a building have no sign, on the map either. */
 function signsOf(stage: HTMLElement): Point[] {
   const { left, top } = stage.getBoundingClientRect();
-  return [...stage.querySelectorAll("[data-mark] .sign")].map((sign) => {
+  return [...stage.querySelectorAll("[data-mark] .sign:not(.spare)")].map((sign) => {
     const box = sign.getBoundingClientRect();
     return { x: box.left + box.width / 2 - left, y: box.top + box.height / 2 - top };
   });

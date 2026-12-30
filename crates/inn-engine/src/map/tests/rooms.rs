@@ -1006,3 +1006,90 @@ fn a_drawn_room_that_was_taken_off_does_not_come_back() {
     assert_eq!(walls(&question).len(), 1);
     assert_eq!(question.person(TOM).unwrap().room, None);
 }
+
+#[test]
+fn a_room_by_its_name_alone_is_the_one_that_the_story_named_with_its_house() {
+    for (stamps, name, rooms) in [
+        (
+            &["The Lantern Inn, taproom", "Taproom"][..],
+            "The Lantern Inn",
+            &["Taproom"][..],
+        ),
+        (
+            &[
+                "The Copper Kettle, taproom",
+                "Kitchen",
+                "The taproom",
+                "Kitchen",
+            ],
+            "The Copper Kettle",
+            &["Taproom", "Kitchen"],
+        ),
+        (
+            &["The Halcyon, galley", "Galley", "Cargo hold", "Galley"],
+            "The Halcyon",
+            &["Galley", "Cargo hold"],
+        ),
+    ] {
+        let all = drawn(&story(stamps));
+        assert_eq!(all, (vec![name.to_owned()], vec![house(name, rooms)]));
+    }
+    let room = |stamps| story(stamps).person(TOM).unwrap().room;
+    let there = room(&["The Lantern Inn, taproom"]);
+    assert_eq!(room(&["The Lantern Inn, taproom", "Taproom"]), there);
+
+    // Somewhere else, the word alone says too little.
+    let question = story(&["The Lantern Inn, taproom", "Greywether Pass", "Taproom"]);
+    let (outer, _) = drawn(&question);
+    assert_eq!(outer, ["The Lantern Inn", "Greywether Pass", "Taproom"]);
+}
+
+#[test]
+fn a_room_by_its_name_alone_is_no_other_room_of_the_house() {
+    for (other, is_same) in [
+        ("The Copper Kettle, taproom", true),
+        ("The Copper Kettle", false),
+        ("The Copper Kettle, cellar", false),
+    ] {
+        let mut question = question();
+        question.maps.clear();
+        question.pieces.clear();
+        question.say("The Copper Kettle, taproom", &[TOM], "One.");
+        question.say("Taproom", &[TOM], "Two.");
+        question.say(other, &[MARA], "Three.");
+        question.persona = TOM;
+        assert_eq!(question.is_same_place(MARA), is_same, "{other}");
+    }
+}
+
+#[test]
+fn a_drawn_house_does_not_decide_who_is_in_the_same_room() {
+    let mut plain = question();
+    plain.maps.clear();
+    plain.pieces.clear();
+    plain.say("The Lantern Inn, taproom", &[MARA], "One.");
+    plain.say("Taproom", &[TOM, MARA], "Two.");
+    plain.say("The Lantern Inn, taproom", &[TOM], "Three.");
+    plain.persona = TOM;
+    assert!(plain.is_same_place(MARA));
+    let drawn = with_a_drawn_house(plain, &["Taproom", "Kitchen"]);
+    assert!(drawn.is_same_place(MARA));
+}
+
+#[test]
+fn rooms_of_the_same_name_in_two_houses_are_two_rooms() {
+    for (one, other) in [
+        ("Taproom, The Copper Kettle", "Taproom, The Lantern Inn"),
+        ("Galley, The Halcyon", "Galley, The Meridian"),
+        ("Taproom", "Taproom, The Copper Kettle"),
+        ("The Galley, back table", "The Galley, front door"),
+    ] {
+        let mut question = question();
+        question.maps.clear();
+        question.pieces.clear();
+        question.say(one, &[TOM], "One.");
+        question.say(other, &[MARA], "Two.");
+        question.persona = TOM;
+        assert!(!question.is_same_place(MARA), "{one} and {other}");
+    }
+}

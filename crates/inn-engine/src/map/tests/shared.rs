@@ -1028,3 +1028,23 @@ fn a_drawn_place_outdoors_goes_along_once_the_story_was_there() {
     let mut shapes = maps.iter().flat_map(|map| &map.shapes);
     assert!(shapes.any(|one| one.belongs == Some(loose("hidden cove"))));
 }
+
+#[test]
+fn whoever_was_there_too_hears_nothing_of_another_room_of_that_name() {
+    for room in ["Taproom", "Galley", "Kitchen"] {
+        let told = |secret: &str| {
+            let mut question = question();
+            question.maps.clear();
+            question.pieces.clear();
+            question.settings.everyone = true;
+            question.say(secret, &[MARA], "One.");
+            question.say(&format!("The Lantern Inn, {room}"), &[TOM, MARA], "Two.");
+            question.say(room, &[TOM, MARA], "Three.");
+            let question = question.hosted();
+            question.whereabouts(&everything(&question, &[TOM]))
+        };
+        let without = told("");
+        assert!(told(room) == without, "{room}");
+        assert!(without.iter().all(|one| one.at.is_some()), "{room}");
+    }
+}
