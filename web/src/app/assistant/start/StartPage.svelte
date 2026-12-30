@@ -13,6 +13,7 @@
   import { painted } from "../../home/painted";
   import inn from "../../../ui/scenes/inn.webp";
   import { NAME } from "../name";
+  import AllFaces from "./AllFaces.svelte";
   import About from "./About.svelte";
   import Foot from "./Foot.svelte";
   import Later from "./Later.svelte";
@@ -23,7 +24,7 @@
   import You from "./You.svelte";
 
   type Props = { story: NewStory } & Presses;
-  let { story, onface, onfile, onpicture, onchange, onagree, onact, onout, onback, onas, onpersona, onpersonaadd, onevents, onlevel, onage, onstop, onkeep, onbegin, onclose }: Props = $props();
+  let { story, onface, onfile, onpicture, onchange, onagree, onact, onout, onback, onas, onpersona, onpersonaadd, onevents, onlook, onlevel, onage, onstop, onkeep, onbegin, onclose }: Props = $props();
 
   /** The place of whoever the user plays. It is there from the start. */
   const YOU = "you";
@@ -121,13 +122,18 @@
     else if (places === "missing") toast("The pictures could not be loaded. Try again.");
   }
 
+  /** The form for somebody new to play. */
+  let adding = $state(false);
   /** What “Begin” waits for. */
   const first = $derived.by(() => {
     if (waitsFor(story.scene.notes)) return { says: "Look at the beginning first", isNote: true, go: () => begins.scrollIntoView({ block: "center" }) };
     const person = written.find(({ notes }) => waitsFor(notes));
     if (!person && story.you.as) return undefined;
+    const { mine, idea, personas } = story.you;
     const go = () => {
       open(person ? keyOf(person) : YOU);
+      // With nobody to pick, there is one way on from here.
+      if (!person && !mine && !idea && !personas.length) adding = true;
       side.scrollIntoView({ block: "nearest" });
     };
     return { says: person ? `Look at ${nameless(person.name).split(" ")[0]} first` : "Say who you are first", isNote: !!person, go };
@@ -193,7 +199,7 @@
                 </div>
               {:else}
                 <h2 class="own">Who you are</h2>
-                <You you={story.you} {onas} onpersona={(id) => { onpersona(id); goOn(); }} {onpersonaadd} />
+                <You you={story.you} {onas} onpersona={(id) => { onpersona(id); goOn(); }} {onpersonaadd} bind:adding />
                 {#if idea}
                   <div class="head"><p><Shown text={idea.line} /></p><Button small aria-expanded={reading} aria-label="{reading ? 'Less' : 'More'} about {nameless(idea.name)}" onclick={() => (reading = !reading)}>{reading ? "Less" : "More"}</Button></div>
                 {/if}
@@ -203,7 +209,8 @@
                 {#if !shown.isYours}<ThreeFaces person={shown} onpick={(face) => pick(shown, face)} />{/if}
                 {#if shown.face && shown.isOwnPicture}<p class="hint">Your picture is kept once you press Begin. Until then a reload loses it.</p>{/if}
                 {#if !shown.isYours && !shown.offered.length && !shown.face && !reading}
-                  <div class="none"><p>{nameless(shown.name)} shows a letter until you pick a picture.</p><Button small icon="picture" onclick={() => (reading = all = true)}>All pictures</Button></div>
+                  <div class="none"><p>{nameless(shown.name)} shows a letter until you pick a picture.</p><Button small icon="picture" aria-expanded={all} onclick={() => (all = !all)}>All pictures</Button></div>
+                  {#if all}<AllFaces person={shown} onpick={(face) => pick(shown, face)} />{/if}
                 {/if}
                 {#if reading}
                   <div transition:unfold>
@@ -242,7 +249,7 @@
       </section>
       <section>
         <h2 class="part">What comes</h2>
-        {#if story.events.stage === "done" && story.events.list.length}<div class="came"><Later events={story.events} onchange={(event, text) => onchange("events", event, text)} {onevents} /></div>
+        {#if story.events.stage === "done" && story.events.list.length}<div class="came"><Later events={story.events} onchange={(event, text) => onchange("events", event, text)} {onevents} {onlook} /></div>
         {:else}<p class="hint">{story.writing ? `${NAME} writes this last.` : "Nothing will happen by itself."}</p>{/if}
       </section>
       <section>

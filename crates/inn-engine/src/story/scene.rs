@@ -1447,7 +1447,11 @@ impl<'a> Telling<'a> {
             let says_so = find_word(&begin, &name.to_lowercase()).is_some();
             let about = match (known, piece.spoiler) {
                 (false, _) => String::new(),
-                (true, true) if self.knows_all() => format!("{name}{SECRET_SO_FAR}"),
+                // An event that runs is there for whoever hears of it. The mark would say to
+                // keep it back.
+                (true, true) if self.knows_all() && piece.plan.is_none() => {
+                    format!("{name}{SECRET_SO_FAR}")
+                }
                 _ if says_so => String::new(),
                 _ => name.clone(),
             };

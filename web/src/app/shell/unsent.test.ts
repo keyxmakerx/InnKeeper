@@ -148,3 +148,55 @@ test("a second press while asked changes nothing on the page", async () => {
   // The first wish stands.
   expect(page.leaving.asking?.to).toBe(address.settings);
 });
+
+/** The step back that follows a question is on its way until `arrive`. */
+async function heldBack(press: () => void) {
+  const real = history.go.bind(history);
+  let arrive = () => {};
+  const held = vi.spyOn(history, "go").mockImplementation((step) => void (arrive = () => real(step)));
+  press();
+  await vi.waitFor(() => expect(page.leaving.asking).toBeDefined());
+  held.mockRestore();
+  return () => arrive();
+}
+
+test("whoever leaves at once, before the step back has arrived, still leaves", async () => {
+  for (const [press, to] of [
+    [() => history.back(), address.start],
+    [() => void (location.hash = address.settings), address.settings],
+  ] as const) {
+    if (location.hash !== form) await go(form);
+    typed.now = true;
+    const arrive = await heldBack(press);
+    expect(location.hash).toBe(to);
+    page.leaving.leave();
+    expect(page.leaving.asking).toBeUndefined();
+    arrive();
+    await vi.waitFor(() => expect(page.shown.hash).toBe(to));
+    await new Promise((done) => setTimeout(done, 50));
+    expect([location.hash, page.shown.hash]).toEqual([to, to]);
+    // Leaving took the form's question away. The next round has one again.
+    await unmount(onPage);
+    onPage = mount(Unsent, { target: document.body, props: { typed: () => typed.now } });
+    typed.now = false;
+  }
+});
+
+test("whoever stays at once is not asked a second time", async () => {
+  typed.now = true;
+  const arrive = await heldBack(() => history.back());
+  page.leaving.stay();
+  arrive();
+  await vi.waitFor(() => expect(location.hash).toBe(form));
+  await new Promise((done) => setTimeout(done, 50));
+  expect(page.leaving.asking).toBeUndefined();
+  expect(page.shown.hash).toBe(form);
+});
+
+test("if the step back never arrives, leaving goes on by itself", async () => {
+  typed.now = true;
+  await heldBack(() => history.back());
+  page.leaving.leave();
+  await vi.waitFor(() => expect(page.shown.hash).toBe(address.start), { timeout: 2000 });
+  expect(location.hash).toBe(address.start);
+});

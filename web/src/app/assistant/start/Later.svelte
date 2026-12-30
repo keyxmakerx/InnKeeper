@@ -1,14 +1,19 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import Button from "../../../ui/Button.svelte";
   import Icon from "../../../ui/Icon.svelte";
   import { unfold } from "../../../ui/motion";
   import type { NewStory } from "./story";
   import Texts from "./Texts.svelte";
 
-  type Props = { events: NewStory["events"]; onchange: (event: string, text: string) => void; onevents: (isOut: boolean) => void };
-  let { events, onchange, onevents }: Props = $props();
+  type Props = { events: NewStory["events"]; onchange: (event: string, text: string) => void; onevents: (isOut: boolean) => void; onlook: () => void };
+  let { events, onchange, onevents, onlook }: Props = $props();
   let looked = $state(false);
   let changing = $state(false);
+  // Also for what is written while it is open.
+  $effect(() => {
+    if (looked && !events.isOut && events.list.length) untrack(onlook);
+  });
   const parts = $derived(events.list.map(({ id, when, text, source }) => ({ id, name: when, text, ...(source === undefined ? {} : { source }) })));
 </script>
 

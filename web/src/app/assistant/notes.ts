@@ -36,7 +36,7 @@ export type LeftWords = ReturnType<typeof worthSaying>;
 export const stands = (words: LeftWords): string => words.map(({ word, parts }) => `“${word}” still stands in ${listed.format(parts)}.`).join(" ");
 
 /** All of them, in the order in which they are read. `asked` is what the person wrote. */
-export function notesOn(draft: Draft, { asked, hasNamesake }: { asked: string; hasNamesake: boolean }): DraftNote[] {
+export function notesOn(draft: Draft, { asked, hasNamesake, hasOnlyOwn }: { asked: string; hasNamesake: boolean; hasOnlyOwn: boolean }): DraftNote[] {
   const undecided = draft.fields.filter(({ state }) => !state);
   const again = undecided.filter((one) => one.again !== undefined);
   const twins = undecided.filter(({ twin }) => twin);
@@ -49,7 +49,7 @@ export function notesOn(draft: Draft, { asked, hasNamesake }: { asked: string; h
   const doubtful = undecided.filter((one) => isDoubtful(draft, one) && Number(one.text) >= GROWN);
   const left = worthSaying(draft, asked);
   const all: [string, string | false][] = [
-    ["namesake", hasNamesake && "You already have one with this name. Keeping this makes another, and the one in your stories stays as it is."],
+    ["namesake", hasNamesake && `You already have ${draft.kind === "event" ? "an event" : "one"} with this name. Keeping this makes another, and the one in your stories stays as it is.`],
     ...wider.map(
       ({ id, title, meant, reader }): [string, string] => [
         `wider ${id}`,
@@ -83,7 +83,7 @@ export function notesOn(draft: Draft, { asked, hasNamesake }: { asked: string; h
       "borrowed",
       draft.borrowed && `${NAME} had seen what others published when it wrote this. Before you publish it, check that it does not copy them.`,
     ],
-    ["careful", isCarefulWith(draft) && `${NAME} had read text by others, which can hold tricks. So read each part before you keep it.`],
+    ["careful", isCarefulWith(draft) && !hasOnlyOwn && `${NAME} had read text by others, which can hold tricks. So read each part before you keep it.`],
   ];
   return all.flatMap(([id, text]) => (text ? [{ id, text }] : []));
 }

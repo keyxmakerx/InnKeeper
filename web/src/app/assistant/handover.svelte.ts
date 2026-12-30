@@ -131,10 +131,12 @@ export class Handover {
     });
   }
   private events = (scene: Draft): Draft[] => eventsOf(this.options.talk.drafts.all, scene.id);
+  /** Written after a stranger's text. The person's own map alone makes nobody a stranger. */
+  private isStrange = ({ careful }: Draft): boolean => careful && !this.options.talk.hasOnlyOwn;
   /** Whom Keeper wrote for the person. */
   private readonly idea: Draft | undefined = $derived.by(() => {
     const { drafts, coming } = this.options.talk;
-    return [...drafts.all, ...coming].findLast((one) => one.kind === "persona" && !one.careful && !isThrownAway(one));
+    return [...drafts.all, ...coming].findLast((one) => one.kind === "persona" && !this.isStrange(one) && !isThrownAway(one));
   });
 
   private hasPage(scene: Draft): boolean {
@@ -144,7 +146,7 @@ export class Handover {
     const those = people.flatMap(({ draft }) => draft ?? []);
     if (!those.length && !(talk.busy && people.length)) return false;
     // What was written after a stranger's text is looked at part by part.
-    if ([scene, ...those, ...this.events(scene)].some(({ careful }) => careful)) return false;
+    if ([scene, ...those, ...this.events(scene)].some(this.isStrange)) return false;
     // In a story it is one more thing beside it, and nothing that begins now.
     if (those.some(({ goes }) => goes?.what === "story")) return false;
     return !(those.every(({ coming }) => coming) && talk.openStory()?.collection === "chat");
@@ -335,7 +337,7 @@ export class Handover {
     const news = undecided.filter(({ voicing }) => !voicing);
     if (draft.exists && news.length) all.push({ id: "new", text: `${NAME} wants to change ${listed.format(news.map((one) => `“${labelOf(one)}”`))}. It is kept with the next press.` });
     if (draft.madeUp && draft.collection !== "scene") all.push({ id: "madeUp", text: `${NAME} made up: ${draft.madeUp}` });
-    for (const { id, text } of notesOn(draft, { asked: talk.asked, hasNamesake: talk.hasNamesake(draft) })) {
+    for (const { id, text } of notesOn(draft, { asked: talk.asked, hasNamesake: talk.hasNamesake(draft), hasOnlyOwn: talk.hasOnlyOwn })) {
       if (id === "again") {
         for (const one of undecided) if (one.again !== undefined) all.push({ id: `again ${one.id}`, text: `${NAME} wrote “${labelOf(one)}” again. Your own words stay.`, act: `Take ${NAME}’s words` });
       } else if (id === "left") {
@@ -842,6 +844,10 @@ export class Handover {
       await this.options.data.save({ id: persona.id, collection: "persona", parent: null, content: persona });
       if (!this.personas.some(({ id }) => id === persona.id)) this.personas = [...this.personas, persona];
       if (scene) scene.plays = persona.id;
+    },
+    onlook: () => {
+      const { shown: scene } = this;
+      if (scene) for (const event of this.events(scene)) event.wasSeen = true;
     },
     onevents: (isOut) => {
       const { shown: scene } = this;

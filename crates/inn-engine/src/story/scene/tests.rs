@@ -630,6 +630,31 @@ fn the_roleplay_decides_when_a_piece_is_used() {
 }
 
 #[test]
+fn an_event_that_runs_is_told_the_same_if_it_is_a_spoiler() {
+    let mut story = story();
+    let mut bell = piece(21, "The bell");
+    bell.plan = Some(Plan::default());
+    bell.sections = vec![section(22, "", "It rings by itself.", Reader::Narrator)];
+    story.roleplay.books = vec![id(20)];
+    story.books = vec![book(20, vec![bell])];
+    story.branch[0].events = vec![inn_protocol::EventChange {
+        event: id(21),
+        change: EventStep::Started,
+    }];
+    let open = sent(&story, Audience::Narrator);
+    holds(&open, &["Happening now, The bell:"]);
+    story.books[0].pieces[0].spoiler = true;
+    assert_eq!(sent(&story, Audience::Narrator), open);
+    lacks(&sent(&story, wren()), &["The bell", "It rings"]);
+    // Nor is it named where a character may read what happens, without a narrator.
+    story.books[0].pieces[0].sections[0].reader = Reader::Everyone;
+    story.roleplay.narrator.style = NarratorStyle::None;
+    let text = sent(&story, wren());
+    holds(&text, &["Happening now: It rings by itself."]);
+    lacks(&text, &["The bell"]);
+}
+
+#[test]
 fn an_event_without_a_text_is_told_by_its_line_or_its_name() {
     let mut story = story();
     let mut storm = piece(21, "Storm");

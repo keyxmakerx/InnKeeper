@@ -8,6 +8,7 @@ import { faceNumber, faces } from "../characters/faces";
 import { hasMinors } from "../characters/level";
 import { newPersona } from "../characters/personas";
 import type { Pictures } from "../characters/pictures.svelte";
+import { beginOwn } from "../chat/begin";
 import { storyOf } from "../chat/scene";
 import { WhoMayRead } from "../chat/whoreads.svelte";
 import stored from "../data/stored/0.1.0-beta.7-keeper-page.json";
@@ -16,10 +17,12 @@ import { painted } from "../home/painted";
 import type { Screen } from "../shell/address";
 import { Handover } from "./handover.svelte";
 import { heldBy, type KeptTalk } from "./kept";
+import { DRAW_PLACE, onMap } from "./onmap.svelte";
 import { PretendAi } from "./pretendAi";
+import { notesOn } from "./notes";
 import type { Person } from "./start/story";
 import { Talk } from "./talk.svelte";
-import { EVENTS, modelsOf, person, Store, WHOLE } from "./testing";
+import { EVENTS, modelsOf, person, section, Store, WHOLE } from "./testing";
 
 vi.mock("../fetch-all", async (original) => ({ ...(await original<object>()), fetchAll: async (urls: readonly string[]) => new Map(urls.map((url) => [url, new Uint8Array([1, 2, 3])])) }));
 
@@ -63,6 +66,7 @@ beforeEach(async () => {
   await open();
 });
 afterEach(() => {
+  onMap.map = undefined;
   goOn?.();
   page.close();
   talk.close();
@@ -87,6 +91,16 @@ async function write(moves: object = ALL, asked = ASKED): Promise<void> {
   await page.look();
   page.follow(true);
   if (!page.shown && page.scenes.length) page.open(page.scenes[0]!);
+}
+/** Lets the AI read whatever it asks for meanwhile. */
+async function withYes(asked: string, moves: unknown[], sending = () => talk.send(asked)): Promise<void> {
+  ai.moves = moves as never;
+  let isDone = false;
+  void sending().finally(() => (isDone = true));
+  await vi.waitFor(() => {
+    if (talk.question) talk.reply(true);
+    expect(isDone).toBe(true);
+  }, 4_000);
 }
 const names = (all: readonly { name: string }[]) => all.map(({ name }) => name);
 const saved = async <T>(collection: "character" | "scene" | "chat" | "persona" | "lore") =>
@@ -336,8 +350,9 @@ test("faces are offered once all are here, and the pick becomes their picture", 
   expect(somebody("Mara Quill").face).toBe(offered[1]);
   expect(talk.drafts.all.find((one) => one.id === id)!.painted).toBe(faceNumber(offered[1]!));
   await page.begin();
-  expect(uploads).toEqual([id]);
-  expect((await saved<Piece>("character")).find((one) => one.id === id)!.picture).toBe("00000000-0000-4000-8000-000000000001");
+  // The scene and the story have the harbour, which its words name.
+  expect(uploads.filter((one) => ![page.shown!.id, begun[0]].includes(one))).toEqual([id]);
+  expect((await saved<Piece>("character")).find((one) => one.id === id)!.picture).toBe(`00000000-0000-4000-8000-${String(uploads.indexOf(id) + 1).padStart(12, "0")}`);
 });
 
 test("without a connection it says so once, and then begins without the picture", async () => {
@@ -407,12 +422,14 @@ test("today's cards stay in a story, after a stranger's text, and for a scene wi
   expect(page.scenes).toEqual([]);
 
   talk.startOver();
+  add("character", { ...person("Wren", { sections: [section("Fear", "Deep water.")] }), creator: "Somebody" });
+  await withYes("Who is Wren?", [{ search: { words: "wren" } }, { read: { ref: "character-1" } }, "Wren fears deep water."]);
+  expect(ai.sent).toContain("Deep water.");
   await write();
-  expect(page.scenes).toHaveLength(1);
-  talk.drafts.all.find(({ kind }) => kind === "character")!.careful = true;
+  expect(talk.drafts.all.some(({ kind }) => kind === "scene")).toBe(true);
   expect(page.scenes).toEqual([]);
 
-  const story = { ...(await import("../chat/begin")).beginOwn("Old", newPersona("Robin", ""), []) };
+  const story = { ...beginOwn("Old", newPersona("Robin", ""), []) };
   store.put("chat", story);
   screen = { name: "write", story: story.id };
   talk.startOver();
@@ -719,4 +736,133 @@ test("a scene whose name is taken says that it means the scene, because that sta
   const said = (notes: Person["notes"]) => notes.find(({ id }) => id === "namesake")?.text;
   expect(said(page.story!.scene.notes)).toBe("You already have a scene with this name. Keeping this makes another, and the one in your stories stays as it is.");
   expect(said(somebody("Mara Quill").notes)).toMatch(/^You already have one with this name\./);
+});
+
+/** The events that are saved. */
+const comes = async () =>
+  (await Promise.all(talk.drafts.all.filter(({ kind }) => kind === "event").map(({ id }) => store.get(id)))).flatMap((one) => (one?.state === "open" ? [one.content as Piece] : []));
+const cards = () => talk.drafts.all.map((draft) => notesOn(draft, { asked: "", hasNamesake: false, hasOnlyOwn: talk.hasOnlyOwn }).map(({ id }) => id));
+/** Keeper draws something on the map of this story. */
+async function draw(story: SavedRoleplay): Promise<void> {
+  onMap.map = { story: story.id, canChange: true, unsure: false, tell: () => "", tellPlaces: () => "", propose: () => ({ shown: 1, problems: [] }) };
+  await withYes("", ["INSIDE The inn\nKitchen | usual | stove\nEND"], () => talk.askMap(DRAW_PLACE));
+  expect(talk.problem ?? "").toBe("");
+}
+const add = <T extends { id: string }>(collection: Parameters<Store["put"]>[0], one: T): string => (store.put(collection, one), one.id);
+const own = (change: Partial<SavedRoleplay> = {}): SavedRoleplay => {
+  const story = { ...beginOwn("Old", newPersona("Robin", ""), []), readers: [{ own: "3f0c2f0e-8f5b-4c0e-9a51-0d6c3f0b7a11" }], ...change };
+  for (const one of story.personas) store.put("persona", { ...newPersona("Robin", ""), id: one.id } as Piece);
+  store.put("chat", story);
+  return story;
+};
+const emptyBook = (name: string) => ({ id: crypto.randomUUID(), name, description: "", budget: null, look_back: null, enabled: true, created: 1, extensions: "" });
+const taken = (story: string | null) => store.put("settings", { id: crypto.randomUUID(), about: "library_copy", item: "item-1", revision: 1, passed: 1, story, record: null } as never);
+
+test("after Keeper drew on the person's own map the page comes, and the marks stay", async () => {
+  await draw(own());
+  expect(talk.hasOnlyOwn).toBe(true);
+  await write();
+  expect(page.scenes).toHaveLength(1);
+  expect(cards().flat()).not.toContain("careful");
+  expect(page.story!.people.flatMap(({ notes }) => notes.map(({ text }) => text)).join(" ")).not.toContain("by others");
+  const drafts = talk.drafts.all;
+  expect(drafts.every(({ careful }) => careful)).toBe(true);
+  page.presses.onpersona((await saved<Piece>("persona"))[0]!.id);
+  await page.begin();
+  expect(page.story!.problem).toBeUndefined();
+  expect(begun).toHaveLength(1);
+  // What is saved keeps the mark that it had.
+  for (const one of await saved<Piece>("character")) expect(one.drafted_from_outside).toBe(true);
+  // The events come along too.
+  expect(await comes()).toHaveLength(2);
+
+  // And a second one in the same conversation.
+  await write({ draft: { ...quay, name: "The Mill" , cast: ["Ada Voss"] }, "draft#2": who("Ada Voss") }, "Make another scene at a mill with a miller");
+  expect(talk.drafts.all.some(({ title }) => title === "The Mill")).toBe(true);
+  expect(page.scenes.map(({ title }) => title)).toContain("The Mill");
+});
+
+test.each<[string, () => SavedRoleplay | Promise<SavedRoleplay>]>([
+  ["a stranger's piece is in the story", () => {
+    const wren = { ...person("Wren"), creator: "Somebody" };
+    store.put("character", wren);
+    return own({ cast: beginOwn("Old", newPersona("Robin", ""), [wren]).cast });
+  }],
+  // The one note tells only of the last of them.
+  ["a map from the library went into another story", () => (taken(crypto.randomUUID()), own())],
+  ["a note about a copy does not open", () => (store.breaks(add("settings", { id: "broken" }), "damaged"), own())],
+  ["it came with a link", () => own({ drafted_from_outside: true })],
+])("today's cards come after a map if %s", async (_, begin) => {
+  await draw(await begin());
+  expect(talk.hasOnlyOwn).toBe(false);
+  await write();
+  expect(talk.drafts.all.some(({ kind }) => kind === "scene")).toBe(true);
+  expect(page.scenes).toEqual([]);
+  expect(cards().flat()).toContain("careful");
+});
+
+test("a copy that brought no map changes nothing", async () => {
+  taken(null);
+  await draw(own());
+  expect(talk.hasOnlyOwn).toBe(true);
+});
+
+test("what came from others stays so for the whole conversation, also after a reload", async () => {
+  const book = add("lorebook", { ...emptyBook("Marsh"), creator: "Somebody" });
+  const story = own({ books: [book] });
+  await draw(story);
+  expect(talk.hasOnlyOwn).toBe(false);
+  // Taken out in the middle. The names on the map stay in the conversation.
+  add("chat", { ...story, books: [] });
+  await draw({ ...story, books: [] });
+  await write();
+  expect(page.scenes).toEqual([]);
+
+  talk.startOver();
+  expect(talk.hasOnlyOwn).toBe(true);
+  await write();
+  expect(page.scenes).toHaveLength(1);
+});
+
+test("what comes stays a surprise in the story, begins all the same, and Keeper can change it", async () => {
+  await write();
+  await page.begin();
+  const lore = await comes();
+  expect(lore.map(({ spoiler }) => spoiler)).toEqual([true, true]);
+  expect(lore.map(({ plan }) => plan!.starts).flat()).toHaveLength(2);
+  const bell = talk.drafts.all.find(({ title }) => title === "The bell")!;
+  ai.moves = [{ draft: { ref: bell.ref, sections: [{ title: "What happens", text: "The bell rings twice." }] } }, "Done."] as never;
+  await talk.send("Let the bell ring twice in that event");
+  expect(ai.asked.flatMap(({ messages }) => messages).some(({ content }) => String(content).includes("No such ref"))).toBe(false);
+  const changed = talk.drafts.all.flatMap(({ fields }) => fields).find(({ text }) => text === "The bell rings twice.");
+  expect(changed).toBeDefined();
+});
+
+test("whoever looked at what comes finds it by its name", async () => {
+  await write();
+  page.presses.onlook();
+  await page.begin();
+  expect((await comes()).map(({ spoiler }) => spoiler)).toEqual([false, false]);
+});
+
+test("an event whose name is taken says that it means the event", async () => {
+  await write();
+  const bell = talk.drafts.all.find(({ kind }) => kind === "event")!;
+  const [note] = notesOn(bell, { asked: "", hasNamesake: true, hasOnlyOwn: true });
+  expect(note!.text).toContain("You already have an event with this name.");
+});
+
+test("a map that stops opening while it is looked at whose it is stays untold", async () => {
+  const story = own();
+  let isUnsure = false;
+  const tell = vi.fn(() => "The hidden mill");
+  onMap.map = { story: story.id, canChange: true, get unsure() { return isUnsure; }, tell, tellPlaces: tell, propose: () => ({ shown: 1, problems: [] }) };
+  const list = store.list.bind(store);
+  vi.spyOn(store, "list").mockImplementation((async (...wanted: Parameters<Store["list"]>) => {
+    if (wanted[0] === "settings") isUnsure = true;
+    return list(...wanted);
+  }) as never);
+  await withYes("", ["No."], () => talk.askMap(DRAW_PLACE));
+  expect(isUnsure).toBe(true);
+  expect(tell).not.toHaveBeenCalled();
 });

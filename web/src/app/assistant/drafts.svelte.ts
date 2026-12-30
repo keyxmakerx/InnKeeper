@@ -106,6 +106,9 @@ export class Draft {
   /** Read already, while the AI writes the rest of the same answer. It can still refuse all of
    * it, so nothing of this can be kept, and nothing else counts with it. */
   coming = $state(false);
+  /** The person read what this event says, so it is no surprise. Not stored: after a reload it
+   * is covered again. */
+  wasSeen = false;
   /** How many events come with it, while they have no drafts of their own. */
   events = 0;
   /** The AI had been told of other things of the person's own. */
@@ -1020,7 +1023,7 @@ export class Drafts {
       // A story that began from the scene stays as it is.
       if ((await this.usersOf(book)).some((one) => one !== forScene)) return;
       const start = opened(draft.collection, draft.start);
-      const isSame = isPlannedAs(now, start) && isSameContent("plan" in now ? { ...now, plan: (start as Piece).plan } : now, start);
+      const isSame = isPlannedAs(now, start) && isSameContent("plan" in now ? { ...now, plan: (start as Piece).plan, spoiler: (start as Piece).spoiler } : now, start);
       if (now.name !== name || !isSame) return;
       draft.exists = false;
       draft.arrived.delete(id);
@@ -1111,7 +1114,8 @@ export class Drafts {
     if (draft.kind === "event" && draft.forScene) {
       const all = eventsOf(this.all, draft.forScene);
       const before = all.slice(0, all.indexOf(draft)).findLast(({ exists }) => exists);
-      content = planned(content, before?.id);
+      // Covered on the screen, so the story doesn't name it before its time either.
+      content = { ...planned(content, before?.id), ...(draft.wasSeen ? {} : { spoiler: true }) } as Content;
     }
     if (collection !== "lore") {
       await this.data.save({ id, collection, parent: null, content });

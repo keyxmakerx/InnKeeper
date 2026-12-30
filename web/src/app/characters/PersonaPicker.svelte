@@ -15,13 +15,14 @@
     /** Saves a new one. It is picked once this is done, and stays in the form
         if it fails. */
     onadd: (persona: Piece) => Promise<void>;
+    /** The form is open. */
+    adding?: boolean;
   };
 
-  let { personas, value = $bindable(), onchange, onadd }: Props = $props();
+  let { personas, value = $bindable(), onchange, onadd, adding = $bindable(false) }: Props = $props();
 
   const LONGEST_NAME = 200;
 
-  let adding = $state(false);
   let name = $state("");
   let description = $state("");
   let saving = $state(false);

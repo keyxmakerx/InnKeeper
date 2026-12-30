@@ -19,6 +19,12 @@ describe("a painted scene for a new story", () => {
     ["Broken Masts", "A stormy coast, and a lighthouse that went dark", "wave"],
     ["The Copper Kettle", "A tavern at a crossroads", "hall"],
     ["Snow on the Pass", "A mountain inn in a storm that will not stop", "inn"],
+    ["Warm Bread", "A bakery by the sea, in the first week of summer", "hall"],
+    ["Fifteen Thousand Candles", "Two keepers in a lighthouse", "harbour"],
+    ["The Lighthouse Bakery", "Somebody new asks for work", "hall"],
+    ["The Last Crossing", "The ferry leaves at nine", "harbour"],
+    ["The Quay", "A landing in the fog", "harbour"],
+    ["Salt", "A fishing village where nobody fishes any more", "harbour"],
   ])("%s: %s", (name, about, id) => {
     expect(idOf(name, about)).toBe(id);
   });
@@ -35,6 +41,7 @@ describe("a painted scene for a new story", () => {
     ["Quiet", "The village after the circus left"],
     ["Market Day", "A supermarket on the last day of the month"],
     ["Ein Abend", "Eine Buchhandlung, die nur nachts öffnet"],
+    ["One of Its Kind", "She has no peer, and he docks their pay"],
     ["", ""],
   ])("stays plain where it is not clear. %s: %s", (name, about) => {
     expect(idOf(name, about)).toBeUndefined();

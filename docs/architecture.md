@@ -2108,7 +2108,9 @@ same assistant with the open card in view.
   that scene, read by the narrator only. The app sets the start, not the assistant: the
   first after 12 messages, the second once the one before it is over. One line on the
   scene's card says how many there are, without telling what happens. They are kept with
-  the scene, unless the person leaves them out. After text by others nothing is covered,
+  the scene, unless the person leaves them out, and are marked as spoilers unless they
+  looked, so that the story doesn't name them before their time either. The assistant can
+  still change them in the conversation in which it wrote them. After text by others nothing is covered,
   and each has its own button. If an event brings in somebody by name of whom no character
   of the scene reads anything, the assistant is asked once to put that into the Profile of
   whoever knows them. A scene that exists gets events only when the person asks.
@@ -2133,7 +2135,10 @@ same assistant with the open card in view.
   parts of the page in `start/`). It opens by itself, once, when the assistant writes a
   new scene with somebody new in it while no story is open. All that belongs to the scene
   stands on it instead of on cards, and one line in the assistant's window opens it again.
-  After text by others there is no such page, and the cards stay.
+  After text by others there is no such page, and the cards stay. The names on a story's map
+  count as such text unless all of the story is the person's own and none of their notes
+  says that a copy from the library went into a story (`hasOwnMap` in `things.ts`). That
+  holds until “Start over”. What is saved after a map has its marks either way.
   - It is only another view of the same drafts, so a lock or a reload loses nothing. What
     the person picks there is kept in the conversation, locked like the rest: the number of
     one of our faces or the word of one of our places (`painted`), and the id of the
