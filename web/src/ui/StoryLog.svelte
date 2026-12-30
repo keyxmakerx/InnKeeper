@@ -25,6 +25,7 @@
 
   let box: HTMLElement;
   let inside: HTMLElement;
+  let column: HTMLElement;
   let from = $state(untrack(() => Math.max(0, items.length - STEP)));
   let to = $state(untrack(() => items.length));
   /** At the newest, and staying there while it grows. */
@@ -96,8 +97,26 @@
   /** How high it was when that was last seen to. */
   let high = 0;
 
+  /** Until when what comes below the newest is followed too. Otherwise a note that comes by
+   * itself would push away what somebody reads. */
+  let led = 0;
+  const LED_MS = 1000;
+  /** Still at the end, for whoever has pressed something. */
+  const CLOSE = 120;
+
+  /** Call it as somebody presses what shows below the newest. It goes along with that, unless
+   * they have gone up to read. */
+  export function follow() {
+    const below = box.scrollHeight - box.scrollTop - box.clientHeight;
+    if (to < items.length || (below > CLOSE && (!pinned || opening))) return;
+    opening = false;
+    pinned = true;
+    led = performance.now() + LED_MS;
+  }
+
   /** Goes to the end and stays there, such as after writing something. */
   export function newest() {
+    led = performance.now() + LED_MS;
     opening = false;
     pinned = true;
     // The page can get much shorter here, which is nobody going up.
@@ -143,14 +162,16 @@
 
   onMount(() => {
     // A reply that is being written makes the page longer all the time.
-    const watcher = new ResizeObserver(() => {
+    const watcher = new ResizeObserver((changes) => {
       high = box.clientHeight;
       if (!pinned || opening) return;
+      if (performance.now() > led && changes.every(({ target }) => target === column)) return;
       box.scrollTop = box.scrollHeight;
       // In a higher box this is less far down than before, and that is nobody going up.
       last = box.scrollTop;
     });
     watcher.observe(inside);
+    watcher.observe(column);
     // What stands below it can grow too, and then less of it is left.
     watcher.observe(box);
     return () => {
@@ -163,7 +184,7 @@
 <!-- Scrolls by keyboard too, so it takes the focus. -->
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 <div class="log" role="region" aria-label="The story" tabindex="0" bind:this={box} onscroll={look}>
-  <div class="column">
+  <div class="column" bind:this={column}>
     {#if from === 0}{@render top?.()}{/if}
     <ol bind:this={inside}>
       {#each shown as item, index (key(item))}

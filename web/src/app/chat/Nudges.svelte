@@ -7,14 +7,20 @@
   import { LONGEST_OWN, MOST_OWN, nudges, withOwn, withoutOwn } from "./nudges";
   import type { Playing, Push } from "./playing.svelte";
 
-  type Props = { playing: Playing; open: boolean };
-  let { playing, open = $bindable() }: Props = $props();
+  type Props = {
+    playing: Playing;
+    open: boolean;
+    /** One was picked, and the page is about to say so. */
+    onpick: () => void;
+  };
+  let { playing, open = $bindable(), onpick }: Props = $props();
 
   const { story } = $derived(playing);
   const own = $derived(story.saved?.nudges ?? []);
   let text = $state("");
 
   function press(push: Push) {
+    onpick();
     playing.push = push;
     open = false;
   }

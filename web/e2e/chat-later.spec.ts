@@ -110,6 +110,57 @@ test("under the newest reply stands what can be done with it, and which version 
   await expect(page.getByText("2 of 2", { exact: true })).toBeVisible();
 });
 
+test("what one presses is told in sight at the end of a long chat, and moves nobody who reads further up", async ({ page }) => {
+  await page.setViewportSize(sizes.phone);
+  await play(page);
+  const long = "“Come in, and shut the door.” Marta sets a bowl on the table. ".repeat(24).trim();
+  service.answers = [say(long, YOURS), say("“Only the wind.”", "\n[Next: Marta Quill]")];
+  await write(page, "Marta, is there supper?");
+  await allow(page);
+  await button(page, "Show all").click();
+  await expect(button(page, "Change this reply")).toBeVisible();
+  const log = page.getByRole("region", { name: "The story" });
+  const below = () => log.evaluate((box) => box.scrollHeight - box.scrollTop - box.clientHeight);
+  await expect.poll(below).toBeLessThan(2);
+
+  const nudge = async (words: string) => {
+    await button(page, "Nudge the next reply").click();
+    await page.getByLabel("Add one").fill(words);
+    await button(page, "Add and use").click();
+  };
+  await nudge("Somebody tells a joke");
+  const told = page.getByText("For the next reply: Somebody tells a joke.");
+  await expect(told).toBeInViewport({ ratio: 1 });
+  await expect(button(page, "Undo")).toBeInViewport({ ratio: 1 });
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/followed-nudge.png` });
+  await button(page, "Undo").click();
+  await expect(told).toHaveCount(0);
+
+  // Whoever has gone up to read stays there. On a phone the box makes room for that, and no
+  // nudge can be picked.
+  await page.setViewportSize(sizes.computer);
+  await log.hover();
+  await page.mouse.wheel(0, -700);
+  await expect.poll(below).toBeGreaterThan(300);
+  const at = () => log.evaluate((box) => box.scrollTop);
+  const before = await at();
+  await nudge("The door opens");
+  await expect(page.getByText("For the next reply: The door opens.")).toBeAttached();
+  await page.waitForTimeout(400);
+  expect(Math.abs((await at()) - before)).toBeLessThan(2);
+
+  await page.setViewportSize(sizes.phone);
+  await button(page, "Newest").click();
+  await button(page, "Let them talk").click();
+  await expect(newest(page)).toContainText("Only the wind.");
+  await button(page, "Pause").click();
+  await expect(page.getByText("Paused", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Pim Hallow answers next" }).click();
+  await expect(page.getByText("Pim Hallow speaks next", { exact: true })).toBeInViewport({ ratio: 1 });
+  await expect.poll(below).toBeLessThan(2);
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/followed-next.png` });
+});
+
 test("a reply is written again, edited, hidden, gone back to and deleted", async ({ page }) => {
   await play(page);
   service.answers = [say("“Soup is hot.”", YOURS), say("“Cold.”"), say("“The soup is hot, and there is bread.”")];
