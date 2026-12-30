@@ -292,7 +292,8 @@ fn nobody_learns_what_they_did_not_hear() {
 #[test]
 fn a_version_never_rests_on_more_than_can_be_stored() {
     let mut story = story();
-    for number in 90..97 {
+    let most = OWN_LIMITS.because as usize;
+    for number in 1000..1000 + most as u128 {
         let mut line = story.branch[0].clone();
         line.id = id(number);
         story.branch.insert(0, line);
@@ -305,8 +306,8 @@ fn a_version_never_rests_on_more_than_can_be_stored() {
         before[0].because = lines.map(because).collect();
         read_in(&story, &before, &[wheel()])
     };
-    assert_eq!(rest_on(6)[0].because.len(), 8);
-    assert!(rest_on(7).is_empty());
+    assert_eq!(rest_on(most - 2)[0].because.len(), most);
+    assert!(rest_on(most - 1).is_empty());
 }
 
 #[test]
@@ -565,4 +566,69 @@ fn somebody_covered_who_was_there_is_not_named() {
         added(&new[0]),
         ("He has lost a hand. (Sam was there.)", Reader::Character)
     );
+}
+
+#[test]
+fn five_encounters_around_one_person_all_stay_on_their_sheet() {
+    let mut story = story();
+    let mut own: Vec<OwnPiece> = Vec::new();
+    let mut ids = 5000;
+    let mut new_id = || {
+        ids += 1;
+        id(ids)
+    };
+    let first: Vec<SavedMessage> = story.branch.drain(..).collect();
+    for round in 0..5 {
+        // The same again with other messages and another event, and Sam misses one of them.
+        let event = id(300 + round);
+        let mut piece = story.books[0].pieces[1].clone();
+        piece.id = event;
+        story.books[0].pieces.push(piece);
+        for (at, line) in first.iter().enumerate() {
+            let mut line = line.clone();
+            line.id = id(1000 + 10 * round + at as u128);
+            line.after = story.branch.last().map(|one| one.id);
+            for change in &mut line.events {
+                change.event = event;
+            }
+            if at == 2 {
+                line.present = Present::Known(vec![id(MARTA), id(PIM)]);
+                line.from = Speaker::Narrator;
+            }
+            story.branch.push(line);
+        }
+        let now = format!("He has lost finger number {round}.");
+        let said = said(&[change(
+            "body",
+            "Pim",
+            &now,
+            "crashes through the wall of the mill",
+        )]);
+        let asked = ask_what_stays(&story, event).unwrap();
+        let new = read_what_stays(&story, &own, &asked, &said, 9, &mut new_id).unwrap();
+        assert_eq!(new.len(), 1, "{round}");
+        let change = new[0].change;
+        own.extend(new);
+
+        let steps: Vec<BranchStep> = story.branch.iter().map(step).collect();
+        let before = OwnBefore {
+            messages: Vec::new(),
+            own: own.clone(),
+            personas: vec![id(SAM)],
+        };
+        let taken = take_what_stays(&before, &steps, change, &story.characters[2]);
+        let taken = taken.unwrap().unwrap().save.remove(0);
+        story.characters[2] = taken.piece_now().unwrap().clone();
+        *own.last_mut().unwrap() = taken;
+    }
+    assert_eq!(own.last().unwrap().because.len(), 15);
+    let sections = &story.characters[2].sections;
+    let lines: Vec<&str> = sections
+        .iter()
+        .map(|one| one.text.expose().as_str())
+        .collect();
+    for round in 0..5 {
+        let line = format!("He has lost finger number {round}.");
+        assert!(lines.iter().any(|one| one.starts_with(&line)), "{lines:?}");
+    }
 }
