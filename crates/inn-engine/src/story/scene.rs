@@ -28,6 +28,7 @@ use crate::map::{DrawnWay, WayEnd};
 use crate::memory::recall::NEWEST;
 use crate::memory::text::words;
 use crate::players::{plain_piece, told_apart, without_macros};
+use crate::talk::is_told_no;
 use crate::text::{estimate_tokens, find_word};
 use crate::tuning::voices;
 use crate::{
@@ -213,7 +214,6 @@ pub fn scene_for(story: &Story, voice: Audience) -> Option<Roleplay> {
         .collect();
 
     let states = states(story);
-    let waiting = waiting_event(story, &states);
     let mut lore = telling.lore(&states);
     lore.extend(telling.notes());
     let scenario = telling.scene_sections(&mut lore);
@@ -295,10 +295,8 @@ pub fn scene_for(story: &Story, voice: Audience) -> Option<Roleplay> {
         turn_seed: story.turn_seed,
         length: saved.voice.length.unwrap_or_default(),
         narrator_length: saved.narrator_voice.length,
-        event_waits: waiting.is_some(),
-        event_begins: waiting
-            .filter(|_| voice == Audience::Narrator && asked_by.is_none())
-            .and_then(|event| telling.in_a_line(event)),
+        event_waits: false,
+        event_begins: None,
         chosen: None,
         more_to_come: false,
         again: false,
@@ -322,6 +320,11 @@ pub fn scene_for(story: &Story, voice: Audience) -> Option<Roleplay> {
         }
     });
     scene.cast = cast;
+    let waiting = waiting_event(story, &states, &scene).filter(|_| !is_told_no(&scene));
+    scene.event_waits = waiting.is_some();
+    scene.event_begins = waiting
+        .filter(|_| voice == Audience::Narrator && asked_by.is_none())
+        .and_then(|event| telling.in_a_line(event));
     Some(scene)
 }
 
@@ -505,9 +508,17 @@ pub fn models_for(
     models
 }
 
-/// An event that has begun and that the narrator has not told yet.
-fn waiting_event(story: &Story, states: &HashMap<Uuid, EventState>) -> Option<Uuid> {
+/// An event that has begun and that the narrator has not told yet. A passage right after a
+/// no or a stop was only about that, so it does not count.
+fn waiting_event(
+    story: &Story,
+    states: &HashMap<Uuid, EventState>,
+    scene: &Roleplay,
+) -> Option<Uuid> {
     let running = |event| matches!(states.get(&event), Some(EventState::Running { .. }));
+    if !states.keys().any(|event| running(*event)) {
+        return None;
+    }
     for message in story.branch.iter().rev() {
         if message.out_of_character.is_some() {
             continue;
@@ -520,11 +531,24 @@ fn waiting_event(story: &Story, states: &HashMap<Uuid, EventState>) -> Option<Uu
         if let Some(began) = began {
             return Some(began.event);
         }
-        if message.from == inn_protocol::Speaker::Narrator && !message.hidden {
+        let is_told = message.from == inn_protocol::Speaker::Narrator && !message.hidden;
+        if is_told && !followed_a_no(scene, message.id) {
             return None;
         }
     }
     None
+}
+
+fn followed_a_no(scene: &Roleplay, passage: Uuid) -> bool {
+    /// More than what is looked at for a no.
+    const BEFORE: usize = 30;
+    let Some(at) = scene.branch.iter().position(|line| line.id == passage) else {
+        return false;
+    };
+    is_told_no(&Roleplay {
+        branch: scene.branch[at.saturating_sub(BEFORE)..at].to_vec(),
+        ..scene.clone()
+    })
 }
 
 /// What other people wrote about their personas could pose as a part of ours.
