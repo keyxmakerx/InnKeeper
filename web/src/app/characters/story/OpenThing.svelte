@@ -214,6 +214,9 @@
       </PlanEditor>
     </div>
   {/if}
+  {#if inside && piece.plan?.reveals}
+    <p class="mut">It says what the secret of {inside.piece(piece.plan.reveals.piece)?.name ?? "somebody"} is by then. Change it there.</p>
+  {:else}
   <SectionEditor
     sections={piece.sections}
     adjust={assistant.adjust(() => {
@@ -249,6 +252,7 @@
     {/snippet}
     {#snippet undo(at, name)}{@render back(at, name)}{/snippet}
   </SectionEditor>
+  {/if}
   {#if inside && !inside.isNew(id)}
     <p class="mut">Who may read a section counts for the whole story, also when you go back in it.</p>
   {/if}

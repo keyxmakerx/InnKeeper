@@ -78,7 +78,8 @@ export function storyHere(
   { characters, books, own, held }: Pick<Sources, "characters" | "books" | "own" | "held">,
   giving = false,
 ): Here {
-  if (own.length === 0) {
+  const hasSecrets = books.some(({ pieces }) => pieces.some(({ plan }) => plan?.reveals));
+  if (own.length === 0 && !hasSecrets) {
     const people = new Set(peopleOf(saved));
     const shelf = shelfOf(saved, characters.filter(({ id }) => people.has(id)));
     return {

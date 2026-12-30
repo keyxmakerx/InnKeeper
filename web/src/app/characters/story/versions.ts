@@ -21,15 +21,15 @@ export interface Everything {
 
 /**
  * `storyHere` for a page on which people type. It is asked only about the lore that
- * has a version here, because every other entry is its original anyway, and a long
- * lorebook would hold up each letter.
+ * has a version here or brings out a secret, because every other entry is its original
+ * anyway, and a long lorebook would hold up each letter.
  */
 export function whatIsHere({ saved, branch, characters, books, own, held }: Everything): Here {
   const versions = own.filter(isVersion);
   // An entry that is another one changes what others say about it.
   if (versions.some(isAnother)) return storyHere(saved, branch, { characters, books, own: versions, held });
   const changed = new Set(versions.map(({ piece }) => piece));
-  const few = books.map(({ book, pieces }) => ({ book, pieces: pieces.filter(({ id }) => changed.has(id)) }));
+  const few = books.map(({ book, pieces }) => ({ book, pieces: pieces.filter(({ id, plan }) => changed.has(id) || plan?.reveals) }));
   const here = storyHere(saved, branch, { characters, books: few, own: versions, held });
   const whole = here.books.map(({ book, pieces }): StoryBook => {
     const before = books.find((one) => one.book.id === book.id)?.pieces ?? [];

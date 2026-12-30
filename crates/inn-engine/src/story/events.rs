@@ -11,6 +11,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use super::clock::{Clock, from_the_first, minute_of};
+use super::own::has_no_secret;
 use crate::random::Random;
 
 /// So much longer one that comes "some time" waits for a moment that fits. Then it begins,
@@ -97,10 +98,11 @@ pub struct EventTurn<'a> {
 
 impl EventTurn<'_> {
     /// Whether it may begin by itself at all. A secret can't come out without the one
-    /// whose it is.
+    /// whose it is, or once nothing is left of it.
     fn is_free(&self, piece: &Piece, plan: &Plan<Uuid>) -> bool {
         let mut reveals = plan.reveals.iter();
-        piece.usage.enabled && reveals.all(|one| self.present.contains(&one.piece))
+        let is_ready = piece.usage.enabled && !has_no_secret(piece);
+        is_ready && reveals.all(|one| self.present.contains(&one.piece))
     }
 }
 
@@ -401,7 +403,7 @@ pub fn remembered(outcome: &Outcome<Uuid>) -> &str {
 
 #[cfg(test)]
 mod tests {
-    use super::super::testing::{id, piece};
+    use super::super::testing::{id, piece, section};
     use super::*;
 
     const STORM: u128 = 1;
@@ -657,12 +659,22 @@ mod tests {
                 piece: id(whose),
                 section: id(90),
             });
+            event.sections = vec![section(
+                90,
+                "",
+                "She is a duchess.",
+                inn_protocol::Reader::Narrator,
+            )];
             event
         };
         let (away, here) = (secret_of(MIRA + 1, STORM), secret_of(MIRA, CALM));
         let begun = begin_at(&[&away, &here], 200, |_| Moment::Calm);
         assert_eq!(begun.len(), 1);
         assert_eq!(begun[0].0, CALM);
+        // Nothing is left of the secret.
+        let mut empty = here.clone();
+        empty.sections.clear();
+        assert_eq!(begin_at(&[&empty], 200, |_| Moment::Calm), []);
 
         // In whatever way it would begin.
         let mut away = away;

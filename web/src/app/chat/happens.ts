@@ -6,7 +6,6 @@ import type { EventChange } from "../../protocol/EventChange";
 import type { HintNote } from "../../protocol/HintNote";
 import type { Outcome } from "../../protocol/Outcome";
 import type { Piece } from "../../protocol/Piece";
-import type { Plan } from "../../protocol/Plan";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Today } from "../../ui/plan";
@@ -59,13 +58,14 @@ export const eventsIn = ({ pieces, books }: Pick<Moment, "pieces" | "books">): P
 };
 
 /** What comes out when this event begins, as something to remember. */
-function secretOf(story: Story, plan: Plan<string> | null | undefined): Outcome<string> | undefined {
-  const { piece, section } = plan?.reveals ?? {};
-  const secret = piece && story.pieces.get(piece)?.sections.find(({ id }) => id === section);
-  // What no AI may read stays so.
-  if (!secret || secret.reader === "nobody" || !secret.text.trim()) return undefined;
-  return { id: secret.id, point: secret.text, fact: "", watched: false, unnoticed: false };
+function secretOf(event: Piece | undefined): Outcome<string> | undefined {
+  // It says what the secret is now, and nothing if no AI may read that. See `storyHere`.
+  const [secret] = event?.plan?.reveals ? event.sections : [];
+  return secret && { id: secret.id, point: secret.text, fact: "", watched: false, unnoticed: false };
 }
+
+/** Whether it is about a secret that is gone, empty or for no AI. */
+export const hasNothingToSay = ({ plan, sections }: Piece): boolean => !!plan?.reveals && sections.length === 0;
 
 /** Who heard a message and is still there after it. */
 function stillThere(saved: SavedRoleplay, message: SavedMessage): string[] {
@@ -75,10 +75,13 @@ function stillThere(saved: SavedRoleplay, message: SavedMessage): string[] {
   return peopleIn(saved, groupThatHeard(saved, message)).filter((one) => heard.has(one));
 }
 
-/** Whether whoever's secret would come out is there, both when it is said and afterwards.
+/** Whether there is still a secret to come out, and whose it is is there, both when it is
+ * said and afterwards.
  * Everything else may begin. */
 function mayComeOut(events: readonly Piece[], { event, change }: EventChange, message: SavedMessage, after: SavedRoleplay): boolean {
-  const owner = change === "started" && events.find(({ id }) => id === event)?.plan?.reveals?.piece;
+  const begins = change === "started" ? events.find(({ id }) => id === event) : undefined;
+  if (begins && hasNothingToSay(begins)) return false;
+  const owner = begins?.plan?.reveals?.piece;
   return !owner || stillThere(after, message).includes(owner);
 }
 
@@ -101,9 +104,9 @@ export async function rememberEvents(
   const among = message && story.saved ? stillThere(story.saved, message) : [];
   for (const { event, change } of changes) {
     if (change === "missed") continue;
-    const plan = eventsIn(story).find((piece) => piece.id === event)?.plan;
+    const piece = eventsIn(story).find(({ id }) => id === event);
     const outcome =
-      change === "started" ? secretOf(story, plan) : plan?.outcomes.find(({ id }) => id === change.ended.outcome);
+      change === "started" ? secretOf(piece) : piece?.plan?.outcomes.find(({ id }) => id === change.ended.outcome);
     const at = story.branch.findIndex((message) => message.id === id);
     if (!outcome || at < 0) continue;
     const secret = change === "started" ? { lasting: true, among } : {};

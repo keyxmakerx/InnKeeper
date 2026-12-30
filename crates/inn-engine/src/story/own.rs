@@ -11,15 +11,16 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use inn_protocol::{
     Audience, Book, GoneSection, MessageReader, OWN_LIMITS, OwnBy, OwnContent, OwnKind, OwnPiece,
     OwnState, Piece, PlayerLimit, Presence, Present, Private, Reader, SavedMessage, SavedRoleplay,
-    ShortForm, Speaker, Start, StoryPart, StoryProblem,
+    Section, ShortForm, Speaker, Start, StoryPart, StoryProblem,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use super::scene::StoryBook;
+use super::scene::{StoryBook, called};
 use super::since::{added_lines, is_update};
+use crate::macros::without_notes;
 use crate::private_debug;
 
 /// A story with the originals of its pieces and all its versions of them.
@@ -490,6 +491,9 @@ pub fn pieces_here(story: &WithOwn) -> PiecesHere {
         .map(|(piece, is)| Same { piece, is })
         .collect();
     same.sort_by_key(|one| one.piece);
+    for event in books.iter_mut().flat_map(|book| &mut book.pieces) {
+        say_the_secret(event, &characters);
+    }
     let short = if story.giving {
         Vec::new()
     } else {
@@ -504,6 +508,43 @@ pub fn pieces_here(story: &WithOwn) -> PiecesHere {
         holding,
         short,
     }
+}
+
+/// An event that brings out a secret has no words of its own: it says what stands there now.
+/// Once nothing stands there that an AI may read, it [`has_no_secret`].
+fn say_the_secret(event: &mut Piece, characters: &[Piece]) {
+    let Some(reveals) = event.plan.as_ref().and_then(|plan| plan.reveals) else {
+        return;
+    };
+    let owner = characters.iter().find(|one| one.id == reveals.piece);
+    let secret = owner.and_then(|owner| {
+        let mut sections = owner.sections.iter();
+        let section = sections.find(|one| one.id == reveals.section)?;
+        let text = without_notes(section.text.expose());
+        let text = text.trim().replace("{{char}}", called(owner));
+        (section.reader != Reader::Nobody && !text.is_empty()).then_some((section.id, text))
+    });
+    event.name = "A secret".to_owned().into();
+    event.summary = Private::default();
+    let sections = secret.into_iter().map(|(id, text)| Section {
+        id,
+        title: Private::default(),
+        text: text.into(),
+        reader: Reader::Narrator,
+        locked: false,
+        place: None,
+        shows: None,
+        traits: Vec::new(),
+    });
+    event.sections = sections.collect();
+}
+
+/// Whether it is to bring out a secret and there is none any more. It then neither begins
+/// nor is told.
+pub(super) fn has_no_secret(event: &Piece) -> bool {
+    let mut texts = event.sections.iter().map(|one| one.text.expose());
+    let reveals = event.plan.as_ref().and_then(|plan| plan.reveals);
+    reveals.is_some() && texts.all(|text| text.trim().is_empty())
 }
 
 /// The short form of one text, if there is one for it as it is now: the person's

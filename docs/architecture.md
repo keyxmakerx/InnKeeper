@@ -1101,7 +1101,10 @@ it begins.
 An event can also bring out a **secret** (`Plan.reveals`): a section of somebody that only
 they and the narrator read. As it begins, the text becomes something to remember, known
 to whoever heard that message and is still there after it. No AI is asked, and the section keeps its
-reader. Such an event begins by itself only while the one whose secret it is is there, and
+reader. The event has no words of its own: it says what stands in that section now, and its
+name is always "A secret" (`say_the_secret` in `own.rs`, for everybody who asks what is in a
+story). If the section is gone, empty or for no AI, the event doesn't begin, not by hand
+either, and one that runs is told no more. Such an event begins by itself only while the one whose secret it is is there, and
 until then it is in nobody's way. A rewind takes back what came out.
 
 Until then the engine writes below that section, for whoever plays them, that they keep it

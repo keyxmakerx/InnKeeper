@@ -10,8 +10,8 @@
   import Row from "../../ui/Row.svelte";
   import { dayParts, isOver, whenInStory } from "../../ui/plan";
   import { planValue } from "../characters/story/values";
-  import { isOnlyHere, LONGEST, mayHaveSecrets, takeOut, WHEN, type When, whenOf, wishFor } from "./encounters";
-  import { addEvents, eventsIn, todayIn, waitsFor } from "./happens";
+  import { isOnlyHere, LONGEST, mayHaveSecrets, takeOut, titleOf, WHEN, type When, whenOf, wishFor } from "./encounters";
+  import { addEvents, eventsIn, hasNothingToSay, todayIn, waitsFor } from "./happens";
   import type { Playing } from "./playing.svelte";
   import { storyOf } from "./scene";
 
@@ -161,7 +161,7 @@
     {/if}
     <div>
       {#each events as piece, at (piece.id)}
-        <Row title={isSecret(piece) ? `A surprise (${at + 1})` : piece.name || "Without a name"} line={line(piece)}>
+        <Row title={isSecret(piece) ? `A surprise (${at + 1})` : titleOf(piece) || "Without a name"} line={line(piece)}>
           <div class="in">
             {#if isSecret(piece)}
               <p>It is marked as a spoiler, to be found out by playing.</p>
@@ -178,8 +178,9 @@
                 {/each}
                 <Button small onclick={() => set(piece, { ended: { outcome: null } })}>It is over</Button>
               {:else}
-                {#if missing(piece)}<p>It waits until {missing(piece)} is there.</p>{/if}
-                <Button small disabled={!newest || !!missing(piece)} onclick={() => set(piece, "started")}>Begin now</Button>
+                {#if hasNothingToSay(piece)}<p>It can’t come out, because the secret is gone or no AI may read it.</p>
+                {:else if missing(piece)}<p>It waits until {missing(piece)} is there.</p>{/if}
+                <Button small disabled={!newest || hasNothingToSay(piece) || !!missing(piece)} onclick={() => set(piece, "started")}>Begin now</Button>
               {/if}
             {/if}
             {#if isOnlyHere(story, piece) && stateOf(piece) === "not_started"}

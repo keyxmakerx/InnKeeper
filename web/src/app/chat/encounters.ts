@@ -31,6 +31,10 @@ export function nameFor(text: string): string {
 
 const someTime = ({ plan }: Piece) => plan?.starts.flatMap((one) => ("sometime" in one ? [one.sometime] : []))[0];
 
+/** What the person sees it called. One that brings out a secret says what that is now. */
+export const titleOf = ({ name, plan, sections }: Piece): string =>
+  (plan?.reveals && nameFor(sections[0]?.text ?? "")) || name;
+
 /** Whether nobody is told when it comes, the person included. */
 export const comesSomeTime = (piece: Piece): boolean => !!someTime(piece);
 
@@ -55,7 +59,8 @@ export const mayHaveSecrets = ({ roleplay, pieces }: Pick<Story, "roleplay" | "p
 
 /**
  * Leaves it to the story when this happens. It is an ordinary event that is in this story
- * alone, and no AI is told of it before it begins. Only the person's own words are stored.
+ * alone, and no AI is told of it before it begins. Only the person's own words are stored,
+ * those of a secret once, with whose it is.
  *
  * With `about` it is a secret of theirs that comes out. They and the narrator know it from
  * the start, so that they play along, and whoever is there learns it when it begins.
@@ -80,8 +85,8 @@ export async function wishFor(
   if (about) await addSection(story, about, secret);
   await story.addHere(`event ${as}`, {
     ...made,
-    name: nameFor(words),
-    sections: made.sections.slice(0, 1).map((one) => ({ ...one, text: words, reader })),
+    name: about ? SECRET.title : nameFor(words),
+    sections: made.sections.slice(0, 1).map((one) => ({ ...one, text: about ? "" : words, reader })),
     plan: {
       starts: [{ sometime: { since: lengthForEvents(storyOf(moment, 0)), from, until } }],
       lasts: LASTS,
@@ -112,6 +117,6 @@ export async function takeOut(story: Story, piece: Piece): Promise<() => Promise
   return async () => {
     if (secret) await addSection(story, reveals.piece, secret);
     // A new one, because the record of the old one is gone for good.
-    await story.addHere(`event ${crypto.randomUUID()}`, piece);
+    await story.addHere(`event ${crypto.randomUUID()}`, reveals ? { ...piece, sections: [] } : piece);
   };
 }

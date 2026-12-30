@@ -16,7 +16,7 @@ use super::about::{About, Open, about};
 use super::apart::{as_seen, on_stage};
 use super::kinds::is_the_apps;
 use super::near::{Now, OLDER, that_fit};
-use super::own::ShortHere;
+use super::own::{ShortHere, has_no_secret};
 use super::shorter::in_short;
 use super::together::open_messages;
 use super::wishes::limits_in;
@@ -517,7 +517,10 @@ fn waiting_event(
     states: &HashMap<Uuid, EventState>,
     scene: &Roleplay,
 ) -> Option<Uuid> {
-    let running = |event| matches!(states.get(&event), Some(EventState::Running { .. }));
+    let pieces = || story.books.iter().flat_map(|from| &from.pieces);
+    let is_empty = |event| pieces().any(|one| one.id == event && has_no_secret(one));
+    let running =
+        |event| matches!(states.get(&event), Some(EventState::Running { .. })) && !is_empty(event);
     if !states.keys().any(|event| running(*event)) {
         return None;
     }
@@ -1457,6 +1460,7 @@ impl<'a> Telling<'a> {
             // narrator's to tell.
             let no_narrator = self.story.roleplay.narrator.style == NarratorStyle::None;
             return match states.get(&piece.id) {
+                _ if has_no_secret(piece) => Err(WhyKept::NotRunning),
                 Some(EventState::Running { .. }) if self.knows_all() || no_narrator => {
                     Ok((usage, true))
                 }
