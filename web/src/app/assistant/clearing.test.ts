@@ -329,3 +329,66 @@ test("a persona says what goes with it, and a story counts its messages", async 
   expect(shown.rows.find((one) => one.id === id)?.loses).toBe("Its limits stay in that story, and its secret wishes are deleted.");
   expect(shown.rows.find(({ id }) => id === saved.id)).toMatchObject({ what: "story", size: "0 messages" });
 });
+
+/** The person writes this, and Keeper answers with this group. */
+async function group(words: string, wanted: object, search = ""): Promise<Clearing | undefined> {
+  if (search) {
+    ai.moves = [{ search: { words: search } }, "Found."];
+    await talk.send(`Find ${search}`);
+  }
+  ai.moves = [{ clear_out: { group: wanted } }, "Look at the card."];
+  await talk.send(words);
+  return answerOf(talk).clearings[0];
+}
+const namesOn = (card: Clearing | undefined) => card?.rows.map(({ name }) => name).sort();
+
+test("a group is looked up here: more than twenty, and the AI hears no name of them", async () => {
+  for (let n = 0; n < 30; n++) somebody(`Moth ${n}`, { for_story: true });
+  somebody("Vera", { for_story: true });
+  const shown = await group("Delete everybody called Moth", { kind: "character", words: "móth" });
+  expect(shown!.rows).toHaveLength(30);
+  expect(JSON.stringify([ai.asked, ai.results])).not.toMatch(/Moth \d/);
+});
+
+test("a group of a scene is who is in it, and one of nowhere is who is in none", async () => {
+  const [vera, ivo] = [somebody("Vera", { for_story: true }), somebody("Ivo", { for_story: true })];
+  somebody("Stray", { for_story: true });
+  scene("The Quay", [vera, ivo]);
+  expect(namesOn(await group("Delete who is in no story", { kind: "character", where: "nowhere" }))).toEqual(["Stray"]);
+  const ref = await (async () => {
+    ai.moves = [{ search: { words: "quay", kind: "scene" } }, "Found."];
+    await talk.send("Find the quay");
+    return refs().find((one) => one.startsWith("scene"))!;
+  })();
+  const shown = await group("Delete all people of the quay", { kind: "character", where: ref });
+  expect(namesOn(shown)).toEqual(["Ivo", "Vera"]);
+  expect(await group("Delete all of the other one", { where: "scene-99" })).toBeUndefined();
+});
+
+test("templates that a group sweeps up start apart, and hidden things are in none", async () => {
+  somebody("Mine");
+  somebody("Made", { for_story: true });
+  somebody("Secret", { for_story: true, spoiler: true });
+  const shown = await group("Delete all my characters", { kind: "character" });
+  const going = (await shown!.toLookThrough())!;
+  expect(going.map(({ name, apart }) => [name, !!apart]).sort()).toEqual([["Made", false], ["Mine", true]]);
+});
+
+test("a scene on the card names what goes with it", async () => {
+  scene("The Quay", [somebody("Vera", { for_story: true }), somebody("Ivo")]);
+  const shown = await group("Delete all scenes", { kind: "scene" });
+  expect(namesOn(shown)).toEqual(["The Quay"]);
+  expect(shown!.along).toEqual(["Vera"]);
+});
+
+test("the AI gets the same answer whatever a group holds", async () => {
+  const answers: string[] = [];
+  for (const words of ["nobody", "vera", "secret"]) {
+    if (words === "vera") for (let n = 0; n < 3; n++) somebody("Vera", { for_story: true });
+    if (words === "secret") somebody("Secret", { for_story: true, spoiler: true });
+    const shown = await group(`Delete all called ${words}`, { kind: "character", words });
+    expect(shown!.rows).toHaveLength(words === "vera" ? 3 : 0);
+    answers.push(JSON.stringify(ai.results.at(-1)));
+  }
+  expect(new Set(answers).size).toBe(1);
+});

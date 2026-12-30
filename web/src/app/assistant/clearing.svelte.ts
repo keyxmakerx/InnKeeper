@@ -3,7 +3,7 @@ import type { Book } from "../../protocol/Book";
 import type { Piece } from "../../protocol/Piece";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Scene } from "../../protocol/Scene";
-import type { Going } from "../characters/clearing";
+import { type Going, planFor } from "../characters/clearing";
 import { type Home, homesOf } from "../characters/homes";
 import { wholeText } from "../characters/whole";
 import type { Data } from "../data";
@@ -24,11 +24,27 @@ export interface Row extends Going {
   print: string;
 }
 
+/** Something for the card. `apart`: a template that was only swept up with a group. */
+export interface Named {
+  id: string;
+  kind: string;
+  apart?: boolean;
+}
+/** The most things on one card. */
+export const MOST = 200;
+
 const count = (many: number, one: string, more = `${one}s`) => `${many.toLocaleString("en")} ${many === 1 ? one : more}`;
 const inWords = (texts: readonly string[]) => count(texts.join(" ").split(/\s+/).filter(Boolean).length, "word");
 const textIn = ({ sections }: Pick<Piece, "sections">) => sections.map(wholeText);
 
 const WHAT = { character: "character", persona: "character", lorebook: "lorebook", lore: "lore", scene: "scene", chat: "story" } as const;
+
+/** One text of whole sentences: what it is, how much is in it, and its first words. */
+function moreOf(kind: string, size: string, line: string, loses = ""): string {
+  const what = `${kind.charAt(0).toUpperCase()}${kind.slice(1)}, ${size}.`;
+  const first = line.trim() && (/[.!?…]$/u.test(line.trim()) ? line.trim() : `${line.trim()}.`);
+  return [what, first, loses].filter(Boolean).join(" ");
+}
 
 /** How it stands now. Undefined if it is gone or does not open. */
 async function rowOf(data: Data, id: string, kind: string, homes: readonly Home[]): Promise<Row | undefined> {
@@ -53,7 +69,7 @@ async function rowOf(data: Data, id: string, kind: string, homes: readonly Home[
     more = length;
   } else if (collection === "scene") {
     const scene = content as Scene;
-    size = `${count(scene.cast.length, "person", "people")}, ${inWords(textIn(scene))}`;
+    size = `${count(scene.cast.length, "person", "people")}, ${inWords([scene.summary, ...textIn(scene)])}`;
   } else {
     const piece = content as Piece;
     size = inWords([piece.summary, ...textIn(piece), piece.voice?.examples ?? "", ...(piece.voice?.openings ?? []).map(({ text }) => text)]);
@@ -80,10 +96,18 @@ export class Clearing {
   rows = $state.raw<readonly Row[]>([]);
   /** They are not what they were when the card was made. */
   readonly changed = new SvelteSet<string>();
+  /** What only the stories and scenes among them have. The window lists it with them. */
+  along = $state.raw<readonly string[]>([]);
+  /** The app looked it up. Then the card also says when there was nothing. */
+  isGroup = false;
+  /** How many more there were than a card holds. */
+  left = 0;
   /** The person decided, or wrote something else. */
   isOver = $state(false);
   /** Names of those that are gone. */
   gone = $state.raw<readonly string[]>([]);
+  /** How many went that belonged to them. */
+  goneAlong = $state(0);
   busy = $state(false);
   hasFailed = $state(false);
 
@@ -93,12 +117,17 @@ export class Clearing {
     readonly careful: boolean,
   ) {}
 
-  static async of(data: Data, things: readonly { id: string; kind: string }[], careful: boolean): Promise<Clearing | undefined> {
+  static async of(data: Data, things: readonly Named[], careful: boolean, isGroup = false): Promise<Clearing | undefined> {
     const card = new Clearing(data, careful);
     const homes = await homesOf(data);
-    const rows = await Promise.all(things.map(({ id, kind }) => rowOf(data, id, kind, homes)));
-    card.rows = rows.filter((one) => !!one);
-    return card.rows.length ? card : undefined;
+    const rows = await Promise.all(things.slice(0, MOST).map(({ id, kind }) => rowOf(data, id, kind, homes)));
+    card.rows = rows.flatMap((one, at) => (one ? [things[at]!.apart ? { ...one, apart: true } : one] : []));
+    card.left = Math.max(0, things.length - MOST);
+    if (card.rows.some(({ what }) => what === "scene" || what === "story")) {
+      card.along = (await planFor(data, card.rows.filter(({ apart }) => !apart))).along.map(({ name }) => name || "No name");
+    }
+    card.isGroup = isGroup;
+    return card.rows.length || isGroup ? card : undefined;
   }
 
   /**
@@ -114,8 +143,9 @@ export class Clearing {
       const fresh = now[at];
       if (fresh?.print === row.print) return [row];
       isSame = false;
-      if (fresh) this.changed.add(row.id);
-      return fresh ?? [];
+      if (!fresh) return [];
+      this.changed.add(row.id);
+      return [row.apart ? { ...fresh, apart: true } : fresh];
     });
     return isSame && this.rows.length > 0;
   }
@@ -126,7 +156,7 @@ export class Clearing {
     this.busy = true;
     this.hasFailed = false;
     try {
-      return (await this.isAsShown()) ? this.rows.map(({ id, name, what }) => ({ id, name, what })) : undefined;
+      return (await this.isAsShown()) ? this.rows.map(({ id, name, what, kind, size, line, loses, apart }) => ({ id, name, what, ...(apart ? { apart } : {}), more: moreOf(kind, size, line, loses) })) : undefined;
     } catch {
       this.hasFailed = true;
       return undefined;
@@ -138,6 +168,7 @@ export class Clearing {
   went(id: string): void {
     const row = this.rows.find((one) => one.id === id);
     if (row) this.gone = [...this.gone, row.name || "No name"];
+    else this.goneAlong++;
     this.rows = this.rows.filter((one) => one.id !== id);
   }
 

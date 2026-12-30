@@ -2,6 +2,7 @@ import type { Book } from "../../protocol/Book";
 import type { Piece } from "../../protocol/Piece";
 import type { Scene } from "../../protocol/Scene";
 import type { Data, Item } from "../data";
+import { isPlayedWithOthers } from "./level";
 import { whatStoriesUse } from "./using";
 
 /** A story or a scene, with what stands in it. */
@@ -16,6 +17,8 @@ export interface Home {
   uses: ReadonlySet<string>;
   /** Not all of it opens here, so it may use more than `uses` says. */
   closed: boolean;
+  /** Others play in it too. */
+  shared: boolean;
 }
 
 /** Every story and every scene. What was made for one is looked up here, and never stored. */
@@ -30,6 +33,7 @@ export async function homesOf(data: Pick<Data, "list">): Promise<Home[]> {
     ...scenes.map((one) => sceneHome(one, people)),
     ...stories.map(({ id, name, story, uses, unsure, unsureOfBooks }): Home => ({
       id, name, what: "story", scene: story?.scene ?? null, uses, closed: unsure || unsureOfBooks,
+      shared: !!story && isPlayedWithOthers(story),
     })),
   ];
 }
@@ -37,7 +41,7 @@ export async function homesOf(data: Pick<Data, "list">): Promise<Home[]> {
 function sceneHome(item: Item<Scene>, people: ReadonlyMap<string, Item<Piece>>): Home {
   const { id } = item;
   if (item.state !== "open") {
-    return { id, name: item.last?.name ?? "", what: "scene", scene: null, uses: new Set(), closed: true };
+    return { id, name: item.last?.name ?? "", what: "scene", scene: null, uses: new Set(), closed: true, shared: false };
   }
   const { name, cast, books } = item.content;
   const uses = new Set([...cast.map(({ piece }) => piece), ...books]);
@@ -47,7 +51,7 @@ function sceneHome(item: Item<Scene>, people: ReadonlyMap<string, Item<Piece>>):
     if (person && person.state !== "open") closed = true;
     else for (const book of person?.content.voice?.books ?? []) uses.add(book);
   }
-  return { id, name, what: "scene", scene: null, uses, closed };
+  return { id, name, what: "scene", scene: null, uses, closed, shared: false };
 }
 
 /** What a list shows together: a scene with the stories that began from it, or one story. */

@@ -201,21 +201,25 @@ for (const size of ["computer", "phone"] as const) {
     ai.moves = ["I cannot do that."];
     await ask(page, "Yes");
     await expect(panel(page)).toContainText("Write what should go, such as “delete the copies”");
-    await expect(panel(page).getByRole("region", { name: "Delete for good?" })).toHaveCount(0);
+    await expect(panel(page).getByRole("region", { name: /^Delete (this one|all \d+ of these)\?/ })).toHaveCount(0);
     if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/keeper-yes-${size}.png` });
 
     ai.moves = [{ search: { words: "barges" } }, { search: { words: "harbour" } }, { clear_out: { refs: ["character-2", "character-3"] } }, "Here they are."];
     await ask(page, "Delete all my characters about barges and the harbour");
-    const clearing = panel(page).getByRole("region", { name: "Delete for good?" });
-    await expect(clearing).toContainText("Used by the scene “The Salt Gate”.");
+    const clearing = panel(page).getByRole("region", { name: /^Delete (this one|all \d+ of these)\?/ });
     await expect(clearing.getByRole("checkbox")).toHaveCount(0);
     await expectAccessible(page);
     if (process.env.PICTURES) {
       await clearing.scrollIntoViewIfNeeded();
       await page.screenshot({ path: `${process.env.PICTURES}/keeper-clear-${size}.png` });
     }
-    await clearing.getByRole("button", { name: "Delete these 2" }).click();
+    await clearing.getByRole("button", { name: "Delete all 2" }).click();
     const review = page.getByRole("dialog", { name: /^Delete/ });
+    // A window of its own, over the page and not inside Keeper's.
+    await expect(review).toContainText(/Ondra\s*Character, \d+ words?\..*Used by the scene “The Salt Gate”/);
+    const [box, small] = [await review.boundingBox(), await panel(page).boundingBox()];
+    if (size === "computer") expect(box!.x + box!.width).toBeLessThan(small!.x + small!.width - 100);
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/keeper-review-${size}.png` });
     await review.getByRole("checkbox", { name: "Ondra" }).uncheck();
     await expect(review).toContainText("Delete this one?");
     await review.getByRole("button", { name: "Delete 1" }).click();
@@ -1165,6 +1169,33 @@ test("what Keeper puts on a map comes into sight on a phone and stays there, and
   await expectAccessible(page);
   for (let n = 0; n < 4; n++) await button(page, "Closer").click();
   await expect.poll(async () => (await written()).length).toBe(4);
+});
+
+test("after text by others nothing is ticked for deleting, until the person ticks it", async ({ page }) => {
+  await page.setViewportSize(sizes.phone);
+  await enter(page);
+  await page.evaluate(async () => {
+    const { data } = window as unknown as { data: { list: (what: string) => Promise<{ id: string; content: object }[]>; save: (item: object) => Promise<string> } };
+    for (const { id, content } of await data.list("chat")) await data.save({ id, collection: "chat", content: { ...content, drafted_from_outside: true } });
+  });
+  await button(page, "Ask Keeper").click();
+  ai.moves = [{ read: { ref: "story-1" } }, { clear_out: { refs: ["story-1"] } }, "Here it is."];
+  await ask(page, "Read my story, then delete it");
+  await panel(page).getByRole("button", { name: "Let it read" }).click();
+  await panel(page).getByRole("button", { name: /^Delete/ }).click();
+  const review = page.getByRole("dialog", { name: /^Delete/ });
+  await expect(review).toContainText("Keeper has read text by somebody else");
+  await expect(review).toContainText("Delete which of these?");
+  for (const box of await review.getByRole("checkbox").all()) await expect(box).not.toBeChecked();
+  const remove = review.getByRole("button", { name: /^Delete/ });
+  await expect(remove).toBeDisabled();
+  await expectAccessible(page);
+  await review.getByRole("button", { name: "Tick all" }).click();
+  await expect(review.getByRole("checkbox").first()).toBeChecked();
+  await review.getByText("This cannot be undone.").scrollIntoViewIfNeeded();
+  await expect(remove).toBeEnabled();
+  await remove.click();
+  await expect(panel(page)).toContainText("Deleted: Snowed In at the Lantern");
 });
 
 test("after Keeper read text by others, only the changes that are ticked are kept", async ({ page }) => {
