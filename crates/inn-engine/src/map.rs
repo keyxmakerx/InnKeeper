@@ -616,13 +616,17 @@ impl<'a> Gazetteer<'a> {
         let loose = self.loose(place)?;
         let is_own = self.own.contains_key(&bare(main_part(place))) || self.kept.contains(&loose);
         let is_laid = self.drawn_rooms.is_laid(&loose);
-        if (is_own && !is_laid) || self.told_of(&loose).is_some() {
+        if is_own && !is_laid {
             return Some(loose);
         }
-        // "The Copper Kettle, taproom" and then "Taproom": the same room of the same house.
+        // "The Copper Kettle, taproom" and then "Taproom": the same room of the same house,
+        // even if there is another taproom somewhere: not everybody has heard of that one.
         let around = self.house.as_ref();
         if let Some(around) = around.filter(|around| self.is_room_of(place, around)) {
             return Some(around.clone());
+        }
+        if self.told_of(&loose).is_some() {
+            return Some(loose);
         }
         if is_room(place) && !house.is_empty() && !is_room(house) {
             let around = self.meant(house, "");
@@ -1708,7 +1712,11 @@ impl MapQuestion {
             .filter_map(|(who, there)| {
                 let stamp = there.stamp_here()?;
                 let place = charts.iter_mut().find_map(|chart| {
-                    let at = chart.places.look(stamp)?;
+                    // Whoever was with them knows where that was.
+                    let with = chart.people.get(who).map(|one| &one.seen);
+                    let with = with.filter(|seen| seen.moment.message == there.seen.moment.message);
+                    let with = with.and_then(|seen| seen.place);
+                    let at = with.or_else(|| chart.places.look(stamp))?;
                     let found = &chart.places.found[at];
                     (found.known >= MapKnown::Named).then(|| shared(found))
                 });
