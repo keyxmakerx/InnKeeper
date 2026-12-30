@@ -130,7 +130,7 @@ const APART = ["soon", "some", "later"] as const;
 
 /** Saves what an AI made up, covered. `as` is the same for a second try, which then finds
  * what the first one saved. */
-export async function keepSurprises(story: Story, made: readonly Surprise[], as: string): Promise<void> {
+export async function keepSurprises(story: Story, made: readonly Surprise[], as: string, isByOthers: boolean): Promise<void> {
   const moment = story.moment(story.branch.at(-1)?.id ?? null);
   if (!moment) throw new Error("closed");
   const reader = moment.roleplay.narrator.style === "none" ? "everyone" : "narrator";
@@ -138,7 +138,11 @@ export async function keepSurprises(story: Story, made: readonly Surprise[], as:
   for (const [at, { name, text }] of made.entries()) {
     const event = comesOnce(inOneLine(text), APART[at % APART.length]!, since, { name, reader, spoiler: true });
     // The AI has read the whole story, so it is read over before anybody else gets it.
-    await story.addHere(`event ${as} ${at}`, { ...event, drafted_from_private: true });
+    await story.addHere(`event ${as} ${at}`, {
+      ...event,
+      drafted_from_private: true,
+      drafted_from_outside: isByOthers,
+    });
   }
 }
 

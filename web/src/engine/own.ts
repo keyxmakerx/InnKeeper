@@ -24,6 +24,7 @@ import type { PairAnswer } from "./types/PairAnswer";
 import type { PiecesHere } from "./types/PiecesHere";
 import type { Same } from "./types/Same";
 import type { ShortQuestion } from "./types/ShortQuestion";
+import type { StaysQuestion } from "./types/StaysQuestion";
 import type { Story } from "./types/Story";
 import type { TreeStep } from "./types/TreeStep";
 import type { WithOwn } from "./types/WithOwn";
@@ -151,3 +152,24 @@ export const readShort = (
   now: number,
 ): OwnPiece | null =>
   answer(() => core.readShort(json(story), json(asked), written, json(id), json(change), now));
+
+/**
+ * What to ask a model that writes about an event that came some time and is over: whether
+ * something is different for good. `story` holds the pieces from `piecesHere`. Null if there
+ * is nothing to ask, such as when the person said no in it or has tidying or memory off.
+ */
+export const askWhatStays = (story: Story, event: string): StaysQuestion | null =>
+  answer(() => core.askWhatStays(json(story), json(event)));
+
+/**
+ * What the answer would change, for `addOwn`. Each is a change of its own and waits for the
+ * person's yes. Empty if the messages have changed since they were asked about.
+ */
+export const readWhatStays = (
+  story: Story,
+  own: OwnPiece[],
+  asked: StaysQuestion,
+  said: string,
+  now: number,
+): OwnPiece[] =>
+  answer(() => core.readWhatStays(json(story), json(own), json(asked), said, now, () => crypto.randomUUID()));

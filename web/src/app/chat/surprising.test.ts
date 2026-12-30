@@ -66,6 +66,17 @@ test("three things come with one request, covered, at different times and for th
   expect([surprising.came, surprises().length]).toEqual([0, 3]);
 });
 
+test("where others may have written some of the story, the three are marked like it", async () => {
+  const { surprising, playing, surprises } = await inn();
+  vi.spyOn(playing, "isByOthers").mockResolvedValue(true);
+  await surprising.press();
+  expect(surprises().map((piece) => piece.drafted_from_outside)).toEqual([true, true, true]);
+  const own = await inn();
+  vi.spyOn(own.playing, "isByOthers").mockResolvedValue(false);
+  await own.surprising.press();
+  expect(own.surprises().map((piece) => piece.drafted_from_outside)).toEqual([false, false, false]);
+});
+
 test("nobody in the story is told of a surprise that waits", async () => {
   const { surprising, playing, who } = await inn();
   await surprising.press();

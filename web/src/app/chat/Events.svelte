@@ -10,11 +10,12 @@
   import Row from "../../ui/Row.svelte";
   import { dayParts, isOver, whenInStory } from "../../ui/plan";
   import { planValue } from "../characters/story/values";
-  import { isOnlyHere, isSurprise, LONGEST, mayHaveSecrets, takeOut, titleOf, WHEN, type When, whenOf, wishFor } from "./encounters";
+  import { comesSomeTime, isOnlyHere, isSurprise, LONGEST, mayHaveSecrets, takeOut, titleOf, WHEN, type When, whenOf, wishFor } from "./encounters";
   import { addEvents, eventsIn, hasNothingToSay, todayIn, waitsFor } from "./happens";
   import type { Playing } from "./playing.svelte";
   import { storyOf } from "./scene";
   import SurpriseMe from "./SurpriseMe.svelte";
+  import WhatChanged from "./WhatChanged.svelte";
 
   let { playing }: { playing: Playing } = $props();
   const { story } = $derived(playing);
@@ -39,10 +40,12 @@
     return typeof state === "object" && "running" in state;
   };
 
+  const hasEnded = (piece: Piece) => stateOf(piece) !== "not_started" && !isRunning(piece);
+
   /** Surprises that an AI made up for this story, and none of them is still to come. */
   const allOver = $derived.by(() => {
     const made = events.filter((piece) => isSurprise(story, piece));
-    return made.length > 0 && made.every((piece) => stateOf(piece) !== "not_started" && !isRunning(piece));
+    return made.length > 0 && made.every(hasEnded);
   });
 
   /** Spoilers that the user has chosen to look at. */
@@ -193,6 +196,7 @@
                 <Button small disabled={!newest || hasNothingToSay(piece) || !!missing(piece)} onclick={() => set(piece, "started")}>Begin now</Button>
               {/if}
             {/if}
+            {#if hasEnded(piece) && comesSomeTime(piece)}<WhatChanged {playing} event={piece.id} />{/if}
             {#if isOnlyHere(story, piece) && stateOf(piece) === "not_started"}
               <Button small icon="remove" onclick={() => remove(piece)}>Take it out</Button>
             {/if}

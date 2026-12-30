@@ -439,6 +439,12 @@
       hint="For stories in English. Each device downloads 20 MB for it once, and nothing of the story leaves it."
       bind:checked={() => saved.memory.by_meaning, (by_meaning) => void set({ by_meaning })}
     />
+    <Switch
+      label="Ask by itself after an encounter"
+      hint="When something is over that came some time, the Scribe reads it once and suggests what has changed for good. Each time costs one request. Switched off, you can still ask under “Events”. A small model on your own computer misses more, so it starts switched off there."
+      disabled={!saved.memory.on}
+      bind:checked={() => memory.asksAfter, (asks_after) => void set({ asks_after })}
+    />
     {#if !nothing}{@render look()}{/if}
   </section>
   <section>

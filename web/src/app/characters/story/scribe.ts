@@ -89,12 +89,22 @@ export interface Asked {
   note?: string;
 }
 
+/** Who reads what an encounter has changed. Nobody else learns it by a yes. */
+function stays({ name, sections }: Piece): string {
+  const reader = sections.findLast(({ title }) => title === CHANGED)?.reader;
+  const who = reader === "narrator" ? "Only the narrator reads it" : `Only ${name} and the narrator read it`;
+  return `${who}. It stays there until you change it.`;
+}
+
 /** Whom a yes would tell something new. */
 function news(learners: readonly string[], names: Names): string | undefined {
   if (learners.length === 0) return undefined;
   const all = new Intl.ListFormat("en").format(learners.map((id) => names(id) ?? "Somebody"));
   return `${all} ${learners.length > 1 ? "do" : "does"} not know this yet, and will with your yes.`;
 }
+
+/** The section into which `story/stays.rs` writes what an encounter has changed. */
+const CHANGED = "What has changed";
 
 /** What waits for a yes, of the whole story. */
 export function waitingIn(page: StoryPage, names: Names): Asked[] {
@@ -103,6 +113,14 @@ export function waitingIn(page: StoryPage, names: Names): Asked[] {
     const { id, change, state, piece, now } = version;
     if (state !== "waits" || "short" in now || seen.has(change) || !page.isOnBranch(version)) return [];
     const here = page.piece(piece);
+    // The story had nothing about it, so a yes brings it in.
+    if (!here && "piece" in now && version.original === null) {
+      seen.add(change);
+      const { name, sections } = now.piece;
+      const text = sections.map((one) => one.text).join("\n\n");
+      const ask = `Add ${name || "this"} to this story?`;
+      return [{ id: change, ask, texts: [{ label: "The Scribe would write", text, before: "" }], yes: "Take it", no: "No", note: "Only the narrator reads it, until you change that. It stays until you take it out." }];
+    }
     if (!here) return [];
     seen.add(change);
     if ("same_as" in now) {
@@ -133,7 +151,7 @@ export function waitingIn(page: StoryPage, names: Names): Asked[] {
         ],
         yes: "Take it",
         no: "No",
-        note: news(learners, names),
+        note: said.title === CHANGED ? stays(now.piece) : news(learners, names),
       },
     ];
   });

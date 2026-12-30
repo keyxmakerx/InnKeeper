@@ -28,6 +28,7 @@ mod scene;
 pub(crate) mod share;
 mod shorter;
 mod since;
+mod stays;
 mod taste;
 mod together;
 mod which;
@@ -77,6 +78,7 @@ pub use since::{
     LoreCheck, LorePair, NewFact, PairAnswer, Writing, ask_about_lore, check_lore, lore_since,
     lore_that_stands,
 };
+pub use stays::{StaysQuestion, ask_what_stays, read_what_stays};
 pub use taste::{
     DueTaste, TasteKind, TasteLine, TasteOffer, ask_about_taste, read_about_taste, taste_due,
     taste_offers,

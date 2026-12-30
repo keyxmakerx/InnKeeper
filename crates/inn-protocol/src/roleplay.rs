@@ -703,6 +703,12 @@ pub struct MemoryUse {
     /// Old messages are found by their meaning too, not only by their words. A
     /// small model in the browser does it, and each device downloads that once.
     pub by_meaning: bool,
+    /// After an event that came some time, a request asks by itself what is different for
+    /// good. None until the user touches the switch: then it does so with a model over the
+    /// internet, and with one at home only by hand.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub asks_after: Option<bool>,
 }
 
 impl Default for MemoryUse {
@@ -713,6 +719,7 @@ impl Default for MemoryUse {
             seen: None,
             skips_imported: false,
             by_meaning: true,
+            asks_after: None,
         }
     }
 }

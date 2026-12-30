@@ -44,12 +44,13 @@ export const openWith = (
   isApart || story.unsure
     ? []
     : story.own.filter(
-        ({ state, now, from, piece: of }) =>
+        ({ state, now, from, original, piece: of }) =>
           state === "waits" &&
           !("short" in now) &&
           (from === null || story.branch.some(({ id }) => id === from)) &&
-          // Nobody can say yes to what is gone.
-          [of, ..."same_as" in now ? [now.same_as] : []].every((id) => story.pieceHere(id)),
+          // Nobody can say yes to what is gone. What is new was not here before.
+          (("piece" in now && original === null) ||
+            [of, ..."same_as" in now ? [now.same_as] : []].every((id) => story.pieceHere(id))),
       );
 
 /** Whether anything has come since the page was last opened. */

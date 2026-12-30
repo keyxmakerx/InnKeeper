@@ -115,7 +115,7 @@ export class Surprising {
         this.left = { made, as: crypto.randomUUID() };
       }
       const { made, as } = this.left;
-      await keepSurprises(story, made, as).catch(() => {
+      await this.playing.isByOthers().then((isByOthers) => keepSurprises(story, made, as, isByOthers)).catch(() => {
         throw new NotSaved();
       });
       this.left = undefined;

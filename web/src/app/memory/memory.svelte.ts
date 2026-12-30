@@ -17,10 +17,12 @@ import type { ModelRef } from "../../protocol/ModelRef";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import { AiError, askAgain, checkWorks, explain, lasts, type stream } from "../ai";
 import type { Choice } from "../ai/mine.svelte";
+import { isAtHome } from "../chat/athome";
 import { backgroundModel, mayRead, NOT_THERE, SMALL_CONTEXT, stillStuck, type Stuck, tryOf, wantedInBackground } from "../chat/models";
 import { printOfRound } from "../chat/rounds";
 import { calledIn, hereIn, type Moment, peopleIn } from "../chat/scene";
 import {
+  askWhatChanged,
   bringLoreUpToDate,
   type Compare,
   type Compared,
@@ -94,6 +96,8 @@ interface Options {
   compare?: Compare;
   /** Whether a reply is being written now. */
   writing?: () => boolean;
+  /** Whether others may have written some of the story. */
+  isByOthers?: () => Promise<boolean>;
 }
 
 /** For a page that only shows and changes memories. */
@@ -159,6 +163,8 @@ export class StoryMemory {
   private unsubscribe: (() => void) | undefined;
   /** Rounds whose memories were not compared with the lore yet. */
   private fresh: string[] = [];
+  /** Events that ended since the story was opened, to ask what they have changed. */
+  private ended: string[] = [];
   /** Old summaries that were joined, as they were sent. Never asked about again, or
    * joining that counts for nothing would be paid for with every reply. */
   private readonly joined = new Set<string>();
@@ -196,6 +202,7 @@ export class StoryMemory {
     this.wanted = this.problem = this.stuck = undefined;
     this.reading = false;
     this.fresh = [];
+    this.ended = [];
     this.notShorter.clear();
     this.joined.clear();
     this.version += 1;
@@ -618,11 +625,68 @@ export class StoryMemory {
       // The group parted on the way.
       if (!mayCompare(story)) this.fresh.unshift(run);
     }
+    if (!this.asksAfter) this.ended = [];
+    while (this.ended.length > 0 && mayCompare(story)) {
+      if (this.isClosed || this.options.busy?.()) return;
+      const event = this.ended.shift()!;
+      const before = this.interrupted;
+      try {
+        if ((await this.askWhatChanged(event)) !== null) continue;
+        // Nobody may be asked at the moment.
+        this.ended.unshift(event);
+        return;
+      } catch (error) {
+        // A reply went first.
+        if (this.interrupted > before) this.ended.unshift(event);
+        throw error;
+      }
+    }
     if (this.isClosed || !story.saved?.memory.on) return;
     await shortenOne(story, this.notShorter, async ({ instructions, text, most_tokens }) => {
       const written = await this.send(instructions, text, most_tokens);
       return typeof written === "object" ? written.text : null;
     });
+  }
+
+  /** An event has ended. What it has changed is asked with the next round, once. */
+  over(event: string): void {
+    if (!this.ended.includes(event)) this.ended.push(event);
+  }
+
+  /** Whether that is asked by itself. Small models miss too much of what has changed, so one
+   * at home is asked by hand until somebody wants it otherwise. */
+  get asksAfter(): boolean {
+    const { story, models, fallback, background } = this.options;
+    const { saved } = story;
+    if (!saved) return false;
+    const model = backgroundModel(saved, models(), fallback(), background?.());
+    return saved.memory.asks_after ?? !(model && isAtHome(model));
+  }
+
+  private askWhatChanged(event: string): Promise<number | null> {
+    const { story, isByOthers } = this.options;
+    const write = async ({ instructions, text, most_tokens }: { instructions: string; text: string; most_tokens: number }) => {
+      const written = await this.send(instructions, text, most_tokens);
+      return typeof written === "object" ? written.text : null;
+    };
+    return askWhatChanged(story, event, write, isByOthers);
+  }
+
+  /** The same because the person asks. How many changes wait for their yes now, or why
+   * nobody could say. */
+  async whatChanged(event: string): Promise<number | string> {
+    if (this.options.busy?.()) return "A reply is being written. Ask again once it is done.";
+    let came: number | string = "The Scribe can’t be asked right now. Try again in a moment.";
+    await this.inRound(async () => {
+      this.ended = this.ended.filter((one) => one !== event);
+      try {
+        came = (await this.askWhatChanged(event)) ?? (this.asking ? "The Scribe may not read this story yet." : came);
+      } catch (error) {
+        came = error instanceof AiError ? explain(error) : came;
+        throw error;
+      }
+    });
+    return came;
   }
 
   /** By the model that was made for it, or else by the one that remembers. */
