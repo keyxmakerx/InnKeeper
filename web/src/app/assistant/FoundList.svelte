@@ -18,12 +18,14 @@
 </script>
 
 {#snippet row({ thing, keptBack }: Found)}
+  {const name = $derived(talk.drafts.nameOf(thing))}
+  {const isCovered = $derived(talk.drafts.isCovered(thing))}
   <FoundRow
-    name={thing.name}
+    {name}
     kind={talk.kindOf(thing)}
-    line={thing.content.summary}
+    line={isCovered ? "Covered, to be found out by playing." : thing.content.summary}
     href={talk.placeOf(thing)}
-    src={pictures.get(thing.content.picture)}
+    src={isCovered ? undefined : pictures.get(thing.content.picture)}
     accent={talk.accentOf(thing.content)}
     {onvisit}
   >
@@ -31,7 +33,7 @@
       <Button
         small
         disabled={talk.busy}
-        aria-label="Let it read {thing.name}"
+        aria-label="Let it read {name}"
         onclick={() => talk.handOver(thing)}>Let it read</Button
       >
     {/if}

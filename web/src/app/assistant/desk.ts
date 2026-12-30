@@ -406,6 +406,7 @@ const notDrafted = (text: string) => problem(`Nothing is drafted, and the person
 const GO_ON = "Go on without it. If the person wants something new, draft it now from their words.";
 /** The same whether nothing was found or the person said no, so that no AI can
  * find out by asking whether something is there. */
+const COVERED = "The events are covered on their screen, so say nothing about them.";
 const NOTHING = { found: [], note: `Nothing to tell you about. ${GO_ON}` };
 /** The same whether or not there is more, so that it tells nothing. */
 const ONLY_NEAR = "This looked only at what belongs to what is open or drafted here. If the person means something else of theirs, they have to name it.";
@@ -767,7 +768,8 @@ export class Desk {
     return this.options.things.isSpoiler(thing) && !this.isOwnEvent(thing.id);
   }
   private isOwnEvent(id: string): boolean {
-    return this.options.drafts.all.some((one) => one.id === id && one.kind === "event" && one.isNew);
+    const { all, eventsBefore } = this.options.drafts;
+    return eventsBefore.has(id) || all.some((one) => one.id === id && one.kind === "event" && one.isNew);
   }
 
   /** “Don't read Osric” counts whether or not anything would ask. Whatever is open, they talk
@@ -1449,7 +1451,7 @@ export class Desk {
     const id = typeof wanted.ref === "string" ? this.refs.get(wanted.ref) : undefined;
     const thing = id ? things.get(id) : undefined;
     const item = this.items.get(String(wanted.ref));
-    const link = linkTo(wanted.page, thing, item);
+    const link = linkTo(wanted.page, thing && ({ ...thing, name: this.options.drafts.nameOf(thing) } as Thing), item);
     if (!link) return problem("There is no such page, or it needs another ref.");
     if (!has(link.screen)) return problem("This app does not have that page yet.");
     showLink({ label: link.label, href: link.href });
@@ -2231,7 +2233,7 @@ export class Desk {
     }
     return {
       draft: draft.ref,
-      note: `The person sees it and decides about each part. Nothing is saved yet.${events.length ? " The events are covered on their screen, so say nothing about them." : ""}${draft.only ? " It counts only in the open story, and the original stays." : ""}`,
+      note: `The person sees it and decides about each part. Nothing is saved yet.${events.length ? ` ${COVERED}` : ""}${draft.only ? " It counts only in the open story, and the original stays." : ""}`,
       ...(problems.length ? { problems } : {}),
     };
   }
@@ -2288,6 +2290,7 @@ export class Desk {
       kind: kindForAi(thing),
       name: thing.name,
       ...(line ? { line } : {}),
+      ...(this.options.drafts.isCovered(thing) ? { covered: COVERED } : {}),
     };
   }
 

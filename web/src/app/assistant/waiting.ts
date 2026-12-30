@@ -11,14 +11,17 @@ export interface Waiting {
   cards: number;
   /** All of them can be read already. */
   isRead?: boolean;
+  /** It writes changes for the map. Those lines are for the app, so words stand in their place. */
+  draws?: boolean;
 }
 
 /** A shorter wait needs no words. */
 const LONG = 20;
 
 /** What to say of a long wait. It changes once a minute, because it is read aloud to some. */
-export function wordsFor({ since, thinks, cards, isRead }: Waiting, now: number, service: string): string | undefined {
+export function wordsFor({ since, thinks, cards, isRead, draws }: Waiting, now: number, service: string): string | undefined {
   if (isRead) return `${NAME} is still writing. You can read this already, and keep it when the answer ends.`;
+  if (draws) return `${NAME} is drawing on the map. You see it when the answer ends.`;
   const seconds = (now - since) / 1000;
   if (seconds < LONG) return undefined;
   const minutes = Math.floor(seconds / 60);

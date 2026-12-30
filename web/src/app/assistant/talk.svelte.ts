@@ -605,7 +605,7 @@ export class Talk {
       ...one,
       found: one.found.map((it) => (it.thing.id === thing.id ? { ...it, keptBack: false } : it)),
     }));
-    await this.send(`You may read “${thing.name}” now.`, ref);
+    await this.send(`You may read “${this.drafts.nameOf(thing)}” now.`, ref);
   }
 
   /** The person pressed an answer. The AI wrote it, so what they refused stays refused. */
@@ -698,7 +698,7 @@ export class Talk {
           ];
       const asked: ChatMessage = { role: "user", content: words };
       for (let isLast = false; ; ) {
-        const one = await this.oneReply(choice, { messages, params: { max_tokens: reply }, background: "form", context: choice.context_tokens }, signal);
+        const one = await this.oneReply(choice, { messages, params: { max_tokens: reply }, background: "form", context: choice.context_tokens }, signal, true);
         const { text, reason } = one;
         // Half of the changes would leave a map that nobody asked for.
         if (one.broke) throw one.broke.why;
@@ -720,7 +720,6 @@ export class Talk {
         const mayGoOn = await desk.mayContinue(service);
         signal.throwIfAborted();
         if (!mayGoOn || desk.unsure) throw refused();
-        this.update(() => ({ text: "" }));
         if (isTurning) {
           isPlan = true;
           messages = planning();
@@ -1064,7 +1063,8 @@ export class Talk {
   }
 
   /** Throws only if nothing came, or if the AI refused: then nothing of it counts. */
-  private async oneReply(choice: Choice, chat: Chat, signal: AbortSignal): Promise<Reply> {
+  /** `draws`: it is an answer for the map, whose lines nobody should have to read. */
+  private async oneReply(choice: Choice, chat: Chat, signal: AbortSignal, draws = false): Promise<Reply> {
     const reply: Reply = { text: "", calls: [], reason: "other", thought: false };
     let before: string | undefined;
     // `mayContinue` has just asked for everything that the conversation holds.
@@ -1085,6 +1085,10 @@ export class Talk {
         if (event.type === "delta") {
           reply.text += event.text;
           if (!reply.text.trim()) continue;
+          if (draws) {
+            if (this.waiting && !this.waiting.draws) this.waiting = { ...this.waiting, thinks: false, draws };
+            continue;
+          }
           this.waitAnew();
           if (before === undefined) {
             this.goBelow("text");

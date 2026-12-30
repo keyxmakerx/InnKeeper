@@ -2132,8 +2132,13 @@ same assistant with the open card in view.
   first after 12 messages, the second once the one before it is over. One line on the
   scene's card says how many there are, without telling what happens. They are kept with
   the scene, unless the person leaves them out, and are marked as spoilers unless they
-  looked, so that the story doesn't name them before their time either. The assistant can
-  still change them in the conversation in which it wrote them. After text by others nothing is covered,
+  looked, so that the story doesn't name them before their time either. The pages of the story
+  and the scene cover the names of such events until the person wants to see them
+  (`story/surprises.svelte.ts`), also in lists where one picks what goes with what. The
+  assistant can still change them in the conversation in which it wrote them, and after
+  “Start over” until the page is closed: only their ids are remembered, and nowhere
+  stored. With each such event the assistant hears that it is covered and to say nothing
+  about it, and its lists, questions and links call it “A surprise”. After text by others nothing is covered,
   and each has its own button. If an event brings in somebody by name of whom no character
   of the scene reads anything, the assistant is asked once to put that into the Profile of
   whoever knows them. A scene that exists gets events only when the person asks.
