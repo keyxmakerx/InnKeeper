@@ -1424,7 +1424,16 @@ impl<'a> Telling<'a> {
             (None, _) => readable_summary(piece, self.voice)
                 .filter(|line| !line.trim().is_empty())
                 .unwrap_or_else(|| called(piece)),
-            (Some(only), None) if only.reader != Reader::Nobody => only.text.expose(),
+            (Some(only), None) if only.reader != Reader::Nobody => {
+                // Under a title of the user's own it may be what stands behind the event,
+                // which nobody there is to learn.
+                let title = only.title.expose();
+                let is_plain = title.trim().is_empty() || is_the_apps(title);
+                if only.reader != Reader::Everyone && !is_plain {
+                    return None;
+                }
+                only.text.expose()
+            }
             _ => return None,
         };
         let text = text.trim();

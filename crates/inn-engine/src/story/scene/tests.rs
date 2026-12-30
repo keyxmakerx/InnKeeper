@@ -818,6 +818,15 @@ fn an_event_is_there_only_while_it_runs() {
         with(|storm| storm.sections.clear()),
         Some("Storm".to_owned())
     );
+    let titled = |title: &str| {
+        let mut story = story.clone();
+        let section = &mut story.books[0].pieces[0].sections[0];
+        section.reader = Reader::Narrator;
+        section.title = title.to_owned().into();
+        begins(&story, Audience::Narrator)
+    };
+    assert_eq!(titled("What happens"), line);
+    assert_eq!(titled("The truth"), None, "it may be what stands behind it");
     let mut off = story.clone();
     off.roleplay.books.clear();
     assert_eq!(begins(&off, Audience::Narrator), None);
