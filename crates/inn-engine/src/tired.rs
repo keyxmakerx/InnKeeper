@@ -168,6 +168,8 @@ pub(crate) struct Tired {
     phrases: Vec<String>,
     /// Whoever is spoken to goes with the phrase: "For you, Sam?"
     names: Vec<String>,
+    /// "Edith:" as in a script. What follows it is said, with quotation marks or without.
+    labels: Vec<String>,
     /// To find what could be cut.
     takes_any: bool,
     /// Speech stands bare beside what is done in asterisks.
@@ -181,6 +183,8 @@ pub(crate) struct Tired {
 
 #[derive(Clone, Copy, PartialEq)]
 enum At {
+    /// The beginning of a line, for as long as it could be a label.
+    Line,
     /// Told, or bare speech that is past its beginning.
     Between,
     /// Bare speech begins here. After an action it has to begin with a capital, or a
@@ -217,12 +221,23 @@ impl Tired {
             .map(words)
             .filter(|name| !name.is_empty() && !name.iter().any(|word| is_refusal(word)))
             .map(|name| name.join(" "));
-        Self::with(
+        let mut tired = Self::with(
             phrases.collect(),
             names.collect(),
             false,
             is_bare(scene, speaker),
-        )
+        );
+        let speaking = scene
+            .cast
+            .iter()
+            .find(|member| speaker == Speaker::Character(member.id));
+        let labels = speaking.map(|member| {
+            let name = member.name();
+            std::iter::once(name).chain(name_words(name))
+        });
+        let labels = labels.into_iter().flatten().map(|name| format!("{name}:"));
+        tired.labels = labels.collect();
+        tired
     }
 
     fn with(phrases: Vec<String>, names: Vec<String>, takes_any: bool, is_bare: bool) -> Self {
@@ -231,13 +246,8 @@ impl Tired {
             names,
             takes_any,
             is_bare,
-            at: if is_bare {
-                At::Bare {
-                    after_an_action: false,
-                }
-            } else {
-                At::Between
-            },
+            labels: Vec::new(),
+            at: At::Line,
             held: String::new(),
             cut: Vec::new(),
         }
@@ -260,6 +270,23 @@ impl Tired {
     }
 
     fn read(&mut self, c: char, story: &mut String) {
+        if self.at == At::Line {
+            self.held.push(c);
+            let held = self.held.as_str();
+            let begins = At::Bare {
+                after_an_action: false,
+            };
+            if self.labels.iter().any(|label| label == held) {
+                self.at = begins;
+                story.push_str(&std::mem::take(&mut self.held));
+            } else if !self.labels.iter().any(|label| label.starts_with(held)) {
+                self.at = if self.is_bare { begins } else { At::Between };
+                for c in std::mem::take(&mut self.held).chars() {
+                    self.read(c, story);
+                }
+            }
+            return;
+        }
         let closing = match c {
             '"' => Some('"'),
             '\u{201c}' => Some('\u{201d}'),
@@ -273,15 +300,9 @@ impl Tired {
                 || c == end
                 || (end != '\u{ab}' && end != '\u{bb}' && "\"\u{201d}".contains(c))
         };
-        let begins = At::Bare {
-            after_an_action: false,
-        };
-        let told = if self.is_bare && c == '\n' {
-            begins
-        } else {
-            At::Between
-        };
+        let told = if c == '\n' { At::Line } else { At::Between };
         match self.at {
+            At::Line => {}
             At::Opens(end) if closes(end) => {
                 self.settle(true, story);
                 self.at = told;
@@ -293,7 +314,7 @@ impl Tired {
                 self.at = match closing {
                     Some(end) => At::Opens(end),
                     None if c == '*' => At::Action,
-                    None => begins,
+                    None => At::Line,
                 };
             }
             At::Opens(_) | At::Bare { .. } => {
@@ -306,7 +327,7 @@ impl Tired {
                     after_an_action: true,
                 }
             }
-            At::Action if c == '\n' => self.at = begins,
+            At::Action if c == '\n' => self.at = At::Line,
             At::Action => {}
             At::Between => {
                 if let Some(end) = closing {
@@ -636,6 +657,33 @@ mod tests {
             assert_eq!(read(&scene, &LIST, reply), (reply.into(), vec![]));
         }
         assert_eq!(read(&scene, &LIST, "\"For you? Ten.\"").0, "\"Ten.\"");
+    }
+
+    #[test]
+    fn a_name_in_front_as_in_a_script_changes_nothing() {
+        let scene = scene(&["Tobin Marsh"]);
+        for (reply, left) in [
+            (
+                "Tobin: \"For you? I've got ten.\"",
+                "Tobin: \"I've got ten.\"",
+            ),
+            // Those who write like this leave the quotation marks out.
+            (
+                "Tobin Marsh: For you, Sam? Two. Sit.\n\nTobin: Well now, sit.",
+                "Tobin Marsh: Two. Sit.\n\nTobin: Sit.",
+            ),
+            ("Tobin: *He nods.* For you? Ten.", "Tobin: *He nods.* Ten."),
+        ] {
+            assert_eq!(read(&scene, &LIST, reply).0, left);
+        }
+        for reply in [
+            "Tobin: For you?",
+            "Tobin nods. For you? He wonders.",
+            "Tob",
+            "Ada: For you? Ten.",
+        ] {
+            assert_eq!(read(&scene, &LIST, reply), (reply.into(), vec![]));
+        }
     }
 
     #[test]
