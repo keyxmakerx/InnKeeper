@@ -113,7 +113,7 @@ test("the list in the settings takes words that are typed in, and says what it c
   await add("Really?");
   await expect(page.getByText("At least two words.")).toBeVisible();
   await add("Don't stop");
-  await expect(page.getByText("Not with “no”, “not”, “never” or “stop”")).toBeVisible();
+  await expect(page.getByText("Not with words that can refuse something")).toBeVisible();
   for (const look of looks) {
     await page.evaluate((look) => (document.documentElement.dataset.look = look), look);
     for (const [name, size] of Object.entries(sizes)) {

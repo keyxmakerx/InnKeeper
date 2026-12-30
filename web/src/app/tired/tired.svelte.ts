@@ -134,7 +134,7 @@ export const plainly = (words: string): string => {
 export const WHY_NOT: Readonly<Record<WhyNot, string>> = {
   too_short: "At least two words. A single one is too often said for a good reason.",
   too_long: "Eight words at most.",
-  refusal: "Not with “no”, “not”, “never” or “stop”: what follows could then mean the opposite.",
+  refusal: "Not with words that can refuse something, like “no”, “stop” or “leave”: what follows could then mean the opposite.",
   known: "It is on the list already.",
   full: "Thirty at most. Take one out first.",
 };

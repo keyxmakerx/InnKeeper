@@ -1424,8 +1424,9 @@ No AI is told of it, so it costs no tokens and works with any model.
   openings that the page offers, so it never offers what would not be cut. It counts for
   what an AI's characters say aloud, never for narration, for what a person wrote or for a
   suggestion for the user's own turn. Without a list a reply stays the same, letter for letter.
-- **A refusal is never cut**, whatever the list says: what follows could then mean the
-  opposite.
+- **Words that usually refuse are never cut**, such as "no", "stop" or "leave me", whatever
+  the list says: what follows could then mean the opposite. It goes by a list of words, mostly
+  English, so it can miss a refusal in other words **(known limit)**.
 - **The cut words are not stored.** The sheet of a reply shows them until the page is
   loaded again or the vault locks. Of a reply that the user cut short it shows none, because
   some may belong to words that they have not seen.

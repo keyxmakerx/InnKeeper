@@ -18,12 +18,26 @@ const MOST_HELD: usize = 400;
 /// Entries that are cut one after the other.
 const MOST_IN_A_ROW: usize = 3;
 
-/// What follows these could mean the opposite without them. Everything on "n't" as well.
-const REFUSALS: [&str; 33] = [
+/// Whoever says one of these may be refusing something, and every AI that reads on would
+/// take it as a yes without them. Everything on "n't" as well, and [`REFUSED_IN_TWO`]. Some words
+/// too many, such as in "right away", do no harm: then it stays.
+const REFUSALS: [&str; 63] = [
     "no", "not", "never", "stop", "cannot", "nope", "nothing", "none", "neither", "nor", "without",
     "dont", "wont", "cant", "isnt", "arent", "wasnt", "werent", "didnt", "doesnt", "hasnt",
     "havent", "hadnt", "wouldnt", "couldnt", "shouldnt", "mustnt", "neednt", "aint", "shant",
-    "mightnt", "darent", "nah",
+    "mightnt", "darent", "nah", "nobody", "refuse", "off", "away", "leave", "wait", "enough",
+    "quit", "alone", "refused", "refusing", "dead", "forget", "quits", "stops", "unhand", "nein",
+    "nicht", "nichts", "kein", "keine", "keinen", "nie", "niemals", "niemand", "non", "pas",
+    "jamais", "nunca", "nada",
+];
+const REFUSED_IN_TWO: [[&str; 2]; 7] = [
+    ["let", "go"],
+    ["get", "out"],
+    ["get", "back"],
+    ["step", "back"],
+    ["stand", "back"],
+    ["stay", "back"],
+    ["spare", "me"],
 ];
 /// What begins with these after a comma cannot stand alone.
 const HANGS_ON: [&str; 61] = [
@@ -100,7 +114,8 @@ pub fn openings(reply: &str) -> Vec<String> {
 /// Small words and no signs, if it can be an entry.
 fn plain(phrase: &str) -> Result<String, NoPhrase> {
     let words = words(phrase);
-    if words.iter().any(|word| is_refusal(word)) {
+    let in_two = |two: &[String]| REFUSED_IN_TWO.iter().any(|pair| two == pair);
+    if words.iter().any(|word| is_refusal(word)) || words.windows(2).any(in_two) {
         return Err(NoPhrase::Refusal);
     }
     if words.len() < *WORDS.start() {
@@ -117,14 +132,19 @@ fn is_refusal(word: &str) -> bool {
     word.ends_with("n't") || REFUSALS.contains(&word)
 }
 
+/// People and AIs write "don't" with any of these.
+const APOSTROPHES: [char; 7] = [
+    '\'', '\u{2019}', '\u{2018}', '\u{2bc}', '\u{b4}', '\u{2032}', '\u{ff07}',
+];
+
 fn is_in_word(c: char) -> bool {
-    c.is_alphanumeric() || matches!(c, '\'' | '\u{2019}' | '\u{2018}')
+    c.is_alphanumeric() || APOSTROPHES.contains(&c)
 }
 
 fn words(text: &str) -> Vec<String> {
     text.split(|c| !is_in_word(c))
         .map(|word| {
-            let plain = word.replace(['\u{2019}', '\u{2018}'], "'").to_lowercase();
+            let plain = word.replace(APOSTROPHES, "'").to_lowercase();
             plain.trim_matches('\'').to_owned()
         })
         .filter(|word| !word.is_empty())
@@ -567,6 +587,8 @@ mod tests {
             "Not across",
             "I said no",
             "I cannot",
+            "Let go of me",
+            "Back off",
         ];
         for reply in [
             "\"Don't stop. Listen.\"",
@@ -575,6 +597,8 @@ mod tests {
             "\"No, wait. Listen.\"",
             "\"Not across \u{2014} hand it over the rail.\"",
             "\"I said no. Leave.\"",
+            "\"Let go of me. Sit down.\"",
+            "\"Back off. Sit down.\"",
             "\"I cannot. Leave.\"",
         ] {
             assert_eq!(read(&scene, &list, reply), (reply.into(), vec![]));
@@ -672,6 +696,18 @@ mod tests {
             "Never mind that",
             "You don\u{2019}t say",
             "dont you",
+            "Let go of me",
+            "Get off me",
+            "Hands off",
+            "Leave me alone",
+            "Nobody touches me",
+            "I refuse",
+            "Get out of here",
+            "Over my dead body",
+            "Ich will nicht",
+            "Wait a second",
+            "You don\u{2bc}t say",
+            "You don\u{b4}t say",
             "STOP it",
         ] {
             assert_eq!(error(typed), NoPhrase::Refusal, "{typed}");
