@@ -713,10 +713,8 @@ test("a text that Keeper meant for fewer has a dot too", async () => {
   expect(somebody("Tom Quill").notes.some(({ hasDot }) => hasDot)).toBe(false);
 });
 
-test("that there already is one of this name says that it means the scene, and for people it stands beside the name", async () => {
-  await write();
-  await page.keep();
-  talk.startOver();
+test("a scene whose name is taken says that it means the scene, because that stands below the opening", async () => {
+  talk.hasNamesake = () => true;
   await write();
   const said = (notes: Person["notes"]) => notes.find(({ id }) => id === "namesake")?.text;
   expect(said(page.story!.scene.notes)).toBe("You already have a scene with this name. Keeping this makes another, and the one in your stories stays as it is.");
