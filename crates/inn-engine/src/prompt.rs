@@ -1783,6 +1783,7 @@ impl Build<'_> {
             Some(speaker) => vec![plain_name(speaker.name())],
             None => self
                 .on_stage()
+                .filter(|member| !member.stands_by())
                 .map(|member| plain_name(member.name()))
                 .collect(),
         };
@@ -4033,6 +4034,10 @@ mod tests {
             assert_eq!(told_so, names.is_some());
         }
         one.cast = stage;
+        // Another persona of the user's is not the AI's to stop.
+        (one.cast[1].persona, one.cast[1].muted) = (true, true);
+        assert!(sent(&one, 0).contains(STOP));
+        (one.cast[1].persona, one.cast[1].muted) = (false, false);
         one.cast[1].place = Presence::Away;
         assert!(sent(&one, 0).contains(STOP));
         // Not tried: several players.
