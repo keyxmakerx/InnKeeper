@@ -465,6 +465,11 @@ for (const size of ["computer", "phone"] as const) {
 
 test("after somebody else's text the card warns, and one press still keeps all of it", async ({ page }) => {
   await enter(page);
+  // Marked as text by others, because an untouched ready-made story is known as ours.
+  await page.evaluate(async () => {
+    const { data } = window as unknown as { data: { list: (what: string) => Promise<{ id: string; content: object }[]>; save: (item: object) => Promise<string> } };
+    for (const { id, content } of await data.list("chat")) await data.save({ id, collection: "chat", content: { ...content, drafted_from_outside: true } });
+  });
   await button(page, "Ask Keeper").click();
   ai.moves = [
     { read: { ref: "story-1" } },
