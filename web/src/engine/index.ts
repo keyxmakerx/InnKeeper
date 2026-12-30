@@ -10,6 +10,7 @@ import type { NarratorStyle } from "../protocol/NarratorStyle";
 import type { MainInstructions } from "./types/MainInstructions";
 import type { TasteLine } from "./types/TasteLine";
 import type { TasteOffer } from "./types/TasteOffer";
+import type { TiredPhrase } from "./types/TiredPhrase";
 import type { TextLength } from "./types/TextLength";
 import type { DueHint } from "./types/DueHint";
 import type { DueTaste } from "./types/DueTaste";
@@ -501,7 +502,7 @@ export const openings = (reply: string) => answer<string[]>(() => core.openings(
 
 /** Words as they stand on the list, or why they can't. */
 export const tiredPhrase = (typed: string) =>
-  answer<{ ok: string } | { error: "too_short" | "too_long" | "refusal" }>(() => core.tiredPhrase(typed));
+  answer<TiredPhrase>(() => core.tiredPhrase(typed));
 
 /** Whether two entries say the same. Capitals and signs do not count. */
 export const sameTired = (one: string, two: string) => core.sameTired(one, two);
