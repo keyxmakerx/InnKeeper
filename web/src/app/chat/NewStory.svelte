@@ -291,11 +291,17 @@
 {/if}
 
 <style>
+  /* The picture at the top runs to the edge of the window, all else stays readable. */
   .new {
     display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 28px;
-    max-width: 1080px;
+    grid-template-columns: minmax(0, 1080px) minmax(0, 1fr);
+    gap: 28px 0;
+  }
+  .new > :global(*) {
+    grid-column: 1;
+  }
+  .new > :global(.front) {
+    grid-column: 1 / -1;
   }
   section {
     display: grid;

@@ -12,13 +12,15 @@
     pressed?: boolean;
     /** Something new is there. A screen reader hears these words, others see a soft dot. */
     dot?: string;
+    /** Of the drawing, where it stands among larger ones. */
+    size?: number;
   } & Omit<HTMLButtonAttributes, "aria-label" | "title" | "class" | "children">;
 
-  let { icon, label, pressed, dot, type = "button", ...rest }: Props = $props();
+  let { icon, label, pressed, dot, size, type = "button", ...rest }: Props = $props();
 </script>
 
 <button {...rest} {type} aria-label={dot ? `${label}. ${dot}` : label} title={label} aria-pressed={pressed}>
-  <Icon name={icon} />
+  <Icon name={icon} {size} />
   {#if dot}<Dot />{/if}
 </button>
 

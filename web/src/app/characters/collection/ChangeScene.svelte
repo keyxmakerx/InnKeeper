@@ -417,7 +417,8 @@
 {/if}
 
 <style>
-  .page {
+  /* The picture at the top runs to the edge of the window, all else stays readable. */
+  .page > :global(:where(:not(.first))) {
     max-width: 1080px;
   }
   .top,

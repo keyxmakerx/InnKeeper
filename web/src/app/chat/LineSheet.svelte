@@ -219,9 +219,25 @@
   .do > :global(svg) {
     color: var(--acc);
   }
+  /* Its icon stands in the line of the others: 21 px wide, in the middle of a round button. */
   .mark {
-    gap: 0;
-    margin-left: -11px;
+    gap: 0 4.5px;
+    margin-left: -7.5px;
+  }
+  .mark > :global(button) {
+    color: var(--acc);
+  }
+  /* Its words can be pressed too, as with the others. */
+  .mark > :global(button)::after {
+    content: "";
+    position: absolute;
+    inset: 0 -160px 0 0;
+  }
+  @media (max-width: 640px) {
+    .mark {
+      column-gap: 0.5px;
+      margin-left: -11.5px;
+    }
   }
   .cut {
     display: flex;

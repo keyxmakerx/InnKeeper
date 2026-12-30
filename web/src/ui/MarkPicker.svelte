@@ -16,6 +16,7 @@
 <IconButton
   icon="pin"
   label="Worth remembering"
+  size={21}
   pressed={marked}
   onclick={() => onchange(marked ? undefined : "")}
 />
