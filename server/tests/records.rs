@@ -3,6 +3,11 @@
 #[allow(dead_code)]
 mod common;
 
+use std::sync::{
+    Arc,
+    atomic::{AtomicU64, Ordering},
+};
+
 use axum::{
     Router,
     body::Body,
@@ -464,6 +469,72 @@ async fn deleting_reaches_every_level_and_the_pictures() {
     // An upload that was still under way must not leave a picture behind.
     let late = picture(&app, "PUT", Uuid::new_v4(), message, sealed(1)).await;
     assert_eq!(late.status(), 409);
+}
+
+/// How much SQLite has to do for this batch, in hundreds of its smallest steps. Counted and
+/// not timed, so that a busy machine changes nothing.
+async fn work_of(inn: &Inn, app: &Router, writes: Vec<RecordWrite>) -> u64 {
+    let steps = Arc::new(AtomicU64::new(0));
+    // Any of the connections may get the batch, so all of them count.
+    let mut all = Vec::new();
+    while all.len() < inn.db.options().get_max_connections() as usize {
+        all.push(inn.db.acquire().await.unwrap());
+    }
+    for connection in &mut all {
+        let steps = steps.clone();
+        let mut handle = connection.lock_handle().await.unwrap();
+        handle.set_progress_handler(100, move || {
+            steps.fetch_add(1, Ordering::Relaxed);
+            true
+        });
+    }
+    drop(all);
+    batch(app, writes).await.unwrap();
+    steps.load(Ordering::Relaxed)
+}
+
+/// Nobody else can write while something is deleted.
+#[tokio::test]
+async fn deleting_takes_only_as_much_work_as_there_is_to_delete() {
+    const MESSAGES: u64 = 2000;
+    let (inn, app, _) = two_users().await;
+    let [story, other] = [(); 2].map(|()| Uuid::new_v4());
+    let writes = vec![chat(story, 0, 1), chat(other, 0, 1)];
+    batch(&app, writes).await.unwrap();
+    for chat in [story, other] {
+        sqlx::query(
+            "WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?2)
+             INSERT INTO records
+             (user_id, id, collection, parent_id, version, seq, position, blob, updated_at)
+             SELECT user_id, randomblob(16), 'message', id, 1, last + i, last + i, blob, 0
+             FROM n, records, (SELECT max(seq) AS last FROM records) WHERE id = ?1",
+        )
+        .bind(chat)
+        .bind(MESSAGES as i64)
+        .execute(&inn.db)
+        .await
+        .unwrap();
+    }
+
+    // Many small ones in a large account.
+    let some: Vec<Uuid> =
+        sqlx::query_scalar("SELECT id FROM records WHERE parent_id = ? LIMIT 100")
+            .bind(other)
+            .fetch_all(&inn.db)
+            .await
+            .unwrap();
+    let writes = some.iter().map(|id| below(other, delete(*id, 1))).collect();
+    let work = work_of(&inn, &app, writes).await;
+    assert!(work < 100 * 20, "{work} for 100 messages");
+
+    // One large one.
+    let work = work_of(&inn, &app, vec![delete_chat(story, 1)]).await;
+    assert!(work < MESSAGES * 10, "{work} for {MESSAGES} messages");
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM records WHERE blob IS NOT NULL")
+        .fetch_one(&inn.db)
+        .await
+        .unwrap();
+    assert_eq!(left as u64, 1 + MESSAGES - 100);
 }
 
 #[tokio::test]

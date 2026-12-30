@@ -29,6 +29,17 @@ use crate::{
 /// A page stops early once its records add up to this many bytes.
 const MAX_PAGE_BYTES: usize = 4 << 20;
 
+/// Starts a query with `tree`: the record `?2` of the user `?1` and everything below it.
+/// UNION drops repeats, so records that point at each other end the search. CROSS JOIN
+/// makes SQLite look up what is below each one. Left to choose, it reads all of the user's
+/// records for each.
+macro_rules! tree {
+    () => {
+        "WITH RECURSIVE tree (id) AS (SELECT ?2 UNION SELECT records.id \
+             FROM tree CROSS JOIN records ON records.user_id = ?1 AND parent_id = tree.id) "
+    };
+}
+
 /// One user's records. All queries on these tables live in this file, and
 /// each is limited to `self.user`.
 pub struct Store {
@@ -189,12 +200,11 @@ impl Store {
             .await?;
             return old.map_or(Ok(()), |old| keys.check_replace(old));
         }
-        let old: Vec<Uuid> = sqlx::query_scalar(
-            "WITH RECURSIVE tree (id) AS (SELECT ?2 UNION SELECT records.id \
-                 FROM records JOIN tree ON records.user_id = ?1 AND parent_id = tree.id) \
-             SELECT DISTINCT substr(blob, 2, 16) FROM records \
-             WHERE user_id = ?1 AND id IN tree AND blob IS NOT NULL",
-        )
+        let old: Vec<Uuid> = sqlx::query_scalar(concat!(
+            tree!(),
+            "SELECT DISTINCT substr(blob, 2, 16) FROM records \
+                 WHERE user_id = ?1 AND id IN tree AND blob IS NOT NULL",
+        ))
         .bind(self.user)
         .bind(write.id)
         .fetch_all(db)
@@ -290,26 +300,24 @@ impl Store {
         id: Uuid,
         seq: i64,
     ) -> Result<i64, ApiError> {
-        // UNION drops repeats, so records that point at each other end the search.
-        sqlx::query(
-            "DELETE FROM blobs WHERE user_id = ?1 AND record_id IN ( \
-                 WITH RECURSIVE tree (id) AS (SELECT ?2 UNION SELECT records.id \
-                     FROM records JOIN tree ON records.user_id = ?1 AND parent_id = tree.id) \
-                 SELECT id FROM tree)",
-        )
+        sqlx::query(concat!(
+            tree!(),
+            "DELETE FROM blobs WHERE user_id = ?1 AND record_id IN tree",
+        ))
         .bind(self.user)
         .bind(id)
         .execute(&mut *db)
         .await?;
-        let done = sqlx::query(
-            "WITH RECURSIVE tree (id) AS (SELECT ?2 UNION SELECT records.id \
-                 FROM records JOIN tree ON records.user_id = ?1 AND parent_id = tree.id) \
-             UPDATE records SET version = version + 1, seq = ?3 + below.n, blob = NULL, \
+        // The plus keeps SQLite from walking through all of the user's records in the
+        // order of `seq` to find these.
+        let done = sqlx::query(concat!(
+            tree!(),
+            "UPDATE records SET version = version + 1, seq = ?3 + below.n, blob = NULL, \
              updated_at = ?4 \
-             FROM (SELECT id, row_number() OVER (ORDER BY seq) AS n FROM records \
+             FROM (SELECT id, row_number() OVER (ORDER BY +seq) AS n FROM records \
                    WHERE user_id = ?1 AND id IN tree AND blob IS NOT NULL) AS below \
              WHERE records.user_id = ?1 AND records.id = below.id",
-        )
+        ))
         .bind(self.user)
         .bind(id)
         .bind(seq)
