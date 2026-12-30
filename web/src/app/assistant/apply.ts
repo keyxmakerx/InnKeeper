@@ -167,7 +167,14 @@ export function standing(content: Content, { what, target, title }: Field): stri
 
 /** Puts one part in its place, and touches nothing else. */
 export const keep = (content: Content, field: Field): Content =>
-  put(content, field, field.before, field.text);
+  isThere(content, field) ? content : put(content, field, field.before, field.text);
+
+/** It was saved, and only the word that it was got lost. */
+function isThere(content: Content, { what, target, id, text }: Field): boolean {
+  if (target) return false;
+  const same = (one: { id: string; text: string }) => one.id === id && one.text === text;
+  return what === "section" ? "sections" in content && content.sections.some(same) : what === "opening" && openingsOf(content).some(same);
+}
 
 /** Takes a kept part out again, unless it has changed since. */
 export function takeBack(content: Content, field: Field): Content {

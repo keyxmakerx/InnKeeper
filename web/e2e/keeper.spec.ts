@@ -543,7 +543,6 @@ for (const size of ["computer", "phone"] as const) {
   test(`a new scene comes with two events, covered until the person looks, on a ${size}`, async ({ page }) => {
     await page.setViewportSize(sizes[size]);
     await enter(page);
-    await page.evaluate(() => (location.hash = "#/collection"));
     await button(page, "Ask Keeper").click();
     const quay = {
       kind: "scene",
@@ -596,7 +595,6 @@ for (const size of ["computer", "phone"] as const) {
   test(`each part can be read while Keeper writes the next, and stays where it is, on a ${size}`, async ({ page }) => {
     await page.setViewportSize(sizes[size]);
     await enter(page);
-    await page.evaluate(() => (location.hash = "#/collection"));
     await button(page, "Ask Keeper").click();
     const names = ["Wren Ash", "Tolly Marsh", "Hesper Vane"];
     const sections = [

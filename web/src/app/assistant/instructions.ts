@@ -51,6 +51,7 @@ const STYLE =
  * lines, openings and scenes, so do not change one of them alone. */
 const FULL = `A new character gets every part. The wish is a promise: everything it says stays in, cheerful stays cheerful, frightening stays frightening, dull stays dull. "I", "me" and "my" in it mean {{user}}: "my wife" is {{user}}'s wife.
 One to three plain sentences a part, more only if the wish says more. Nothing twice, still true next month. Never use the words of these instructions in the text.
+Line: who they are.
 Age: a number.
 Profile: who they are to {{user}}, if the wish says so. What they do, where, with whom.
 Appearance: what a stranger sees, head to foot.

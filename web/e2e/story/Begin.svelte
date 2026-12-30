@@ -13,6 +13,7 @@
   import Button from "../../src/ui/Button.svelte";
 
   let { data }: { data: Data } = $props();
+  $effect(() => void Object.assign(window, { data }));
 
   async function begin(crowd = 0) {
     const records = await storyRecords(crowd);

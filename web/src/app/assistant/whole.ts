@@ -1,4 +1,5 @@
 /** Whether somebody whom an AI drafted can be played as they are. */
+import type { Field } from "./apply";
 import type { Draft, Wanted } from "./drafts.svelte";
 import { isSameTitle } from "./tidy";
 
@@ -21,6 +22,8 @@ export function meansOther({ line, sections }: Pick<Wanted, "line" | "sections">
   return meant.length === 1 ? meant[0] : undefined;
 }
 
+/** What stands under their name everywhere, and all that others in a story hear of them at first. */
+export const LINE = "the line";
 const PARTS = ["Profile", "Appearance", "Personality", "Background", "Way of talking"];
 
 /** Names of the parts that a character still needs. Secrets and traits they can do without.
@@ -29,5 +32,7 @@ export function lackingIn({ kind, isNew, fields, decided }: Draft): string[] {
   if (kind !== "character" || !isNew) return [];
   const all = [...fields, ...decided];
   const sections = PARTS.filter((title) => !all.some((one) => one.what === "section" && isSameTitle(one.title, title)));
-  return all.some(({ what }) => what === "examples") ? sections : [...sections, "example lines"];
+  const has = (what: Field["what"]) => all.some((one) => one.what === what);
+  // One that the person threw away stays among them, and is not asked for again.
+  return [...(has("line") ? [] : [LINE]), ...sections, ...(has("examples") ? [] : ["example lines"])];
 }

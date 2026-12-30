@@ -10,7 +10,10 @@
   import Asking from "./Asking.svelte";
   import ClearCard from "./ClearCard.svelte";
   import DraftCard from "./DraftCard.svelte";
+  import type { Draft } from "./drafts.svelte";
   import FoundList from "./FoundList.svelte";
+  import type { Handover } from "./handover.svelte";
+  import HandoverLine from "./HandoverLine.svelte";
   import { AGES, ideasFor } from "./links";
   import { NAME } from "./name";
   import { type Idea, moreFor } from "./more";
@@ -20,8 +23,8 @@
   import { wordsFor } from "./waiting";
   import WhoYouAre from "./WhoYouAre.svelte";
 
-  type Props = { talk: Talk; pictures: Pictures; screen: Screen };
-  let { talk, pictures, screen }: Props = $props();
+  type Props = { talk: Talk; pictures: Pictures; handover: Handover; screen: Screen };
+  let { talk, pictures, handover, screen }: Props = $props();
 
   /** On a phone it covers the page that a link leads to. */
   const visited = () => {
@@ -50,6 +53,16 @@
     }
     return all;
   });
+
+  /** What stands on the page of a new story has no card here. One line leads there, where
+   * something of it was written last. */
+  const lineOf = (draft: Draft) => {
+    const scene = handover.pageOf(draft);
+    if (!scene) return undefined;
+    const all = [...talk.said.flatMap(({ drafts }) => drafts), ...talk.coming];
+    const isLast = draft === all.findLast((one) => handover.pageOf(one) === scene);
+    return { scene, isLast };
+  };
 
   /** Nothing if the AI has a question of its own with answers to press. */
   const more = $derived.by(() => {
@@ -146,7 +159,10 @@
             {/if}
             {#if one.published.length}<PublishedList published={one.published} onvisit={visited} />{/if}
             {#each cards as draft (draft)}
-              <div data-draft={draft.ref}><DraftCard {talk} {pictures} {draft} onvisit={visited} /></div>
+              {const line = $derived(lineOf(draft))}
+              {#if !line}
+                <div data-draft={draft.ref}><DraftCard {talk} {pictures} {draft} onvisit={visited} /></div>
+              {:else if line.isLast}<HandoverLine scene={line.scene} onopen={() => handover.open(line.scene)} />{/if}
             {/each}
             {#each one.clearings as card, at (at)}
               <ClearCard {talk} data={talk.data} {card} onvisit={visited} />

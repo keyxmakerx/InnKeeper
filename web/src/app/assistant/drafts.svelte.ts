@@ -2,12 +2,14 @@ import { EngineError, newPiece, openScene } from "../../engine";
 import { SavedError } from "../../engine/saved";
 import type { Book } from "../../protocol/Book";
 import type { BuiltInKind } from "../../protocol/BuiltInKind";
+import type { LibraryLevel } from "../../protocol/LibraryLevel";
 import type { Piece } from "../../protocol/Piece";
 import type { Reader } from "../../protocol/Reader";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Scene } from "../../protocol/Scene";
 import type { Shows } from "../../protocol/Shows";
 import { standFor } from "../characters/homes";
+import { numberedFace } from "../characters/faces";
 import { newPersona } from "../characters/personas";
 import { isPersonality } from "../characters/traits";
 import { whyNot } from "../characters/story/words";
@@ -15,6 +17,7 @@ import { besideCast } from "../chat/begin";
 import { inTurnFor } from "../chat/one-by-one";
 import { Story } from "../chat/story.svelte";
 import type { Data } from "../data";
+import { painted as places } from "../home/painted";
 import { GROWN, isWrittenYoung } from "./ages";
 import {
   type Aging,
@@ -147,6 +150,13 @@ export class Draft {
   madeUp = $state("");
   /** The person said who they are to them. */
   knowsYou = $state(false);
+  /** Which of our paintings the person picked: a face by its number, or the place of a scene by
+   * its word, until it is the picture. Only a press on the page of a new story sets it. */
+  painted = $state<string | undefined>();
+  /** For a scene: whom the person wants to play, by id. The same. */
+  plays = $state<string | undefined>();
+  /** As it was when the draft began, and with it what the person pressed that is no part. */
+  start = $state.raw() as Content;
   /** Why the last part was not saved. */
   problem = $state("");
   /** Parts that were decided before the page was opened anew. Their texts are not here. */
@@ -159,13 +169,13 @@ export class Draft {
     public ref: string,
     readonly collection: ThingKind,
     readonly kind: NewKind | undefined,
-    /** As it was when the draft began. */
-    readonly start: Content,
+    start: Content,
     /** The change counts only in this story, and the original stays. */
     readonly only: { id: string; name: string } | undefined = undefined,
     /** Holds only the ages of its people. */
     readonly ofAges = false,
   ) {
+    this.start = start;
     this.exists = !this.isNew;
     if (collection === "scene") this.cast = (start as Scene).cast.map(({ piece }) => piece);
   }
@@ -216,6 +226,8 @@ export class Draft {
       arrived: [...this.arrived],
       ...(this.madeUp ? { madeUp: this.madeUp } : {}),
       ...(this.forScene ? { forScene: this.forScene } : {}),
+      ...(this.painted ? { painted: this.painted } : {}),
+      ...(this.plays ? { plays: this.plays } : {}),
     };
   }
 
@@ -231,6 +243,9 @@ export class Draft {
     draft.oldLine = kept.line ?? undefined;
     draft.madeUp = kept.madeUp ?? "";
     draft.forScene = kept.forScene;
+    const isOurs = kept.collection === "scene" ? places.some(({ id }) => id === kept.painted) : numberedFace(kept.painted);
+    draft.painted = isOurs ? kept.painted : undefined;
+    draft.plays = kept.plays;
     for (const one of kept.names) draft.names.add(one);
     // If nobody can say what Keeper knew, it may have been anything. Something that is not
     // there keeps it out of every story until the person decides.
@@ -611,6 +626,65 @@ export class Drafts {
     this.set(draft, id, (one) => (one.state || one.shows === undefined ? one : { ...one, shows }));
   }
 
+  /** Puts everybody and all lore of a scene in place, where that failed before. */
+  gather(scene: Draft): Promise<void> {
+    return this.inQueue(scene, async () => {
+      await this.bringTogether();
+      await this.bringLore();
+    });
+  }
+
+  /** They looked at it, and it is right as it is. From now on it is their own word. */
+  agree(draft: Draft, id: string): void {
+    this.set(draft, id, (one) => (one.state ? one : { ...one, own: true }));
+  }
+
+  /** The age of somebody who is not kept yet. */
+  setAge(draft: Draft, age: number): void {
+    const text = String(age);
+    const there = draft.fields.find(({ what }) => what === "age");
+    if (there) this.set(draft, there.id, ({ state: _, again: __, ...one }) => ({ ...one, text, own: true }));
+    else draft.fields = [...draft.fields, { id: crypto.randomUUID(), what: "age", title: "", before: "", text, own: true }];
+  }
+
+  /** How open a new scene is. It is no part of the draft, because no AI has a say in it. */
+  setLevel(scene: Draft, level: LibraryLevel | null): Promise<void> {
+    return this.inQueue(scene, async () => {
+      if (scene.exists) await this.changePlace(placeOf(scene), (now) => ({ ...now, level }));
+      scene.start = { ...(scene.start as Scene), level };
+    });
+  }
+
+  /** The picture is uploaded, and belongs to somebody who is kept. Gives the one before. */
+  async wear(draft: Draft, picture: string | null): Promise<string | null> {
+    let old: string | null = null;
+    await this.inQueue(draft, async () => {
+      const now = (await this.read(draft)) as Piece;
+      old = now.picture;
+      await this.write(draft, { ...now, picture });
+      draft.start = { ...(draft.start as Piece), picture };
+      draft.painted = undefined;
+    });
+    return old;
+  }
+
+  /** Somebody whom the person had before stays out of a new scene. */
+  leaveOut(scene: Draft, id: string): Promise<void> {
+    if (!scene.exists) {
+      this.withoutPeople(scene, id);
+      return Promise.resolve();
+    }
+    return this.inQueue(scene, () => this.changePlace(placeOf(scene), (now) => withoutPerson(now, id)));
+  }
+  /** And is in it again. */
+  bringBack(scene: Draft, { id, name }: { id: string; name: string }): Promise<void> {
+    if (scene.exists) return this.inQueue(scene, () => this.changePlace(placeOf(scene), (now) => withPeople(now as Scene, [id])));
+    const there = scene.fields.find(({ what, state }) => what === "cast" && !state);
+    if (there) this.set(scene, there.id, (one) => ({ ...one, text: `${one.text}, ${name}`, people: [...(one.people ?? []), id] }));
+    else scene.fields = [...scene.fields, { id: crypto.randomUUID(), what: "cast", title: "", before: "", text: name, people: [id] }];
+    return Promise.resolve();
+  }
+
   /** Keeps what stands there and puts the new text after it. Saved only by `keep`. */
   addTo(draft: Draft, id: string): void {
     const field = draft.fields.find((one) => one.id === id);
@@ -643,17 +717,17 @@ export class Drafts {
   }
 
   /** Nothing happens by itself in this scene after all. */
-  async leaveOutEvents(scene: Draft): Promise<void> {
+  async leaveOutEvents(scene: Draft, events = this.eventsOn(scene)): Promise<void> {
     // The last one first, so that none waits for one that is gone.
-    for (const event of this.eventsOn(scene).toReversed()) {
+    for (const event of events.toReversed()) {
       const kept = event.fields.filter(({ state }) => state === "kept");
       // Its name last, or it could not be without.
       for (const { id } of kept.toSorted((one, two) => Number(one.what === "name") - Number(two.what === "name"))) await this.undo(event, id);
       if (!event.problem) for (const { id } of event.fields) this.throwAway(event, id);
     }
   }
-  async bringEvents(scene: Draft): Promise<void> {
-    for (const event of this.eventsOn(scene)) {
+  async bringEvents(scene: Draft, events = this.eventsOn(scene)): Promise<void> {
+    for (const event of events) {
       for (const { id, state } of event.fields) if (state === "gone") await this.undo(event, id);
       if (scene.exists && !event.careful) await this.keepAll(event);
     }
@@ -834,18 +908,19 @@ export class Drafts {
   forget(id: string): Draft | undefined {
     const own = this.all.find((one) => one.id === id);
     if (own) this.drop(own);
-    for (const draft of this.all) {
-      if (!draft.fields.some(({ people }) => people?.includes(id))) continue;
-      draft.fields = draft.fields.flatMap((one) => {
-        if (!one.people?.includes(id)) return [one];
-        const people = one.people.filter((it) => it !== id);
-        const names = one.text.split(", ");
-        const at = one.people.indexOf(id);
-        const text = names.length === one.people.length ? names.filter((_, one) => one !== at).join(", ") : one.text;
-        return people.length ? [{ ...one, people, text }] : [];
-      });
-    }
+    for (const draft of this.all) this.withoutPeople(draft, id);
     return own;
+  }
+  private withoutPeople(draft: Draft, id: string): void {
+    if (!draft.fields.some(({ people }) => people?.includes(id))) return;
+    draft.fields = draft.fields.flatMap((one) => {
+      if (!one.people?.includes(id)) return [one];
+      const people = one.people.filter((it) => it !== id);
+      const names = one.text.split(", ");
+      const at = one.people.indexOf(id);
+      const text = names.length === one.people.length ? names.filter((_, one) => one !== at).join(", ") : one.text;
+      return people.length ? [{ ...one, people, text }] : [];
+    });
   }
 
   /** Looks again who is in the scenes, after something was saved. */
@@ -1216,6 +1291,8 @@ const plainName = (name: string) => name.trim().toLocaleLowerCase().replace(/^(?
 export const isSame = (one: string, two: string) => plainName(one) === plainName(two);
 
 /** Whether one name is the other with something left out. “Tom's son” is not Tom. */
+const placeOf = ({ id, title }: Draft): Joins => ({ id, name: title, what: "scene" });
+
 /** Nobody is asked about it any more. */
 export const isThrownAway = ({ fields, decided }: Draft): boolean => {
   const all = [...fields, ...decided];

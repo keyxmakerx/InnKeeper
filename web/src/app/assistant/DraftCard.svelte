@@ -10,14 +10,14 @@
   import { stretches } from "../characters/hidden";
   import HowItShows from "../characters/HowItShows.svelte";
   import Shown from "../characters/Shown.svelte";
-  import { GROWN, isDraftedYoung } from "./ages";
-  import { type Field, STARTS_WITH } from "./apply";
+  import { STARTS_WITH } from "./apply";
   import { type Draft as Drafted, labelOf } from "./drafts.svelte";
   import { STARTS_AFTER } from "./events";
   import { NAME } from "./name";
+  import { isCarefulWith, needsLook, notesOn, shorterIn, stands } from "./notes";
   import { forPerson } from "./you";
   import { LEVEL_NAMES } from "./ownwords";
-  import { givenAway, losesMost, sayYou, shrinks, tellSecrets, worthSaying } from "./tidy";
+  import { givenAway, shrinks, tellSecrets, worthSaying } from "./tidy";
   import type { Talk } from "./talk.svelte";
 
   type Props = {
@@ -62,17 +62,11 @@
         (one.meant && !one.own) ||
         (one.what === "line" && secret !== undefined) ||
         (one.what === "memory" && one.known) ||
-        needsLook(one) ||
+        needsLook(draft, one) ||
         told.includes(one.id),
     );
     return new Set(those.map(({ id }) => id));
   });
-
-  /** An age that nothing says, or that what is written speaks against. A story counts as one
-   * for grown-ups by such ages. */
-  const needsLook = (one: Field) => Number(one.text) >= GROWN && (!!one.aging?.isGuess || isDoubtful(one));
-  const isDoubtful = ({ what, aging, own }: Field) =>
-    aging ? aging.isDoubtful : what === "age" && !own && isDraftedYoung(draft.start, draft.fields.flatMap(({ text, state }) => (state === "gone" ? [] : [text])));
 
   const fields = $derived(
     draft.fields.map((one): DraftField => {
@@ -88,62 +82,23 @@
         ...(state ? { state } : {}),
         ...(voicing || off || what === "moods" ? { fixed: true } : {}),
         ...(looked.has(id) ? { look: true } : {}),
-        ...((isCareful && risky.has(id)) || needsLook(one) ? { alone: true } : {}),
+        ...((isCareful && risky.has(id)) || needsLook(draft, one) ? { alone: true } : {}),
       };
     }),
   );
   /** Long parts are folded, and one press keeps them all, so what was made up is said first. */
   const isMadeUp = $derived(!draft.exists && draft.kind === "character" && draft.fields.some(({ state }) => !state));
-  const names = (those: readonly Field[]) => those.map((one) => `“${labelOf(one)}”`).join(", ");
   const undecided = $derived(draft.fields.filter(({ state }) => !state));
-  const again = $derived(undecided.filter((one) => one.again !== undefined));
-  const twins = $derived(undecided.filter(({ twin }) => twin));
-  /** For whom the AI wanted them, and who reads them instead. */
-  const wider = $derived(undecided.filter(({ meant, own }) => meant && !own));
-  const secret = $derived(givenAway(draft));
-  const saysYou = $derived(sayYou(draft).filter(({ state }) => !state));
-  const secretly = $derived(tellSecrets(draft).filter(({ what }) => what !== "line" || !secret));
   /** Each can be added to what stands there. */
-  const shorter = $derived(undecided.filter((one) => one.what === "section" && losesMost(one.before, one.text)));
-  const doubtful = $derived(undecided.filter((one) => isDoubtful(one) && Number(one.text) >= GROWN));
+  const shorter = $derived(shorterIn(draft));
   const left = $derived(worthSaying(draft, talk.asked));
-  const stands = (words: typeof left) => words.map(({ word, parts }) => `“${word}” still stands in ${listed.format(parts)}.`).join(" ");
   const loose = $derived(left.filter(({ locked }) => !locked));
   const listed = new Intl.ListFormat("en", { type: "conjunction" });
   /** What each AI that writes gets, whichever service it is. */
   const everywhere = $derived(undecided.filter(({ what }) => what === "level" || what === "note"));
   const voices = $derived(draft.fields.filter(({ voicing, state }) => voicing && state !== "gone"));
-  /** Voices alone hold nothing that a trick could smuggle in. */
-  const isCareful = $derived(draft.careful && draft.fields.some(({ voicing }) => !voicing));
-  const note = $derived(
-    [
-      talk.hasNamesake(draft) && "You already have one with this name. Keeping this makes another, and the one in your stories stays as it is.",
-      ...wider.map(
-        ({ title, meant, reader }) =>
-          `${NAME} meant the text of “${title}” only for ${meant === "narrator" ? "the narrator" : "this character and the narrator"}, but ${reader === "everyone" ? "every AI in the story" : "this character’s AI"} reads that section.`,
-      ),
-      secret && `The line may give away what stands in “${secret}”. Every AI in the story reads the line.`,
-      saysYou.length > 0 &&
-        `${names(saysYou)} says “you”, which an AI that plays them may read as itself. To mean yourself, write {{user}} there.`,
-      secretly.length > 0 &&
-        `${names(secretly)} may tell a secret, and every AI in the story reads that.`,
-      left.length > 0 && `${stands(left)} An AI in the story reads that too.`,
-      doubtful.length > 0 && `What is written here speaks of a child or somebody young. Look whether ${names(doubtful)} fits.`,
-      shorter.length > 0 && `The new text of ${names(shorter)} leaves out most of what stands there now.`,
-      again.length > 0 &&
-        `${NAME} wrote ${names(again)} again. Your own words stay. Throw them away to see what it wrote.`,
-      twins.length > 0 &&
-        `There already is a section called ${[...new Set(twins.map((one) => (one.what === "trait" ? "“Personality”" : names([one]))))].join(", ")} that no AI may read. Keeping this adds another.`,
-      draft.marked &&
-        `${NAME} knew of other things of yours when it wrote this. Before you publish or share it, check it for anything private.`,
-      draft.borrowed &&
-        `${NAME} had seen what others published when it wrote this. Before you publish it, check that it does not copy them.`,
-      isCareful &&
-        `${NAME} had read text by others, which can hold tricks. So read each part before you keep it.`,
-    ]
-      .filter(Boolean)
-      .join(" ") || undefined,
-  );
+  const isCareful = $derived(isCarefulWith(draft));
+  const note = $derived(notesOn(draft, { asked: talk.asked, hasNamesake: talk.hasNamesake(draft) }).map(({ text }) => text).join(" ") || undefined);
 
   function decide(field: DraftField) {
     const { drafts } = talk;
@@ -223,7 +178,7 @@
   /** One press for somebody who is meant for no story yet, unless a part needs a look of its own. */
   const canBegin = $derived(
     talk.canBegin && !draft.coming && draft.kind === "character" && !draft.exists && !draft.writing && !draft.goes && !goesInto.length && !draft.borrowed &&
-      !isCareful && undecided.length > 0 && !undecided.some((one) => looked.has(one.id) || needsLook(one)),
+      !isCareful && undecided.length > 0 && !undecided.some((one) => looked.has(one.id) || needsLook(draft, one)),
   );
   async function keepAndBegin() {
     await talk.drafts.keepAll(draft);

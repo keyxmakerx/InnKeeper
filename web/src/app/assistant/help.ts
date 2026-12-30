@@ -10,7 +10,7 @@ import { NAME } from "./name";
  */
 export const TOPICS = {
   begin:
-    "A story needs an AI first: “AI services” is the page for that, unless whoever runs this server offers one. Then there are four ways, all on the start page or in the collection: one of the stories that come with the app, a new story of one's own, “Begin a story” in what is open in the collection, or a chat brought in from SillyTavern. Before the first message the person picks whom they play and how it begins.",
+    "A story needs an AI first: “AI services” is the page for that, unless whoever runs this server offers one. Then there are four ways, all on the start page or in the collection: one of the stories that come with the app, a new story of one's own, “Begin a story” in what is open in the collection, or a chat brought in from SillyTavern. A new story that this assistant writes comes on a page of its own, with its people, faces to pick, how it begins and how open it is. “Begin” there keeps all of it and starts. If the page was closed, “Open the page” in the assistant's window opens it again. Before the first message the person picks whom they play and how it begins.",
   stories:
     "Stories are on the start page. There the person can rename one, put it in a folder, pin it, put it in the archive, save it as text or delete it. The page of a story has its people, situation, world, rules, events, narrator and how it begins. “Turns and settings” while playing leads there with “Change the story and its people”. Changes on that page save by themselves, and Undo takes them back.",
   playing:

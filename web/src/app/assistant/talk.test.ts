@@ -822,7 +822,7 @@ test("an answer that the person ends sends nothing more, and leaves what it has 
 
 test("asking for the same again and again ends the answer with what is on the screen", async () => {
   const talk = begin();
-  ai.moves = Array.from({ length: 20 }, () => ({ draft: { kind: "character", name: "Odile", age: 40, ...WHOLE } }));
+  ai.moves = Array.from({ length: 20 }, () => ({ draft: { kind: "character", name: "Odile", line: "Rows.", age: 40, ...WHOLE } }));
   await talk.send("Make two people, Odile first");
   expect(ai.asked).toHaveLength(3);
   expect(ai.results).toEqual([{ problem: "You did exactly that already. Answer the person now." }]);

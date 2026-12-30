@@ -235,7 +235,7 @@ export const TOOLS: readonly ToolDefinition[] = [
       },
       name: TEXT,
       made_up: { type: "string", description: "For something new: what you made up that they should know first, one short sentence, such as: She has a brother at sea." },
-      line: { type: "string", description: "What any stranger could know of it, in one line. Every AI in the story reads it, so never hint at what is hidden." },
+      line: { type: "string", description: "What any stranger could know, in one line. Every AI in the story reads it, so never hint at what is hidden." },
       age: { type: "integer" },
       sections: {
         type: "array",

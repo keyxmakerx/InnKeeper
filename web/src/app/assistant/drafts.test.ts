@@ -714,13 +714,18 @@ test("an age inside a section goes to the age, and one in words is sent back", a
   // Who reads it is no part of the text, and example lines have their own place.
   expect(tidied({ sections: [{ title: "Background", text: "Background (character): Born at sea." }] }).sections).toMatchObject([{ title: "Background", text: "Born at sea." }]);
   expect(tidied({ sections: [{ title: "Example lines", text: "Ada: “Come in.”" }] })).toMatchObject({ examples: "Ada: “Come in.”", sections: [] });
+  // The same for an opening, unless there is another one.
+  const opening = [{ title: "Opening", text: "She waves." }];
+  expect(tidied({ sections: opening })).toMatchObject({ opening: { title: "", text: "She waves." }, sections: [] });
+  expect(tidied({ opening: { title: "Fog", text: "She waves." }, sections: opening })).toMatchObject({ opening: { title: "Fog", text: "She waves." }, sections: [] });
+  expect(tidied({ opening: { title: "Fog", text: "She rows." }, sections: opening })).toMatchObject({ opening: { text: "She rows." }, sections: opening });
   // What it is stands in the form and says nothing.
   expect(tidied({ sections: [{ title: "Kind", text: "Character" }, { title: "Kind", text: "To cats." }] }).sections).toMatchObject([{ title: "Kind", text: "To cats." }]);
   expect(tidied({ traits: [{ name: "32" }, { name: "Blunt" }], sections: [] } as never)).toMatchObject({ age: "32", traits: [{ name: "Blunt" }] });
   // Two that differ both stay.
   expect(tidied({ age: "40", sections: profile("Age: 52") })).toMatchObject({ age: "40", sections: profile("Age: 52") });
   expect(tidied({ sections: profile("Age: under 18") })).toMatchObject({ age: undefined, sections: profile("Age: under 18") });
-  ai.moves = [{ draft: { kind: "character", name: "Odile", ...WHOLE, age: "Fifty." } }, { draft: { ref: "draft-1", age: 50 } }, "Here."];
+  ai.moves = [{ draft: { kind: "character", name: "Odile", line: "Rows.", ...WHOLE, age: "Fifty." } }, { draft: { ref: "draft-1", age: 50 } }, "Here."];
   await talk.send("Make a character called Odile");
   expect(said(0)).toContain("The age has to be a number");
   expect(ai.asked).toHaveLength(2);
@@ -736,7 +741,7 @@ test("trigger words for a scene are left out without a word", async () => {
 
 test("what a tool gave back is not shown as an answer", async () => {
   const answer = JSON.stringify({ draft: "draft-1", note: "The person sees it." });
-  ai.moves = [{ draft: { kind: "character", name: "Odile", ...WHOLE, age: 50 } }, answer];
+  ai.moves = [{ draft: { kind: "character", name: "Odile", line: "Rows.", ...WHOLE, age: 50 } }, answer];
   await talk.send("Make a character called Odile");
   expect(drafted().title).toBe("Odile");
   expect(talk.said.at(-1)!.text).toBe("");
@@ -1741,7 +1746,7 @@ test("four people without names are four, also when they are told again", async 
 
 test("what a scene says of how its people look and are is left to their own cards", async () => {
   const situation = { title: "Situation", text: "Dust." };
-  ai.moves = [{ draft: { kind: "scene", name: "The Farm", cast: ["Silas"], ...WHOLE, sections: [situation, ...WHOLE.sections] } }, { draft: { kind: "character", name: "Silas", age: 58, ...WHOLE } }];
+  ai.moves = [{ draft: { kind: "scene", name: "The Farm", cast: ["Silas"], ...WHOLE, sections: [situation, ...WHOLE.sections] } }, { draft: { kind: "character", name: "Silas", line: "Farms alone.", age: 58, ...WHOLE } }];
   await talk.send("Make a scene on a farm");
   expect(talk.drafts.all[0]!.fields.filter(({ what }) => what === "section").map(({ title }) => title)).toEqual(["Situation"]);
   expect(lackingIn(talk.drafts.all[1]!)).toEqual([]);
@@ -1814,7 +1819,7 @@ test("a scene that was left without a name is asked back for one", async () => {
 
 test("a section that only says its own title again is an empty one", async () => {
   const sections = WHOLE.sections.map((one, at) => (at ? one : { ...one, text: `**${one.title}**` }));
-  ai.moves = [{ draft: { kind: "character", name: "Vera", age: 40, ...WHOLE, sections } }, "Here."];
+  ai.moves = [{ draft: { kind: "character", name: "Vera", line: "Mends nets.", age: 40, ...WHOLE, sections } }, "Here."];
   await talk.send("Make me a character");
   expect(drafted().fields.some(({ title }) => title === WHOLE.sections[0]!.title)).toBe(false);
   expect(ai.sent).toContain(`Draft what is missing with their refs: Vera, ref draft-1 (${WHOLE.sections[0]!.title})`);
@@ -1930,6 +1935,28 @@ test("somebody thin is asked back for what is missing, once, and becomes whole",
   ai.moves = [{ draft: { ref: "draft-2", age: 41 } }];
   await talk.send("A year older");
   expect(ai.asked).toHaveLength(4);
+});
+
+test("somebody new without the line that says who they are is asked back for it", async () => {
+  const { line: _, ...rest } = thin;
+  ai.moves = [{ draft: { ...rest, ...WHOLE } }, "Here she is.", { draft: { ref: "draft-1", line: "Mends nets on the quay." } }];
+  await talk.send("Make me somebody who mends nets");
+  expect(said(0)).toContain("Missing: the line.");
+  expect(ai.sent).toContain("Vera, ref draft-1 (the line). Each is a section of exactly that title, but the line goes into line, one sentence");
+  expect(part(drafted(), "line").text).toBe("Mends nets on the quay.");
+  expect(lackingIn(drafted())).toEqual([]);
+  expect(ai.moves).toEqual([]);
+});
+
+test("a line that the person threw away is not asked for again", async () => {
+  ai.moves = [{ draft: { ...thin, ...WHOLE } }, "Here she is."];
+  await talk.send("Make me somebody who mends nets");
+  talk.drafts.throwAway(drafted(), part(drafted(), "line").id);
+  expect(lackingIn(drafted())).toEqual([]);
+  ai.moves = [{ draft: { ref: "draft-1", age: 41 } }, "Done."];
+  await talk.send("A year older");
+  expect(JSON.stringify(ai.asked)).not.toContain("(the line)");
+  expect(JSON.stringify(ai.asked)).not.toContain("Missing:");
 });
 
 test("a name that the person wrote on the card is told to no AI, also while parts are missing", async () => {

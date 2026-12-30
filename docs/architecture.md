@@ -2129,6 +2129,35 @@ same assistant with the open card in view.
   answer it is gone. Then the call runs, and the same card takes its place, so that
   nothing moves and what was opened stays open. Changes of what exists, and events, show
   only at the end.
+- **A new story is handed over on a page of its own** (`handover.svelte.ts`, with the
+  parts of the page in `start/`). It opens by itself, once, when the assistant writes a
+  new scene with somebody new in it while no story is open. All that belongs to the scene
+  stands on it instead of on cards, and one line in the assistant's window opens it again.
+  After text by others there is no such page, and the cards stay.
+  - It is only another view of the same drafts, so a lock or a reload loses nothing. What
+    the person picks there is kept in the conversation, locked like the rest: the number of
+    one of our faces or the word of one of our places (`painted`), and the id of the
+    persona they play (`plays`). Only a press writes these, no AI hears of them, and
+    anything that is not one of ours is ignored. A picture of their own is only in the
+    page's memory until it is kept, and the browser asks before a reload.
+  - The notes of the cards (`notes.ts`) stand with whoever they are about. What needs a
+    press of its own on a card needs one here too, before “Begin” or “Only keep it”.
+  - “Begin” keeps all of it and begins the story, step by step in an order that a second
+    press can go on with: whoever is kept is not made again, and neither is the story.
+    “Only keep it” begins nothing. Whoever is left out is neither in the scene nor saved.
+  - Before anything begins, the saved scene is read again: if somebody who stands on the page
+    is not in it, they are put back, or it says so and nothing begins.
+  - Each new person gets an `accent` that nobody else in the scene has, also not whoever is
+    played. The app picks it, no AI has a say, and the person can change it as always.
+  - How open the story is comes only from the person's press, as on every page.
+  - Without a picked place the scene gets the painted one that its name and its line clearly
+    speak of (`placeFor` in `home/painted.ts`), or none. Nothing hidden is looked at for it.
+  - One of our paintings that somebody picks, here or anywhere else in the app, is saved as
+    long as the longest of its kind (`evenly`), so its size does not tell which one it is.
+  - Whoever has a note that their text may tell a secret has a dot in the picture until they
+    were opened. “Begin” does not wait for that.
+  - Faces are offered from the parts and the age (`fittingFaces`). All of them are fetched
+    before one shows, so that the order of requests tells nobody who was picked or why.
 - A card says “you” for `{{user}}` only if every sentence of the text stays right with it,
   or else the name of whoever the person plays (`you.ts`).
 - **What it writes under Personality is not set to “a hint”**, as an empty one is, or

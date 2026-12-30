@@ -37,6 +37,7 @@ import { Voicings } from "./voicing.svelte";
 import type { Waiting } from "./waiting";
 import { isEmptied } from "./ownwords";
 import { inBrackets, isNobody, isPlainYes, offersToClear, wantsCleared, withoutLines } from "./words";
+import { LINE } from "./whole";
 
 /** One bubble on the screen. An answer is one or more: whatever comes later stands below
  * what is there, or it would push away what the person is about to press. */
@@ -436,6 +437,9 @@ export class Talk {
       }
       if (what === this.kept.what) return;
       const at = Math.max(Date.now(), this.kept.at + 1);
+      // It can be written and only the answer get lost. Then it is no newer one from elsewhere,
+      // which would take the place of all that is open here.
+      this.kept = { ...this.kept, at };
       const id = await data.save({ ...(this.kept.id && { id: this.kept.id }), collection: "settings", content: { ...JSON.parse(what), at } });
       // They started over meanwhile.
       if (desk !== this.desk) return data.remove(id);
@@ -1176,7 +1180,7 @@ function finishWith(gaps: readonly Gap[], isAgain: boolean, asked: string, writt
   const cast = scenes.length && `Draft the people of ${scenes.join(", ")} now, each as a whole character with a real name, and then its cast with its ref.`;
   const names = those("name");
   const name = names.length && `Draft a real name for ${names.join(", ")}, each with its ref.`;
-  const more = parts.length && `Draft what is missing with their refs: ${parts.join("; ")}. Each is a section of exactly that title, and example lines go into examples.`;
+  const more = parts.length && `Draft what is missing with their refs: ${parts.join("; ")}. Each is a section of exactly that title, ${gaps.some(({ part }) => part === LINE) ? "but the line goes into line, one sentence on who they are that gives no secret away, " : ""}and example lines go into examples.`;
   const age = ages.length && `Draft an age for ${ages.join(", ")}, each with its ref and a number that fits the rest.`;
   const [events, known] = [gaps.filter(({ what }) => what === "events"), gaps.filter(({ what }) => what === "known")];
   const happens = events.length && `Draft ${events.map(({ name, title }) => `“${title}”, ref ${name},`).join(" and ")} again with only two sections, titled ${EVENT_TITLES}. ${HAPPENS} The text of each tells it in two or three sentences, with the thing itself in them and never only “something” or “a secret”.`;
