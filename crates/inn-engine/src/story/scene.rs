@@ -1425,10 +1425,10 @@ impl<'a> Telling<'a> {
                 .filter(|line| !line.trim().is_empty())
                 .unwrap_or_else(|| called(piece)),
             (Some(only), None) if only.reader != Reader::Nobody => {
-                // Under a title of the user's own it may be what stands behind the event,
-                // which nobody there is to learn.
-                let title = only.title.expose();
-                let is_plain = title.trim().is_empty() || is_the_apps(title);
+                // Under any title but that of a new event, such as "Secrets", it may be what
+                // stands behind it, which nobody there is to learn.
+                let title = only.title.expose().trim();
+                let is_plain = title.is_empty() || title.eq_ignore_ascii_case("What happens");
                 if only.reader != Reader::Everyone && !is_plain {
                     return None;
                 }

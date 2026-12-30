@@ -827,6 +827,7 @@ fn an_event_is_there_only_while_it_runs() {
     };
     assert_eq!(titled("What happens"), line);
     assert_eq!(titled("The truth"), None, "it may be what stands behind it");
+    assert_eq!(titled("Secrets"), None);
     let mut off = story.clone();
     off.roleplay.books.clear();
     assert_eq!(begins(&off, Audience::Narrator), None);
