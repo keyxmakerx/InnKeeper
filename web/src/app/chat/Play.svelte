@@ -1219,7 +1219,7 @@
       onclose={() => (pictured = undefined)}
     />
   {/if}
-  <Nudges {playing} bind:open={nudging} />
+  <Nudges {playing} bind:open={nudging} onpick={() => log?.follow()} />
   <Beside
     {playing}
     bind:open={talking}
