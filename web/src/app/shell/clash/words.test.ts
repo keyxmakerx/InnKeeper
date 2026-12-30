@@ -44,6 +44,19 @@ test("values are shown in words", () => {
   );
 });
 
+test("when an event comes some time is never shown", () => {
+  const plan = (until: number) => ({ starts: [{ sometime: { since: 712, from: 10, until } }], lasts: 14 });
+  const said = valueText(plan(2513), () => undefined, "plan");
+  expect(said).toContain("Some time, by itself");
+  expect(said).not.toMatch(/712|10|2513/);
+  // Two devices with other numbers.
+  const { clashes } = compare({ plan: plan(20) }, { plan: plan(2513) }, { plan: plan(3513) });
+  expect(clashes.length).toBeGreaterThan(0);
+  for (const { path, here, there } of clashes) {
+    for (const one of [here, there]) expect(valueText(one, () => undefined, path.at(-1))).not.toMatch(/712|10|513/);
+  }
+});
+
 test("a secret wish is never shown", () => {
   const sam = { name: "Sam", limits: [{ id: FERRY, text: "No spiders", firmness: "never" }], wishes: [{ id: FERRY, text: "Dance" }] };
   expect(valueText(sam, names)).toBe("Name: Sam\nWhat must not happen: Text: No spiders\nFirmness: never");

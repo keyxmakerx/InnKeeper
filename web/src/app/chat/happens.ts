@@ -7,6 +7,7 @@ import type { Piece } from "../../protocol/Piece";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { Today } from "../../ui/plan";
 import type { StoryMemory } from "../memory/memory.svelte";
+import { comesSomeTime } from "./encounters";
 import { type Moment, newSeed, storyOf } from "./scene";
 import type { Story } from "./story.svelte";
 
@@ -96,11 +97,13 @@ export async function addHints(story: Story, asked: SavedMessage, notes: readonl
   });
 }
 
-/** What began or ended with this message, for the user. Not that a surprise did. */
+/** What began or ended with this message, for the user. Not that a surprise did, or what
+ * comes some time: that shows in the story. */
 export function whatHappened(story: Story, { events }: SavedMessage): string | undefined {
-  const said = eventsIn(story).flatMap(({ id, name, spoiler }) => {
+  const said = eventsIn(story).flatMap((piece) => {
+    const { id, name, spoiler } = piece;
     const change = events.findLast(({ event }) => event === id)?.change;
-    if (spoiler || !name.trim() || !change || change === "missed") return [];
+    if (spoiler || comesSomeTime(piece) || !name.trim() || !change || change === "missed") return [];
     return change === "started" ? `“${name}” begins.` : `“${name}” is over.`;
   });
   return said.length > 0 ? said.join(" ") : undefined;

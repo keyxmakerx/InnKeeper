@@ -138,6 +138,8 @@ const FIELDS: Record<string, string> = {
   "playing+elsewhere": "Who you play now, and who is somewhere else",
   "now+secret": "What it is now, and whether it is a secret",
   "service+model": "AI model",
+  sometime: "Comes some time, by itself",
+  "since+from+until": "When it comes",
   "text+known_by": "What it says, and who knows it",
   "base_url+key+kind+id": "Address and key",
 };
@@ -251,6 +253,8 @@ export function valueText(value: unknown, names: Names, step?: Step): string {
   }
   // A message with what was made from it. The text says which one it is.
   if (field?.startsWith("text+revision")) return text((value as { text?: unknown }).text);
+  // The person asked not to be told when.
+  if (field === "sometime" || field === "since+from+until") return "Some time, by itself";
   const entries = Object.entries(value).filter(([name]) => !UNSAID.has(name));
   return entries
     .map(([name, one]) => {

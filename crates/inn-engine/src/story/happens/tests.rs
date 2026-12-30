@@ -124,6 +124,26 @@ fn what_comes_some_time_waits_until_a_tender_moment_is_over() {
 }
 
 #[test]
+fn the_length_for_events_is_the_one_by_which_they_begin() {
+    let mut now = story(Vec::new(), &["Rain.", "What is the weather?", "More rain."]);
+    now.branch[1].out_of_character =
+        Some(serde_json::from_value(json!({ "reader": "everyone", "standing": false })).unwrap());
+    let since = u32::try_from(length_for_events(&now)).unwrap();
+    assert_eq!(since, 2);
+    let some = Start::Sometime {
+        since,
+        from: 2,
+        until: 2,
+    };
+    now.books[0].pieces = vec![event(STORM, "Storm", vec![some])];
+    assert_eq!(store(&mut now, &[]), []);
+    now.branch.push(said(200, "Still."));
+    assert_eq!(store(&mut now, &[]), []);
+    now.branch.push(said(201, "And still."));
+    assert_eq!(store(&mut now, &[]), [(id(STORM), EventStep::Started)]);
+}
+
+#[test]
 fn what_comes_some_time_never_begins_right_after_a_no() {
     let some = Start::Sometime {
         since: 0,

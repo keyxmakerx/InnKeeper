@@ -66,9 +66,9 @@ pub use roleplay::{
 };
 pub use story::{
     AboutHints, HintsSeen, KeptBack, LevelNotes, LoreQuestion, Reached, Story, StoryBook, Watched,
-    WhyKept, arrivals_in, ask_about_hints, ask_which_lore, kept_back, models_for, read_about_hints,
-    read_the_watched, read_which_lore, scene_for, time_in_story, watch_for, what_events_do,
-    where_events_stand,
+    WhyKept, arrivals_in, ask_about_hints, ask_which_lore, kept_back, length_for_events,
+    models_for, read_about_hints, read_the_watched, read_which_lore, scene_for, time_in_story,
+    watch_for, what_events_do, where_events_stand,
 };
 pub use text::estimate_tokens;
 pub use text_file::{TextChoice, story_as_text};

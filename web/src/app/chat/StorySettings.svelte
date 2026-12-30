@@ -269,9 +269,7 @@
       />
     </div>
   </Row>
-  {#if events > 0}
-    <Row title="Events" line="{events} planned" open={at === "events"}><Events {playing} /></Row>
-  {/if}
+  <Row title="Events" line={events ? `${events} planned` : "Let something happen one day"} open={at === "events"}><Events {playing} /></Row>
   <Row title="Who may read it" line={readBy} open={at === "readers"}><StoryReaders {story} {models} /></Row>
 </div>
 

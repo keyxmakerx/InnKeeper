@@ -89,6 +89,8 @@ export const WHOLE: readonly (readonly string[])[] = [
   ["mix", "laid"],
   // A short form, and the text it was made from.
   ["text", "of"],
+  // When an event comes some time.
+  ["since", "from", "until"],
   // A line of the Ledger, and whether it is a secret.
   ["now", "secret"],
   // Whom the user plays is in no other group.

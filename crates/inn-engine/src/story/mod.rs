@@ -51,7 +51,8 @@ pub use copy::{Copied, CopiedPicture, CopiedSubject, copy_story};
 pub use edit::{EditError, SectionEdit, edit_piece, edit_section};
 pub use events::{EventTurn, Reached, advance_events, event_states, remembered};
 pub use happens::{
-    Watched, read_the_watched, time_in_story, watch_for, what_events_do, where_events_stand,
+    Watched, length_for_events, read_the_watched, time_in_story, watch_for, what_events_do,
+    where_events_stand,
 };
 pub use hints::{ask_for_hints, read_hints};
 pub use ids::renew_ids;

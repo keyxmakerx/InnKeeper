@@ -1093,6 +1093,11 @@ length it begins anyway, and waits only for others of its kind and for one that 
 with the same message, and never begins right after the user has said no or stop. It happens once. No AI is asked, and none is told that something
 waits. In something published it counts from the beginning of the new story.
 
+"What would you like to happen one day?" under "Events" in the settings of a story makes
+such an event from the person's own words, for this story alone: a piece of its own
+without a lorebook, so Keeper and other stories never find it. The chat doesn't say when
+it begins.
+
 While it runs, its text goes to the narrator, or its line or name if nobody wrote
 one. If there is no narrator, whoever speaks gets the sections that they may read. Text for the narrator only then goes to
 nobody, here and everywhere else, and the screen warns about it. If all of its text is one

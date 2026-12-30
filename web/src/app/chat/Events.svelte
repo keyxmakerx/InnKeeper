@@ -4,9 +4,12 @@
   import type { EventStep } from "../../protocol/EventStep";
   import type { Piece } from "../../protocol/Piece";
   import Button from "../../ui/Button.svelte";
+  import Segments from "../../ui/Segments.svelte";
+  import TextArea from "../../ui/TextArea.svelte";
   import Row from "../../ui/Row.svelte";
   import { dayParts, isOver, whenInStory } from "../../ui/plan";
   import { planValue } from "../characters/story/values";
+  import { isOnlyHere, LONGEST, takeOut, WHEN, type When, whenOf, wishFor } from "./encounters";
   import { addEvents, eventsIn, todayIn } from "./happens";
   import type { Playing } from "./playing.svelte";
   import { storyOf } from "./scene";
@@ -25,7 +28,8 @@
   const now = $derived(events.length > 0 ? story.moment(story.branch.at(-1)?.id ?? null) : undefined);
   const today = $derived(todayIn(now));
   const isTimed = $derived(
-    events.some(({ plan }) => plan?.starts.some((start) => "at_time" in start)),
+    // Not that a surprise has a time.
+    events.some((piece) => !isSecret(piece) && piece.plan?.starts.some((start) => "at_time" in start)),
   );
   const stateOf = ({ id }: Piece): EventState => states[id] ?? "not_started";
   const isRunning = (piece: Piece) => {
@@ -41,6 +45,8 @@
 
   function line(piece: Piece): string {
     const state = stateOf(piece);
+    const some = whenOf(piece);
+    if (state === "not_started" && some) return `Comes by itself, ${WHEN[isSecret(piece) ? "some" : some].label.toLowerCase()}`;
     if (state === "not_started") {
       const times = isSecret(piece) || !piece.plan ? [] : planValue(piece.plan).starts;
       const planned = times.filter((start) => start.type === "time");
@@ -55,16 +61,69 @@
     return how && !isSecret(piece) ? `Over: ${how}` : "Over";
   }
 
+  let wish = $state("");
+  let when = $state<When>("some");
+  let busy = $state(false);
+  let unsaved = $state(false);
+  let undo = $state<() => Promise<void>>();
+  const { from, until } = $derived(WHEN[when]);
+
+  async function save(change: () => Promise<void>) {
+    if (busy) return;
+    busy = true;
+    unsaved = false;
+    try {
+      await change();
+    } catch {
+      unsaved = true;
+    } finally {
+      busy = false;
+    }
+  }
+  const keep = () =>
+    save(async () => {
+      await wishFor(story, wish, when);
+      wish = "";
+      undo = undefined;
+    });
+  const remove = (piece: Piece) => save(async () => void (undo = await takeOut(story, piece)));
+  const bringBack = () =>
+    save(async () => {
+      await undo?.();
+      undo = undefined;
+    });
+
   async function set(piece: Piece, change: EventStep) {
     if (!newest) return;
     failed = !(await addEvents(playing, newest, [{ event: piece.id, change }]));
   }
 </script>
 
-{#if events.length > 0}
-  <section>
-    <h3>Events</h3>
-    <p>What you planned for this story. They begin and end by themselves, or here by hand.</p>
+<section aria-label="Events">
+  <TextArea
+    label="What would you like to happen one day?"
+    rows={2}
+    maxlength={LONGEST}
+    placeholder="Somebody from my past turns up."
+    bind:value={wish}
+  />
+  <div class="when">
+    <Segments
+      label="Roughly when"
+      options={Object.entries(WHEN).map(([value, { label }]) => ({ value: value as When, label }))}
+      bind:value={when}
+    />
+    <p>Somewhere between {from} and {until} messages from now, when the moment fits. You aren’t told when.</p>
+  </div>
+  <div><Button look="main" disabled={!wish.trim() || !newest} {busy} onclick={keep}>Leave it to the story</Button></div>
+  <p role="status">
+    {#if unsaved}That could not be saved. Try it again.
+    {:else if undo}Taken out. <Button small icon="undo" onclick={bringBack}>Undo</Button>{/if}
+  </p>
+
+  {#if events.length > 0}
+    <h3>What is planned</h3>
+    <p>It begins and ends by itself, or here by hand.</p>
     {#if isTimed}
       <p>
         {#if typeof today === "object"}
@@ -84,7 +143,8 @@
               <p>It is marked as a spoiler, to be found out by playing.</p>
               <Button small icon="show" onclick={() => (seen = [...seen, piece.id])}>Show it anyway</Button>
             {:else}
-              {#if piece.summary.trim()}<p>{piece.summary}</p>{/if}
+              {#if piece.summary.trim()}<p>{piece.summary}</p>
+              {:else if whenOf(piece)}<p>{piece.sections[0]?.text}</p>{/if}
               {#if isRunning(piece)}
                 {#each piece.plan?.outcomes ?? [] as outcome (outcome.id)}
                   <Button small onclick={() => set(piece, { ended: { outcome: outcome.id } })}>
@@ -96,22 +156,32 @@
                 <Button small disabled={!newest} onclick={() => set(piece, "started")}>Begin now</Button>
               {/if}
             {/if}
+            {#if isOnlyHere(story, piece) && stateOf(piece) === "not_started"}
+              <Button small icon="remove" onclick={() => remove(piece)}>Take it out</Button>
+            {/if}
           </div>
         </Row>
       {/each}
     </div>
     <p role="status">{failed ? "That could not be saved. Try it again." : ""}</p>
-  </section>
-{/if}
+  {/if}
+</section>
 
 <style>
   section,
+  .when,
   .in {
     display: grid;
     gap: 10px;
   }
+  section {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .when,
   .in {
     justify-items: start;
+  }
+  .in {
     padding-bottom: 14px;
   }
   h3 {
