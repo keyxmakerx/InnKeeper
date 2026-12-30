@@ -7,8 +7,8 @@ use inn_engine::{
     Room, Speaker, Story, Stretch, Turns,
 };
 use inn_protocol::{
-    HintNote, ModelRef, Piece, Question, SavedMessage, SavedRoleplay, SceneDirector, ServiceRef,
-    Tuning,
+    HintNote, ModelRef, Piece, Private, Question, SavedMessage, SavedRoleplay, SceneDirector,
+    ServiceRef, Tuning,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -323,6 +323,20 @@ pub fn ask_about_taste(story: &str, again: &str) -> Answer {
 pub fn read_about_taste(story: &str, answer: &str) -> Answer {
     let story: Story = read(story)?;
     write(&inn_engine::story::read_about_taste(&story, answer))
+}
+
+/// `waiting` are the texts of the surprises that have not begun.
+#[wasm_bindgen(js_name = askToSurprise)]
+pub fn ask_to_surprise(scene: &str, room: &str, waiting: &str) -> Answer {
+    let waiting: Vec<Private<String>> = read(waiting)?;
+    let scene: Roleplay = read(scene)?;
+    write(&inn_engine::ask_to_surprise(&scene, read(room)?, &waiting).map_err(failed)?)
+}
+
+#[wasm_bindgen(js_name = readSurprises)]
+pub fn read_surprises(answer: &str, waiting: &str) -> Answer {
+    let waiting: Vec<Private<String>> = read(waiting)?;
+    write(&inn_engine::read_surprises(answer, &waiting))
 }
 
 /// Pairs of the id of a wish and how it stands.
