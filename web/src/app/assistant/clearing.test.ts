@@ -392,3 +392,24 @@ test("the AI gets the same answer whatever a group holds", async () => {
   }
   expect(new Set(answers).size).toBe(1);
 });
+
+test("a group that is not understood never becomes a larger one", async () => {
+  somebody("Vera", { for_story: true });
+  somebody("Ivo", { for_story: true });
+  scene("The Quay", []);
+  const odd = [
+    {}, { kind: "", words: " ", where: "", except: [] }, { except: ["character-1"] }, { kind: "characters" }, { kind: ["character"] },
+    { kind: "character", words: ["ivo"] }, { kind: "character", where: { ref: "scene-1" } }, { kind: "character", except: "character-1" },
+  ];
+  for (const wanted of odd) expect(await group("Delete Ivo", wanted, "ivo"), JSON.stringify(wanted)).toBeUndefined();
+  expect(namesOn(await group("Delete everything", { kind: "any" }))).toEqual(["Ivo", "The Quay", "Vera"]);
+  // Beside single refs, an empty group is one that a small model only filled in.
+  for (const wanted of [{}, { kind: "any", words: "", where: "", except: [] }]) {
+    ai.moves = [{ search: { words: "ivo" } }, "Found."];
+    await talk.send("Find Ivo");
+    const [ref] = refs();
+    ai.moves = [{ clear_out: { refs: [ref], group: wanted } }, "Look."];
+    await talk.send("Delete Ivo");
+    expect(namesOn(answerOf(talk).clearings[0])).toEqual(["Ivo"]);
+  }
+});

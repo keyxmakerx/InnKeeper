@@ -295,6 +295,11 @@ function isTemplate(thing: Thing, things: Things): boolean {
   return (it?.collection === "character" || it?.collection === "lorebook") && !it.content.for_story;
 }
 
+/** Small models fill in every field, also with nothing. */
+const isGiven = (value: unknown) => value !== undefined && value !== null && !(typeof value === "string" && !value.trim()) && !(Array.isArray(value) && !value.length);
+/** A group of all there is. Beside single refs nobody means that. */
+const isEverything = ({ kind, words, where }: Record<string, unknown>) => (!isGiven(kind) || kind === "any") && !isGiven(words) && !isGiven(where);
+
 /** The most single things on one card. */
 const MOST_CLEARED = 20;
 
@@ -594,7 +599,7 @@ export class Desk {
     if (asked.length > MOST_CLEARED) problems.push(`Only the first ${MOST_CLEARED} are on the card.`);
     const named = new Map(found.map((one): [string, Named] => [one.id, { id: one.id, kind: things.kindOf(one) }]));
     let isGroup = false;
-    if (typeof group === "object" && group !== null) {
+    if (typeof group === "object" && group !== null && !(asked.length && isEverything(group as Record<string, unknown>))) {
       const inGroup = await this.groupOf(group as Record<string, unknown>, isHidden);
       if (typeof inGroup === "string") problems.push(inGroup);
       else {
@@ -616,7 +621,12 @@ export class Desk {
   /** What a group stands for. The app looks it up, and the AI is told none of the names. */
   private async groupOf({ kind, words, where, except }: Record<string, unknown>, isHidden: (thing: Thing) => boolean): Promise<Thing[] | string> {
     const { things } = this.options;
-    const kinds = KINDS[typeof kind === "string" && Object.hasOwn(KINDS, kind) ? kind : "any"]!;
+    // What is not understood never makes the group larger.
+    if (!isGiven(kind) && !isGiven(words) && !isGiven(where)) return "The group is empty. Give a kind, words or where.";
+    if (isGiven(kind) && !(typeof kind === "string" && Object.hasOwn(KINDS, kind))) return `Unknown kind. It is one of: ${Object.keys(KINDS).join(", ")}.`;
+    if ([words, where].some((one) => isGiven(one) && typeof one !== "string")) return "Words and where are one text each.";
+    if (isGiven(except) && !Array.isArray(except)) return "Except is a list of refs.";
+    const kinds = KINDS[isGiven(kind) ? String(kind) : "any"]!;
     const wanted = typeof words === "string" ? plain(words.slice(0, 200)).split(/\s+/).filter(Boolean) : [];
     const stay = new Set((Array.isArray(except) ? except : []).map((ref) => this.refs.get(String(ref))));
     if ([...(Array.isArray(except) ? except : [])].some((ref) => !this.refs.has(String(ref)))) return "Unknown ref in except. Search first.";
