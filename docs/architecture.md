@@ -74,7 +74,7 @@ still written in Rust, compiled to WebAssembly, and tested natively.
 | Email | lettre over SMTP | Works with any mail provider |
 | Sign-in | webauthn-rs 0.6 for passkeys, totp-rs for codes, Argon2id for passwords | See section 5 |
 | Encryption | AES-256-GCM through the browser's WebCrypto | Keys can be marked non-extractable |
-| Package | One non-root Docker image with a read-only filesystem apart from `/data` | |
+| Package | One non-root Docker image with a read-only filesystem apart from `/data` | SQLite's temporary files go to `/data` too (`SQLITE_TMPDIR`). In memory, deleting a full account could take more than the container has |
 
 ## 4. Repository layout
 

@@ -58,6 +58,10 @@ ENV INNKEEPER_BIND=0.0.0.0:8080 \
 # Large pieces of memory go back to the system as soon as they are free. Without
 # this, the server keeps what its busiest moment took, and takes twice as much.
 ENV MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=262144 MALLOC_TRIM_THRESHOLD_=262144
+# To undo a large change, SQLite first notes what it replaces in a temporary file. All else
+# in the container is read-only, so without this large pictures, deletions and some saves
+# fail. In memory the notes could take more than there is. The file goes away by itself.
+ENV SQLITE_TMPDIR=/data
 USER nonroot
 VOLUME /data /secret /backups
 EXPOSE 8080 8081
