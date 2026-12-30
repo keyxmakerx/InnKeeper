@@ -93,6 +93,41 @@ test("tired words are picked in a reply, cut from the next, and can be taken bac
   expect(said.join()).not.toMatch(/for you/i);
 });
 
+test("words that stand alone go if the same character speaks on, and stay if they don't", async ({ page }) => {
+  await play(page);
+  await page.goto("/#/settings/tired");
+  const field = page.getByRole("textbox", { name: "Add words" });
+  for (const words of ["For you", "My dear"]) {
+    await field.fill(words);
+    await field.press("Enter");
+    await expect(field).toHaveValue("");
+  }
+  await page.goBack();
+  service.answers = [
+    say("“For you?” She grins. “I’ve got ten.”", YOURS),
+    say("“For you?” She grins.", YOURS),
+    say("“For you, always.” She pours. “My dear, sit.”", YOURS),
+  ];
+  await write(page, "Marta, have you got a minute?");
+  await allow(page);
+  await expect(newest(page)).toContainText("She grins. “I’ve got ten.”");
+  await expect(newest(page)).not.toContainText("For you");
+  await quiet(page);
+  await touch(page);
+  await expect(page.getByText("Cut: “For you?”")).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await write(page, "Marta, ten?");
+  await expect(newest(page)).toContainText("“For you?” She grins.");
+  await quiet(page);
+
+  await write(page, "Marta, thank you.");
+  await expect(newest(page)).toContainText("“Always.” She pours. “Sit.”");
+  await quiet(page);
+  await touch(page);
+  await expect(page.getByText("Cut: “For you”, “My dear”")).toBeVisible();
+});
+
 test("the list in the settings takes words that are typed in, and says what it can't take", async ({ page }) => {
   await play(page);
   await page.goto("/#/settings");

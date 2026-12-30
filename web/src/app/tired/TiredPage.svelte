@@ -79,7 +79,7 @@
     <Panel title="How it works">
       <ul class="how">
         <li>Only words that somebody opens with, up to the first sign: “For you? I’ve got ten.” becomes “I’ve got ten.” In the middle of a sentence they stay.</li>
-        <li>If those words are all that somebody says, they stay, as in: “For you?” She grins.</li>
+        <li>Words that stand alone go only if the same character speaks on: “For you?” She grins. “I’ve got ten.” becomes: She grins. “I’ve got ten.” If nothing more is said, they stay.</li>
         <li>What you write yourself is never touched, and replies that are there already stay as they are.</li>
         <li>Press a reply to see what was cut from it. That is forgotten once the page is loaded again.</li>
         <li>Whoever runs this server can’t read this list, and nobody you play with sees it.</li>

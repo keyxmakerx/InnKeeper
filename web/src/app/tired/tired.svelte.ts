@@ -130,6 +130,9 @@ export const plainly = (words: string): string => {
   return "ok" in phrase ? phrase.ok : words;
 };
 
+/** A question stays one. A comma or a full stop at the end says nothing on its own. */
+export const asSaid = (words: string): string => words.replace(/[\s,.…]+$/u, "");
+
 /** What to say to words that can't stand on the list. */
 export const WHY_NOT: Readonly<Record<WhyNot, string>> = {
   too_short: "At least two words. A single one is too often said for a good reason.",
