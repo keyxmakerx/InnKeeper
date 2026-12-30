@@ -80,7 +80,7 @@ const TELL_OF: &str = "Outside of speech, write of {{char}} in the third person,
 const TELL_AS_I: &str =
     "Outside of speech, {{char}} is I, {{tense}}. Whoever is not described as he or she is they.";
 const TELL: &str = "Tell it {{tense}}. Whoever is not described as he or she is they.";
-/// If the first message does it so.
+/// If the story does it so.
 const IN_QUOTES: &str = " What somebody says stands in quotation marks.";
 /// Words that tell the tense of a story's first message. In another language neither
 /// is found, and then the rule only asks for the same one.
@@ -231,7 +231,11 @@ const MOOD_EVERY: usize = 3;
 const MOOD_ROOM: usize = 30;
 /// Near the end, because in a long talk the old messages count more than what stands at
 /// the top.
-const TALK: &str = "[In a talk, write mostly talk: short everyday sentences, the way {{char}} would say them out loud, and at most one small thing they do, in {{few}}. Nobody tries to sound witty, wise or mysterious: an ordinary answer is best.{{earlier}} In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]";
+const TALK: &str = "[In a talk, write mostly talk: short everyday sentences{{quotes}}, the way {{char}} would say them out loud, and at most one small thing they do, in {{few}}. Nobody tries to sound witty, wise or mysterious: an ordinary answer is best.{{earlier}} In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]";
+/// What begins speech.
+const QUOTE_MARKS: [char; 4] = ['"', '\u{201c}', '\u{201e}', '\u{ab}'];
+/// A small model leaves them out otherwise.
+const QUOTED: &str = " in quotation marks";
 /// How long a gesture is in `TALK`. Somebody who talks grandly by their card lost it with
 /// the first, so they keep the second.
 const TEN: &str = "ten plain words or fewer";
@@ -1354,13 +1358,40 @@ impl Build<'_> {
             None => TELL.to_owned(),
         }
         .replace("{{tense}}", tense)
-            + if first
-                .is_some_and(|line| line.text.contains(['"', '\u{201c}', '\u{201e}', '\u{ab}']))
-            {
-                IN_QUOTES
-            } else {
-                ""
+            + if self.is_in_quotes() { IN_QUOTES } else { "" }
+    }
+
+    /// Whether speech stands in quotation marks here. The first message that shows it
+    /// decides, so one quoted word later on changes nothing: many stories begin with the
+    /// narrator, where nobody speaks yet. A character who writes `*She waves.* Come in!`
+    /// has none. Until a character has written something they are asked for, or a small
+    /// model leaves them out and nobody can tell speech from the rest.
+    fn is_in_quotes(&self) -> bool {
+        let mut is_new = true;
+        for (_, line) in self.scene.messages_for(self.voice) {
+            if line.aside().is_some() {
+                continue;
             }
+            if line.text.contains(QUOTE_MARKS) {
+                return true;
+            }
+            let is_character = matches!(line.from, Speaker::Character(_));
+            // Or the narrator speaks for them all.
+            let is_theirs =
+                is_character || (line.from == Speaker::Narrator && self.scene.one_voice());
+            if is_theirs && line.text.contains('*') {
+                return false;
+            }
+            is_new &= !is_character;
+        }
+        is_new && self.examples_in_quotes()
+    }
+
+    /// Whoever has written nothing yet goes by the example lines on their card. One voice
+    /// for everybody gets none of them.
+    fn examples_in_quotes(&self) -> bool {
+        let examples = self.speaker.map_or("", |member| &member.card.mes_example);
+        examples.contains(QUOTE_MARKS) || !examples.contains('*')
     }
 
     /// What the user wrote for the level of this story, or nothing. Who is asked
@@ -1860,7 +1891,9 @@ impl Build<'_> {
                     ""
                 };
                 let cue = [TALK, back].join("\n\n");
+                let quotes = if self.is_in_quotes() { QUOTED } else { "" };
                 cue.trim_end()
+                    .replace("{{quotes}}", quotes)
                     .replace("{{few}}", few)
                     .replace("{{earlier}}", earlier)
                     .replace("{{char}}", &plain_name(speaker.name()))
@@ -3674,10 +3707,11 @@ mod tests {
     #[test]
     fn a_single_character_needs_no_names() {
         let mut scene = scene(&["Ilse"]);
+        let asked = TALK_ILSE.replace("sentences,", "sentences in quotation marks,");
         scene.branch = vec![line(Speaker::User, "Hello.")];
         assert_eq!(
             text(&build(&scene, 1, ROOMY), 1),
-            format!("Hello.\n\n{TALK_ILSE}")
+            format!("Hello.\n\n{asked}")
         );
         // The very first message of a roleplay.
         scene.branch.clear();
@@ -3685,7 +3719,7 @@ mod tests {
         assert_eq!(prompt.first_line, None);
         assert_eq!(
             text(&prompt, 1),
-            format!("[Go on with the scene.]\n\n{TALK_ILSE}")
+            format!("[Go on with the scene.]\n\n{asked}")
         );
     }
 
@@ -4415,7 +4449,7 @@ mod tests {
     fn a_crowd_fits_any_budget_and_leaves_room_to_talk() {
         for style in [NarratorStyle::None, NarratorStyle::VoicesEveryone] {
             let scene = crowd(style);
-            for context in [3700, 8000, 32_000, 128_000] {
+            for context in [3800, 8000, 32_000, 128_000] {
                 let room = Room {
                     context,
                     reply: 800,
@@ -4808,7 +4842,7 @@ mod tests {
         scene.persona.more = Some(String::new());
         scene.cast[1].more = Some(String::new());
         let room = Room {
-            context: 3_200,
+            context: 3_250,
             reply: 300,
         };
         let without = build(&scene, 1, room);
@@ -5216,7 +5250,7 @@ mod tests {
             .collect();
         scene.memories = vec!["Sam found the map.".into()];
         let room = Room {
-            context: 4_150,
+            context: 4_250,
             reply: 500,
         };
         assert_eq!(build(&scene, 1, room).window.ledger, 0);
@@ -5737,6 +5771,7 @@ mod tests {
         // The cut in the chat stays where it is.
         let long = "word ".repeat(60);
         scene.branch = (0..80).map(|_| by_user(&long)).collect();
+        scene.branch[0] = by_user("\"Good morning.\"");
         let room = Room {
             context: 4000,
             reply: 800,
@@ -5866,6 +5901,86 @@ mod tests {
         scene.persona.nicknames.clear();
         scene.cast[0].place = Presence::Away;
         assert!(!sent(&scene, 2).contains("Ruckus"));
+    }
+
+    #[test]
+    fn a_talk_has_quotation_marks_only_where_the_story_has() {
+        let mut scene = scene(&["Ilse"]);
+        let ilse = Speaker::Character(id(1));
+        for (story, has) in [
+            (vec![(ilse, "\"Come in,\" says Ilse.")], true),
+            (vec![(ilse, "\u{201c}Come in,\u{201d} says Ilse.")], true),
+            (vec![(ilse, "Come in! *She waves.*")], false),
+            // Nobody speaks yet in the first one.
+            (
+                vec![
+                    (Speaker::Narrator, "It is Monday."),
+                    (Speaker::User, "\"Morning.\""),
+                ],
+                true,
+            ),
+            // One quoted word is no way of telling it.
+            (
+                vec![
+                    (ilse, "Come in! *She waves.*"),
+                    (Speaker::User, "Is that the \"good\" chair?"),
+                ],
+                false,
+            ),
+            // No character has written anything yet.
+            (vec![(Speaker::Narrator, "It is Monday.")], true),
+            (vec![(Speaker::User, "*I sit down.*")], true),
+            (vec![(Speaker::User, "*I wave.* Hello.")], true),
+            // Messages as on a phone, without any sign.
+            (vec![(ilse, "Come in!")], false),
+            // What the user does in asterisks says nothing about the others.
+            (
+                vec![
+                    (Speaker::User, "*I wave.* Hello."),
+                    (ilse, "\"Come in,\" says Ilse."),
+                ],
+                true,
+            ),
+        ] {
+            scene.branch = story.iter().map(|(from, text)| line(*from, text)).collect();
+            scene.branch.push(line(Speaker::User, "Hello there."));
+            let sent = all(&build(&scene, 1, ROOMY));
+            let told = sent.contains("sentences in quotation marks, the way Ilse would");
+            assert_eq!(told, has, "{story:?}");
+            assert_eq!(sent.contains(IN_QUOTES), has, "{story:?}");
+            assert!(!sent.contains("{{"));
+        }
+        // The narrator speaks for them all, without any.
+        scene.narrator.style = NarratorStyle::VoicesEveryone;
+        for (text, has) in [("*Ilse waves.* Come in!", false), ("It is Monday.", true)] {
+            scene.branch = vec![
+                line(Speaker::Narrator, text),
+                line(Speaker::User, "Hello there."),
+            ];
+            assert_eq!(all(&build(&scene, 0, ROOMY)).contains(IN_QUOTES), has);
+        }
+    }
+
+    #[test]
+    fn a_character_who_has_written_nothing_goes_by_their_own_examples() {
+        let mut scene = scene(&["Ilse", "Pelle"]);
+        let mut asked = |examples: &str, last: &str, speaker: u128| {
+            scene.cast[0].card.mes_example = examples.into();
+            scene.branch = vec![line(Speaker::User, last)];
+            all(&build(&scene, speaker, ROOMY)).contains(IN_QUOTES)
+        };
+        let starred = "<START>\n{{char}}: *She waves.* Come in!";
+        assert!(asked(
+            "<START>\n{{char}}: \"Come in!\" *She waves.*",
+            "Hello.",
+            1
+        ));
+        assert!(!asked(starred, "Hello.", 1));
+        assert!(asked("<START>\n{{char}}: Come in!", "Hello.", 1));
+        assert!(asked("", "Hello.", 1));
+        // The story goes first, and nobody goes by the card of somebody else.
+        assert!(asked(starred, "\"Hello.\"", 1));
+        assert!(asked(starred, "Hello.", 2));
     }
 
     #[test]
@@ -6198,7 +6313,7 @@ mod tests {
         scene.branch = vec![line(Speaker::User, &"word ".repeat(20)); 100];
         scene.branch[99] = stamped(Speaker::User, "Day 3", "The bakery");
         let small = Room {
-            context: 2000,
+            context: 2050,
             reply: 300,
         };
         let short = build(&scene, 1, small);
