@@ -73,7 +73,7 @@ async function open(page: Page, withAi = true) {
 const marta = (page: Page) =>
   page.locator("button[data-row]").filter({ hasText: "Marta Quill" }).first();
 const sections = (page: Page) => page.getByRole("list", { name: "Sections" }).first();
-const first = (page: Page) => sections(page).getByRole("region").first();
+const first = (page: Page) => sections(page).locator("li > section").first();
 const text = (page: Page) => first(page).getByRole("textbox", { name: /, text$/ });
 const dialog = (page: Page) => page.getByRole("dialog", { name: "Which AI may help?" });
 
@@ -82,10 +82,10 @@ test("an AI writes a section again once the user lets it read the story", async 
   const before = await text(page).inputValue();
   // A note of the user's own, which no AI may read.
   await button(page, "Add a section").first().click();
-  const note = sections(page).getByRole("region").last();
+  const note = sections(page).locator("li > section").last();
   await note.getByRole("textbox", { name: "Section name" }).fill("To do");
   await sections(page).getByRole("textbox", { name: "To do, text" }).fill("PRIVATE");
-  await sections(page).getByRole("region").last().getByLabel("Read by").selectOption("nobody");
+  await sections(page).locator("li > section").last().getByLabel("Read by").selectOption("nobody");
 
   await first(page).getByRole("button", { name: "Adjust with AI" }).click();
   await expect(first(page).getByText("Goes to Small One at The Attic.")).toBeVisible();

@@ -110,7 +110,7 @@
   });
 </script>
 
-<section class={{ locked: section.locked }} aria-label={named}>
+<section role="group" class={{ locked: section.locked }} aria-label={named}>
   <div class="top">
     <input
       autocomplete="off"
