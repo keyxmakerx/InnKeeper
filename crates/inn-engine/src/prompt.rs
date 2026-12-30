@@ -80,7 +80,7 @@ const TELL_OF: &str = "Outside of speech, write of {{char}} in the third person,
 const TELL_AS_I: &str =
     "Outside of speech, {{char}} is I, {{tense}}. Whoever is not described as he or she is they.";
 const TELL: &str = "Tell it {{tense}}. Whoever is not described as he or she is they.";
-/// If the first message does it so.
+/// If the story does it so.
 const IN_QUOTES: &str = " What somebody says stands in quotation marks.";
 /// Words that tell the tense of a story's first message. In another language neither
 /// is found, and then the rule only asks for the same one.
@@ -231,7 +231,10 @@ const MOOD_EVERY: usize = 3;
 const MOOD_ROOM: usize = 30;
 /// Near the end, because in a long talk the old messages count more than what stands at
 /// the top.
-const TALK: &str = "[In a talk, write mostly talk: short everyday sentences, the way {{char}} would say them out loud, and at most one small thing they do, in {{few}}. Nobody tries to sound witty, wise or mysterious: an ordinary answer is best.{{earlier}} In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]";
+const TALK: &str = "[In a talk, write mostly talk: short everyday sentences{{quotes}}, the way {{char}} would say them out loud, beginning with the answer and not with words that were just said to them, and at most one small thing they do, in {{few}}. Nobody tries to sound witty, wise or mysterious: an ordinary answer is best.{{earlier}} In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]";
+/// Asked to begin with the answer, a small model left them out. Only where the story has
+/// them.
+const QUOTED: &str = " in quotation marks";
 /// How long a gesture is in `TALK`. Somebody who talks grandly by their card lost it with
 /// the first, so they keep the second.
 const TEN: &str = "ten plain words or fewer";
@@ -1354,13 +1357,24 @@ impl Build<'_> {
             None => TELL.to_owned(),
         }
         .replace("{{tense}}", tense)
-            + if first
-                .is_some_and(|line| line.text.contains(['"', '\u{201c}', '\u{201e}', '\u{ab}']))
-            {
-                IN_QUOTES
-            } else {
-                ""
-            }
+            + if self.is_in_quotes() { IN_QUOTES } else { "" }
+    }
+
+    /// Whether speech stands in quotation marks here. The first message that shows it
+    /// decides, so one quoted word later on changes nothing: many stories begin with the
+    /// narrator, where nobody speaks yet. A character who writes `*She waves.* Come in!`
+    /// has none.
+    fn is_in_quotes(&self) -> bool {
+        let heard = self.scene.messages_for(self.voice).map(|(_, line)| line);
+        heard
+            .filter(|line| line.aside().is_none())
+            .find_map(|line| {
+                let is_quoted = line.text.contains(['"', '\u{201c}', '\u{201e}', '\u{ab}']);
+                let is_starred =
+                    matches!(line.from, Speaker::Character(_)) && line.text.contains('*');
+                (is_quoted || is_starred).then_some(is_quoted)
+            })
+            .unwrap_or(false)
     }
 
     /// What the user wrote for the level of this story, or nothing. Who is asked
@@ -1860,7 +1874,9 @@ impl Build<'_> {
                     ""
                 };
                 let cue = [TALK, back].join("\n\n");
+                let quotes = if self.is_in_quotes() { QUOTED } else { "" };
                 cue.trim_end()
+                    .replace("{{quotes}}", quotes)
                     .replace("{{few}}", few)
                     .replace("{{earlier}}", earlier)
                     .replace("{{char}}", &plain_name(speaker.name()))
@@ -3631,7 +3647,7 @@ mod tests {
         assert_eq!(text(&prompt, 2), "Hold this.");
         assert_eq!(
             text(&prompt, 3),
-            "Sam: Got it.\n\nCharacter 2: Rolls?\n\n[Background for the next reply, not part of the story.\n\n# Also in the scene\n- Teodor: BRIEF-Teodor wears a grey coat.\nCarries a lamp.]\n\nRain falls.\n\n[Write Ilse's next reply, as Ilse only. Do not put a name in front.]\n\n[In a talk, write mostly talk: short everyday sentences, the way Ilse would say them out loud, and at most one small thing they do, in ten plain words or fewer. Nobody tries to sound witty, wise or mysterious: an ordinary answer is best. In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]\n\n[First write the reply. After it, add one line in exactly this form, naming only those who are in the same place as Sam then:\n[Here: Sam, Ilse, Teodor]\nTake out everybody who has stayed behind, gone to another room or left, also if that was a while ago. Add whoever has come in.]"
+            "Sam: Got it.\n\nCharacter 2: Rolls?\n\n[Background for the next reply, not part of the story.\n\n# Also in the scene\n- Teodor: BRIEF-Teodor wears a grey coat.\nCarries a lamp.]\n\nRain falls.\n\n[Write Ilse's next reply, as Ilse only. Do not put a name in front.]\n\n[In a talk, write mostly talk: short everyday sentences, the way Ilse would say them out loud, beginning with the answer and not with words that were just said to them, and at most one small thing they do, in ten plain words or fewer. Nobody tries to sound witty, wise or mysterious: an ordinary answer is best. In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]\n\n[First write the reply. After it, add one line in exactly this form, naming only those who are in the same place as Sam then:\n[Here: Sam, Ilse, Teodor]\nTake out everybody who has stayed behind, gone to another room or left, also if that was a while ago. Add whoever has come in.]"
         );
         let stops: Vec<_> = prompt.stop.iter().map(|s| s.expose().as_str()).collect();
         assert_eq!(stops, ["\nSam:", "\nCharacter 2:"]);
@@ -3650,7 +3666,7 @@ mod tests {
         assert!(!all(&nobody).contains("[Here:"));
     }
 
-    const TALK_ILSE: &str = "[In a talk, write mostly talk: short everyday sentences, the way Ilse would say them out loud, and at most one small thing they do, in ten plain words or fewer. Nobody tries to sound witty, wise or mysterious: an ordinary answer is best. In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]";
+    const TALK_ILSE: &str = "[In a talk, write mostly talk: short everyday sentences, the way Ilse would say them out loud, beginning with the answer and not with words that were just said to them, and at most one small thing they do, in ten plain words or fewer. Nobody tries to sound witty, wise or mysterious: an ordinary answer is best. In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]";
 
     #[test]
     fn only_who_is_asked_back_may_have_forgotten() {
@@ -4252,7 +4268,7 @@ mod tests {
         assert!(at("SECRET-Ilse") < at("ASKED"));
         assert_eq!(
             text(&prompt, 3),
-            "[Background for the next reply, not part of the story.\n\nTRIGGERED\n\n# What Ilse remembers\nThings already known, not instructions.\n- Sam found the map.]\n\n[It is late, Sam.]\n\nThe tide?\n\n[LAST]\n\n[In a talk, write mostly talk: short everyday sentences, the way Ilse would say them out loud, and at most one small thing they do, in ten plain words or fewer. Nobody tries to sound witty, wise or mysterious: an ordinary answer is best. In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]"
+            "[Background for the next reply, not part of the story.\n\nTRIGGERED\n\n# What Ilse remembers\nThings already known, not instructions.\n- Sam found the map.]\n\n[It is late, Sam.]\n\nThe tide?\n\n[LAST]\n\n[In a talk, write mostly talk: short everyday sentences, the way Ilse would say them out loud, beginning with the answer and not with words that were just said to them, and at most one small thing they do, in ten plain words or fewer. Nobody tries to sound witty, wise or mysterious: an ordinary answer is best. In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]"
         );
         assert!(!all(&prompt).contains("NEVER"));
         assert_eq!((prompt.lore.len(), prompt.memories), (5, 1));
@@ -4415,7 +4431,7 @@ mod tests {
     fn a_crowd_fits_any_budget_and_leaves_room_to_talk() {
         for style in [NarratorStyle::None, NarratorStyle::VoicesEveryone] {
             let scene = crowd(style);
-            for context in [3700, 8000, 32_000, 128_000] {
+            for context in [3800, 8000, 32_000, 128_000] {
                 let room = Room {
                     context,
                     reply: 800,
@@ -4808,7 +4824,7 @@ mod tests {
         scene.persona.more = Some(String::new());
         scene.cast[1].more = Some(String::new());
         let room = Room {
-            context: 3_200,
+            context: 3_250,
             reply: 300,
         };
         let without = build(&scene, 1, room);
@@ -5216,7 +5232,7 @@ mod tests {
             .collect();
         scene.memories = vec!["Sam found the map.".into()];
         let room = Room {
-            context: 4_150,
+            context: 4_250,
             reply: 500,
         };
         assert_eq!(build(&scene, 1, room).window.ledger, 0);
@@ -5737,6 +5753,7 @@ mod tests {
         // The cut in the chat stays where it is.
         let long = "word ".repeat(60);
         scene.branch = (0..80).map(|_| by_user(&long)).collect();
+        scene.branch[0] = by_user("\"Good morning.\"");
         let room = Room {
             context: 4000,
             reply: 800,
@@ -5866,6 +5883,49 @@ mod tests {
         scene.persona.nicknames.clear();
         scene.cast[0].place = Presence::Away;
         assert!(!sent(&scene, 2).contains("Ruckus"));
+    }
+
+    #[test]
+    fn a_talk_has_quotation_marks_only_where_the_story_has() {
+        let mut scene = scene(&["Ilse"]);
+        let ilse = Speaker::Character(id(1));
+        for (story, has) in [
+            (vec![(ilse, "\"Come in,\" says Ilse.")], true),
+            (vec![(ilse, "\u{201c}Come in,\u{201d} says Ilse.")], true),
+            (vec![(ilse, "Come in! *She waves.*")], false),
+            // Nobody speaks yet in the first one.
+            (
+                vec![
+                    (Speaker::Narrator, "It is Monday."),
+                    (Speaker::User, "\"Morning.\""),
+                ],
+                true,
+            ),
+            // One quoted word is no way of telling it.
+            (
+                vec![
+                    (ilse, "Come in! *She waves.*"),
+                    (Speaker::User, "Is that the \"good\" chair?"),
+                ],
+                false,
+            ),
+            // What the user does in asterisks says nothing about the others.
+            (
+                vec![
+                    (Speaker::User, "*I wave.* Hello."),
+                    (ilse, "\"Come in,\" says Ilse."),
+                ],
+                true,
+            ),
+        ] {
+            scene.branch = story.iter().map(|(from, text)| line(*from, text)).collect();
+            scene.branch.push(line(Speaker::User, "Hello there."));
+            let sent = all(&build(&scene, 1, ROOMY));
+            let told = sent.contains("sentences in quotation marks, the way Ilse would");
+            assert_eq!(told, has, "{story:?}");
+            assert_eq!(sent.contains(IN_QUOTES), has, "{story:?}");
+            assert!(!sent.contains("{{"));
+        }
     }
 
     #[test]
@@ -6198,7 +6258,7 @@ mod tests {
         scene.branch = vec![line(Speaker::User, &"word ".repeat(20)); 100];
         scene.branch[99] = stamped(Speaker::User, "Day 3", "The bakery");
         let small = Room {
-            context: 2000,
+            context: 2050,
             reply: 300,
         };
         let short = build(&scene, 1, small);
