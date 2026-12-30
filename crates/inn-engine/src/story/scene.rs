@@ -1044,7 +1044,9 @@ impl<'a> Telling<'a> {
 
     /// Whether an event brings this section out one day, or has done so.
     fn comes_out(&self, piece: &Piece, section: &Section) -> Option<Secret> {
-        let events = self.story.books.iter().flat_map(|from| &from.pieces);
+        // Of a book that was taken off the story nothing comes out any more.
+        let events = self.books_here().into_iter();
+        let events = events.flat_map(|(from, _)| &from.pieces);
         let mut events = events.filter(|event| {
             let reveals = event.plan.as_ref().and_then(|plan| plan.reveals);
             reveals.is_some_and(|one| one.piece == piece.id && one.section == section.id)
@@ -1061,7 +1063,8 @@ impl<'a> Telling<'a> {
 
     /// Whose secret it is that this event brings out.
     fn secret_of(&self, event: Uuid) -> Option<String> {
-        let mut events = self.story.books.iter().flat_map(|from| &from.pieces);
+        let events = self.books_here().into_iter();
+        let mut events = events.flat_map(|(from, _)| &from.pieces);
         let event = events.find(|one| one.id == event)?;
         let whose = event.plan.as_ref()?.reveals?.piece;
         let mut people = self.story.characters.iter();

@@ -1932,6 +1932,10 @@ fn a_secret_is_kept_until_an_event_brings_it_out() {
     let outside = scene_for(&story, Audience::Outside).unwrap();
     assert!(!format!("{:?}", outside.cast[0].card.description).contains("keeps it so"));
 
+    let mut off = story.clone();
+    off.roleplay.books.clear();
+    lacks(&sent(&off, wren()), &["keeps it so"]);
+
     story.branch[0].events = vec![inn_protocol::EventChange {
         event: id(21),
         change: EventStep::Started,
