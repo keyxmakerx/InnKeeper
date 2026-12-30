@@ -54,6 +54,7 @@ test("stopping keeps what was written, and so does sending", async ({ page }) =>
   await write(page, "Tell me about the inn.");
   await allow(page);
   await expect(newest(page)).toContainText("Marta begins,");
+  await expect(page.getByText("Reply 1 of up to 3")).toBeVisible();
   await button(page, "Stop").click();
   await quiet(page);
   await write(page, "And the storm?");
@@ -628,7 +629,7 @@ test("they answer each other, wait while the user writes, and can be taken back"
   await write(page, "Marta, I sit down by the fire.");
   await allow(page);
   await expect(page.getByText("Osric Vane is about to write", { exact: true })).toBeVisible();
-  await expect(page.getByText("2 of 3")).toBeVisible();
+  await expect(page.getByText("Reply 2 of up to 3")).toBeVisible();
   await box(page).fill("Wait");
   await expect(page.getByText("Osric Vane waits while you write")).toBeVisible();
   await page.waitForTimeout(3500);

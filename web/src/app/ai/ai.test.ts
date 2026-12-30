@@ -895,6 +895,11 @@ test("explains what went wrong with a global model", async () => {
     ],
     [
       200,
+      'data: {"type":"error","code":"unreachable","detail":null}\n\n',
+      ["shared_unreachable", null],
+    ],
+    [
+      200,
       'data: {"type":"error","code":"not_allowed","detail":null}\n\n',
       ["shared_no_access", null],
     ],

@@ -42,6 +42,8 @@ export class OwnStories {
   now = $state.raw<{ story: string; line: string }>();
   private reading = false;
   private again = false;
+  /** The screen is gone, perhaps while something was still being read for it. */
+  private over = false;
   private readonly forget: () => void;
 
   constructor(private readonly data: Data) {
@@ -60,12 +62,13 @@ export class OwnStories {
   );
 
   close(): void {
+    this.over = true;
     this.forget();
     this.empty();
   }
 
   private get closed(): boolean {
-    return this.data.problem === "closed";
+    return this.over || this.data.problem === "closed";
   }
 
   private empty(): void {
