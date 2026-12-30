@@ -118,4 +118,6 @@ test("it is cut from the reply, told in the sheet, and neither stored nor sent",
   expect(asked).not.toMatch(/for you|let me guess/i);
   expect(kept).not.toMatch(/for you|let me guess/i);
   expect((await reply(written, ["For you"], true)).cut).toEqual(["For you?"]);
+  // Nothing brings a no onto the list, and a no in a reply stays.
+  expect((await reply("“No, wait. Sit.” “Don’t stop. Listen.”", ["For you"])).text).toBe("“No, wait. Sit.” “Don’t stop. Listen.”");
 });
