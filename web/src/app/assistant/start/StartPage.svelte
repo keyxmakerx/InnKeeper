@@ -33,6 +33,12 @@
 
   const isIdea = $derived(story.you.as === "idea");
   const playing = $derived(isIdea ? story.you.idea : story.you.as && story.you.mine);
+  /** One of the person's own without a picture. They can have a face, and nothing else of them is
+   * changed here. */
+  const bare = $derived.by((): Person | undefined => {
+    const { as, mine } = story.you;
+    return as === "mine" && mine?.offered ? { ...mine, offered: mine.offered, stage: "done", line: "", parts: [], notes: [] } : undefined;
+  });
   /** Those with faces to pick and notes to read. */
   const written = $derived(
     [...story.people, ...(isIdea && story.you.idea ? [story.you.idea] : [])].filter(({ stage }) => stage === "done"),
@@ -82,6 +88,8 @@
   function goOn() {
     clearTimeout(timer);
     timer = setTimeout(() => {
+      // Somebody else is played now, and has no face.
+      if (who === YOU && bare?.offered.length && !bare.face) return;
       if (!reading && !(shown && waitsFor(shown.notes))) who = next();
     }, STEP);
   }
@@ -141,7 +149,7 @@
   const hint = $derived(
     story.writing
       ? "Whoever is written steps into the picture."
-      : written.every(({ face }) => face)
+      : [...written, ...(bare ? [bare] : [])].every(({ face }) => face)
         ? "Everybody has a face. Tap somebody to change it."
         : "Whoever has no face shows a letter. Tap somebody to give them one.",
   );
@@ -156,6 +164,11 @@
     },
   ]);
 </script>
+
+{#snippet none(person: Person)}
+  <div class="none"><p>{nameless(person.name)} shows a letter until you pick a picture.</p><Button small icon="picture" aria-expanded={all} onclick={() => (all = !all)}>All pictures</Button></div>
+  {#if all}<AllFaces {person} onpick={(face) => pick(person, face)} />{/if}
+{/snippet}
 
 <div class="page">
   <div class="all">
@@ -200,6 +213,11 @@
               {:else}
                 <h2 class="own">Who you are</h2>
                 <You you={story.you} {onas} onpersona={(id) => { onpersona(id); goOn(); }} {onpersonaadd} bind:adding />
+                {#if bare}
+                  <ThreeFaces person={bare} onpick={(face) => pick(bare, face)} />
+                  {#if bare.face}<p class="hint">{bare.name} keeps this picture once you press Begin.</p>
+                  {:else if !bare.offered.length}{@render none(bare)}{/if}
+                {/if}
                 {#if idea}
                   <div class="head"><p><Shown text={idea.line} /></p><Button small aria-expanded={reading} aria-label="{reading ? 'Less' : 'More'} about {nameless(idea.name)}" onclick={() => (reading = !reading)}>{reading ? "Less" : "More"}</Button></div>
                 {/if}
@@ -209,8 +227,7 @@
                 {#if !shown.isYours}<ThreeFaces person={shown} onpick={(face) => pick(shown, face)} />{/if}
                 {#if shown.face && shown.isOwnPicture}<p class="hint">Your picture is kept once you press Begin. Until then a reload loses it.</p>{/if}
                 {#if !shown.isYours && !shown.offered.length && !shown.face && !reading}
-                  <div class="none"><p>{nameless(shown.name)} shows a letter until you pick a picture.</p><Button small icon="picture" aria-expanded={all} onclick={() => (all = !all)}>All pictures</Button></div>
-                  {#if all}<AllFaces person={shown} onpick={(face) => pick(shown, face)} />{/if}
+                  {@render none(shown)}
                 {/if}
                 {#if reading}
                   <div transition:unfold>

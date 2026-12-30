@@ -2192,6 +2192,10 @@ same assistant with the open card in view.
     were opened. “Begin” does not wait for that.
   - Faces are offered from the parts and the age (`fittingFaces`). All of them are fetched
     before one shows, so that the order of requests tells nobody who was picked or why.
+  - A persona without a picture is offered faces too, once they are played (`given`). The pick
+    is only in the page's memory: it is stored nowhere until “Begin” or “Only keep it”. Then
+    the picture alone is added to the persona as they are saved at that moment. If they have
+    a picture by then, or do not open, nothing is written.
 - A card says “you” for `{{user}}` only if every sentence of the text stays right with it,
   or else the name of whoever the person plays (`you.ts`).
 - **What it writes under Personality is not set to “a hint”**, as an empty one is, or

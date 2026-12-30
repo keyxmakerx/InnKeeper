@@ -141,6 +141,8 @@
     border-image: var(--rule) 1;
     content-visibility: auto;
     contain-intrinsic-size: auto 66px;
+    /* It would cut off the ring around a switch at the end. */
+    overflow-clip-margin: 6px;
   }
   button {
     display: flex;

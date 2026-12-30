@@ -100,7 +100,16 @@ export interface NewStory {
     /** Not said yet. “Begin” waits for it. */
     as?: "mine" | "idea";
     /** Whom the person played last, or picked here. */
-    mine?: { id: string; name: string; age: number | null; accent: Accent; face?: string };
+    mine?: {
+      id: string;
+      name: string;
+      age: number | null;
+      accent: Accent;
+      face?: string;
+      /** Only while they are played and have no picture yet: faces that fit, or none. `face` is
+       * then the one picked here, which they get with the next press that keeps anything. */
+      offered?: readonly string[];
+    };
     /** Somebody whom Keeper wrote for them. */
     idea?: Person;
     /** All of the person's own. */
@@ -128,7 +137,7 @@ export interface NewStory {
 
 /** `of` is the id of somebody, or “scene” or “events”. */
 export interface Presses {
-  /** None takes the picture away again. */
+  /** None takes the picture away again. Also for `mine`, while faces are offered for them. */
   onface: (id: string, face: string | undefined) => void;
   /** A picture of the person's own. */
   onfile: (id: string, file: File) => void;

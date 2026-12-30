@@ -127,14 +127,15 @@
     display: grid;
     flex: none;
     place-items: center;
-    width: 44px;
+    /* As wide as the switch, or a row cuts off its end. */
+    width: 46px;
     height: 44px;
     padding: 0;
   }
   .bare input {
     margin: 0;
   }
-  /* The whole 44px square can be tapped. */
+  /* All of it can be tapped. */
   .bare input::before {
     content: "";
     position: absolute;

@@ -321,3 +321,33 @@ test("with nobody to play the button asks who one is, and all pictures come with
   });
   expect(names).toEqual([true, true]);
 });
+
+test("whoever one plays can have a face too, which is saved with the rest and not before", async ({ page }) => {
+  await enter(page, "phone");
+  /** Their pictures, and at first an age and looks. */
+  const personas = (more?: object) =>
+    page.evaluate(async (more) => {
+      type One = { id: string; collection: string; parent: string | null; content: { picture: string | null } };
+      const { data } = window as unknown as { data: { list: (what: string) => Promise<One[]>; save: (one: object) => Promise<void> } };
+      if (more) for (const { id, collection, parent, content } of await data.list("persona")) await data.save({ id, collection, parent, content: { ...content, ...more } });
+      return (await data.list("persona")).map(({ content }) => content.picture);
+    }, more);
+  expect(await personas({ name: "Robin", age: 34, summary: "She has red curls and freckles." })).toEqual([null]);
+  ai.moves = [written(who("Mara Quill")), "Here."];
+  await ask(page, "Make a scene on a quay with a ferrywoman");
+  await expect(story(page).getByRole("button", { name: "Begin", exact: true })).toBeVisible();
+  const you = story(page).getByRole("button", { name: "You", exact: true });
+  await you.click();
+  const mine = story(page).getByRole("group", { name: "A face for Robin" });
+  await mine.getByRole("button", { name: "Face 2" }).click();
+  await expect(you.locator("img")).toBeVisible();
+  // It folds away, as with everybody else, and can be opened and looked at again.
+  if (!(await mine.isVisible())) await you.click();
+  await expect(story(page).getByText("Robin keeps this picture once you press Begin.")).toBeVisible();
+  await looksRight(page);
+  await picture(page, "a-face-for-you");
+  expect(await personas()).toEqual([null]);
+  await story(page).getByRole("button", { name: "Begin", exact: true }).click();
+  await expectBegun(page);
+  expect(await personas()).toEqual([expect.any(String)]);
+});
