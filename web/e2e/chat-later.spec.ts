@@ -53,6 +53,63 @@ test("a reply is written again with what should be different", async ({ page }) 
   await expect(field).toHaveValue("");
 });
 
+test("under the newest reply stands what can be done with it, and which version it is", async ({ page }) => {
+  test.slow();
+  await play(page);
+  const open = button(page, "Change this reply");
+  // No AI wrote the first words of the scene.
+  await expect(open).toHaveCount(0);
+  service.answers = [say("“Soup is hot, and there is bread.”", YOURS), say("“Sit down first.”"), say("“It is only the wind.”", "\n[Next: Marta Quill]"), say("“Only the geese.”")];
+  await write(page, "Marta, is there supper?");
+  await allow(page);
+  await expect(newest(page)).toContainText("Soup is hot");
+  await open.click();
+  const field = page.getByLabel("What should be different? (optional)");
+  await expect(field).toBeVisible();
+  await field.fill("She is in a hurry");
+  await field.press("Enter");
+  await expect(newest(page)).toContainText("Sit down first.");
+  await quiet(page);
+  await expect(page.getByText("2 of 2", { exact: true })).toBeVisible();
+  for (const look of looks) {
+    await page.evaluate((look) => (document.documentElement.dataset.look = look), look);
+    for (const [name, size] of Object.entries(sizes)) {
+      await page.setViewportSize(size);
+      await settled(page);
+      await expect(open).toBeInViewport({ ratio: 1 });
+      expect(await cutOff(page), `${look}, ${name}`).toEqual([]);
+      if (name === "phone") expect((await open.boundingBox())!.height).toBeGreaterThanOrEqual(40);
+      if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/newest-${look}-${name}.png` });
+      await expectAccessible(page);
+    }
+  }
+  // Between cards the picture lies behind it.
+  await page.evaluate(() => (document.documentElement.dataset.lines = "cards"));
+  await settled(page);
+  await expectAccessible(page);
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/newest-cards.png` });
+  // The keyboard stays where it was while one looks through the versions.
+  const earlier = button(page, "Earlier version");
+  await earlier.focus();
+  await page.keyboard.press("Enter");
+  await expect(newest(page)).toContainText("Soup is hot");
+  await expect(page.getByText("1 of 2", { exact: true })).toBeVisible();
+  await expect(earlier).toBeDisabled();
+
+  // "Again" asks for nothing, also while a talk is held.
+  const again = page.getByRole("button", { name: "Again", exact: true });
+  await button(page, "Let them talk").click();
+  await expect(newest(page)).toContainText("only the wind");
+  await button(page, "Pause").click();
+  await expect(page.getByText("Paused", { exact: true })).toBeVisible();
+  await expect(again).toBeEnabled();
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/newest-paused.png` });
+  await again.click();
+  await expect(newest(page)).toContainText("Only the geese.");
+  await quiet(page);
+  await expect(page.getByText("2 of 2", { exact: true })).toBeVisible();
+});
+
 test("a reply is written again, edited, hidden, gone back to and deleted", async ({ page }) => {
   await play(page);
   service.answers = [say("“Soup is hot.”", YOURS), say("“Cold.”"), say("“The soup is hot, and there is bread.”")];
@@ -67,10 +124,10 @@ test("a reply is written again, edited, hidden, gone back to and deleted", async
   await expect(page.getByRole("article")).toHaveCount(3);
   const line = await touch(page);
   await expect(line.getByText("2 of 2")).toBeVisible();
-  await expect(button(page, "Later version")).toBeDisabled();
-  await button(page, "Earlier version").click();
+  await expect(line.getByRole("button", { name: "Later version", exact: true })).toBeDisabled();
+  await line.getByRole("button", { name: "Earlier version", exact: true }).click();
   await expect(line.getByText("1 of 2")).toBeVisible();
-  await expect(button(page, "Earlier version")).toBeDisabled();
+  await expect(line.getByRole("button", { name: "Earlier version", exact: true })).toBeDisabled();
   await expect(newest(page)).toContainText("“Soup is hot.”");
 
   await button(page, "Change the words").click();
@@ -349,13 +406,16 @@ test("a scene director picks who is next, and a nudge counts for one reply", asy
 
   await button(page, "Nudge the next reply").click();
   await page.getByLabel("Add one").fill("Somebody tells a joke about geese");
-  await button(page, "Add").click();
+  await picture("nudge-own");
+  await button(page, "Add and use").click();
+  await expect(page.getByText("For the next reply: Somebody tells a joke about geese.")).toBeVisible();
+  await picture("nudged");
+  await button(page, "Nudge the next reply").click();
+  await expect(page.getByLabel("Add one")).toHaveValue("");
   await expect(button(page, "Somebody tells a joke about geese")).toBeVisible();
   await expectAccessible(page);
   await picture("nudges");
-  await button(page, "Somebody tells a joke about geese").click();
-  await expect(page.getByText("For the next reply: Somebody tells a joke about geese.")).toBeVisible();
-  await picture("nudged");
+  await page.keyboard.press("Escape");
 
   service.answers = [say("“Two geese walk in,” says Osric."), say("“And out again.”"), say("“Ha.”")];
   service.directions = ["Pim Hallow", "Pim Hallow", "Marta Quill"];
