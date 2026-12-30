@@ -252,6 +252,12 @@ export class Data {
     return items.filter((item) => item !== undefined);
   }
 
+  /** How many `list` would give, without opening any of them. */
+  async count(collection: Collection, parent: string | null = null): Promise<number> {
+    const rows = await this.local.in(collection, parent ?? "");
+    return rows.filter(({ blob }) => blob !== null).length;
+  }
+
   /**
    * Fetches part of a chat, newest first, so that a new device can show it
    * before the first full sync is done. Returns where to continue, or null.

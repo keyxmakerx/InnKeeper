@@ -32,6 +32,8 @@ export function pretendData() {
     fails: false,
     items,
     get: async (id: string) => items.get(id),
+    count: async (collection: string, parent: string | null = null) =>
+      [...items.values()].filter((item) => item.collection === collection && item.parent === parent).length,
     list: async (collection: string, parent: string | null = null) =>
       [...items.values()].filter((one) => one.collection === collection && one.parent === parent),
     fetchPage: async () => null,

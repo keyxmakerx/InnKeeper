@@ -69,6 +69,21 @@ test("two browsers stay in step", async () => {
   expect(await laptop.data.list("message", chat)).toEqual([]);
 });
 
+test("counting gives as many as the list, also with changes not sent yet", async () => {
+  const chat = await phone.data.save({ collection: "chat", content: "The ferry" });
+  const other = await phone.data.save({ collection: "chat", content: "The mill" });
+  const [first, second] = await phone.data.saveAll(["One", "Two", "Three"].map((content) => ({ collection: "message" as const, parent: chat, content })));
+  await phone.data.sync();
+  phone.network = offline;
+  await phone.data.save({ id: first!, collection: "message", parent: chat, content: "One, again" });
+  await phone.data.remove(second!);
+  await phone.data.save({ collection: "message", parent: chat, content: "Four" });
+  expect(await phone.data.count("message", chat)).toBe(3);
+  expect(await phone.data.list("message", chat)).toHaveLength(3);
+  expect(await phone.data.count("message", other)).toBe(0);
+  expect(await phone.data.count("chat")).toBe(2);
+});
+
 test("changes made offline are kept across a reload and sent later", async () => {
   phone.network = offline;
   const id = await phone.data.save({ collection: "persona", content: "draft" });

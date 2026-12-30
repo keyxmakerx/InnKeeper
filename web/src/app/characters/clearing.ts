@@ -41,7 +41,7 @@ export interface Plan {
 }
 
 /** What deleting some of these would mean. Nothing changes. */
-export async function planFor(data: Pick<Data, "list" | "get">, going: readonly Going[]): Promise<Plan> {
+export async function planFor(data: Pick<Data, "list" | "get" | "count">, going: readonly Going[]): Promise<Plan> {
   return (await planner(data, going)).plan(going);
 }
 
@@ -76,7 +76,7 @@ export interface Planner {
 
 /** Looks through everything once. */
 export async function planner(
-  data: Pick<Data, "list" | "get">,
+  data: Pick<Data, "list" | "get" | "count">,
   asked: readonly Going[],
 ): Promise<Planner> {
   const [homes, characters, books, personas] = await Promise.all([
@@ -104,13 +104,13 @@ export async function planner(
 }
 
 /** How many messages a story has, and how everything on the list stands now. */
-async function lookAt(data: Pick<Data, "list" | "get">, homes: readonly Home[], sections: readonly Section[]) {
+async function lookAt(data: Pick<Data, "list" | "get" | "count">, homes: readonly Home[], sections: readonly Section[]) {
   const prints = new Map<string, string>();
   const messages = new Map<string, number>();
   for (const { id, what } of sections.flatMap(({ lines }) => lines)) {
     const item = await data.get(id);
     let below: unknown;
-    if (what === "story") messages.set(id, (below = (await data.list("message", id)).length));
+    if (what === "story") messages.set(id, (below = await data.count("message", id)));
     if (what === "lorebook") below = (await data.list<Piece>("lore", id)).map((one) => (one.state === "open" ? one.content : one.id));
     const used = what === "lore" ? item?.parent : id;
     const users = homes.filter((one) => used && one.uses.has(used)).map((one) => one.id);
