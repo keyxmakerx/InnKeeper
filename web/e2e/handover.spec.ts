@@ -179,7 +179,8 @@ for (const size of ["computer", "phone"] as const) {
     await story(page).getByRole("button", { name: "Leave out", exact: true }).click();
     await expect(story(page)).toContainText("Ines Marrow is left out.");
     await story(page).getByRole("button", { name: "Only keep it" }).click();
-    await expect(story(page)).toContainText("It is kept in Yours.");
+    // Each of the six is encrypted and saved by themselves, which takes a slow machine some seconds.
+    await expect(story(page)).toContainText("It is kept in Yours.", { timeout: 20_000 });
     await looksRight(page);
     expect(await times(page, "character", "Ines Marrow")).toBe(0);
     expect(await times(page, "character", "Bartholomew Featherstone")).toBe(1);
