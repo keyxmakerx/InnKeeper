@@ -1612,8 +1612,9 @@ impl Build<'_> {
     /// By name, because a model goes on as the narrator's earlier passages did,
     /// also where those spoke for everyone.
     fn beside_cue(&self, answers: bool) -> String {
-        let mut there = self.on_stage();
-        let happens_to_them = there.any(|one| self.scene.event_names.contains(&one.id));
+        let user = std::iter::once(self.scene.persona.id);
+        let mut there = user.chain(self.on_stage().map(|one| one.id));
+        let happens_to_them = there.any(|one| self.scene.event_names.contains(&one));
         self.beside_cue_when(answers, happens_to_them || self.passes())
     }
 
@@ -3564,7 +3565,7 @@ mod tests {
     }
 
     #[test]
-    fn a_mood_does_not_movesthe_cut_in_the_chat() {
+    fn a_mood_does_not_move_the_cut_in_the_chat() {
         let mut scene = scene(&["Ilse", "Teodor"]);
         scene.branch = (0..200)
             .map(|n| line(Speaker::User, &format!("{n}. {}", "Rain. ".repeat(20))))
@@ -4955,7 +4956,7 @@ mod tests {
     }
 
     #[test]
-    fn what_fits_the_moment_does_not_movesthe_cut() {
+    fn what_fits_the_moment_does_not_move_the_cut() {
         let mut scene = scene(&["Wren", "Teo"]);
         scene.branch = (0..60)
             .map(|n| {
@@ -5691,6 +5692,8 @@ mod tests {
         assert!(sent.contains("Others write Sam, Wren and Teo: leave out what these say"));
         about.cast[0].place = Presence::Away;
         assert!(all(&build(&about, 0, ROOMY)).contains("In this passage none"));
+        about.event_names = vec![about.persona.id];
+        assert!(all(&build(&about, 0, ROOMY)).contains("Others write Sam and Teo: leave out"));
         // What nobody wrote as "I" is not theirs.
         scene.event_begins = Some("A storm.".into());
         let told = "everybody: \u{201c}A storm\u{201d}. Nobody";
@@ -6225,7 +6228,7 @@ mod tests {
     }
 
     #[test]
-    fn a_nickname_does_not_movesthe_cut() {
+    fn a_nickname_does_not_move_the_cut() {
         let mut scene = scene(&["Ilse"]);
         let long = "word ".repeat(60);
         scene.branch = (0..80).map(|_| line(Speaker::User, &long)).collect();

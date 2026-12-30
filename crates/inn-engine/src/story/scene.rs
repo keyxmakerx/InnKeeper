@@ -27,12 +27,13 @@ use crate::macros::without_notes;
 use crate::map::{DrawnWay, WayEnd};
 use crate::memory::recall::NEWEST;
 use crate::memory::text::words;
+use crate::nickname::has_one_of;
 use crate::players::{plain_piece, told_apart, without_macros};
 use crate::roleplay::listed;
 use crate::talk::is_told_no;
 use crate::text::{estimate_tokens, find_word};
 use crate::tuning::voices;
-use crate::turns::named_in;
+use crate::turns::{name_words, named_in};
 use crate::{
     Card, DepthNote, Line, LorePiece, Macros, Member, ModelRef, ModelSettings, ModelSource,
     NoteRole, Persona, PlacedText, Presence, Roleplay, Speaker, Spot, private_debug,
@@ -331,9 +332,32 @@ pub fn scene_for(story: &Story, voice: Audience) -> Option<Roleplay> {
     scene.event_secret_of = waiting.and_then(|event| telling.secret_of(event));
     let of_the_cast = waiting.filter(|_| scene.event_secret_of.is_none());
     if let Some(text) = of_the_cast.and_then(|event| telling.all_of(event)) {
+        let mut stage = scene.cast.iter().filter(|member| member.on_stage());
+        let char = match (stage.next(), stage.next()) {
+            (Some(only), None) => only.name(),
+            _ => "",
+        };
+        let text = scene.macros(char).expand(&text);
         scene.event_names = named_in(&text, &scene.cast);
+        if is_about(&scene.persona, &text) {
+            scene.event_names.push(scene.persona.id);
+        }
     }
     Some(scene)
+}
+
+/// Whether the user's own person is in a text that the user may have written as "I". "My"
+/// is not enough: when "my sister" turns up, it happens to her.
+fn is_about(persona: &Persona, text: &str) -> bool {
+    const THEMSELVES: [&str; 10] = [
+        "i", "me", "myself", "we", "us", "ich", "mich", "mir", "wir", "uns",
+    ];
+    let small = text.to_lowercase();
+    let name = persona.name.trim().to_lowercase();
+    let mut words = (THEMSELVES.into_iter())
+        .chain([name.as_str()])
+        .chain(name_words(&name));
+    words.any(|word| find_word(&small, word).is_some()) || has_one_of(text, &persona.nicknames)
 }
 
 /// Something of the story that a voice was not given.

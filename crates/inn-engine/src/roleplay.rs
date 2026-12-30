@@ -74,8 +74,9 @@ pub struct Roleplay {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub event_secret_of: Option<String>,
-    /// Who is named in that event, told in a line or not. They may have to do something in
-    /// it. Nobody for a secret, which others bring out. Only the narrator's.
+    /// Who is named in that event, told in a line or not, and the user's persona also where
+    /// it says "I". They may have to do something in it. Nobody for a secret, which others
+    /// bring out. Only the narrator's.
     #[serde(default)]
     #[ts(as = "Option<_>", optional)]
     pub event_names: Vec<Uuid>,

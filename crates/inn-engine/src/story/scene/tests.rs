@@ -844,6 +844,20 @@ fn an_event_is_there_only_while_it_runs() {
     assert!(named(long(), Reader::Nobody, narrator).is_empty());
     assert!(named(long(), Reader::Everyone, wren()).is_empty());
     assert!(named("Rain.".to_owned(), Reader::Everyone, narrator).is_empty());
+    // The user's own person too, but not for what is only theirs.
+    let persona = scene_for(&story, narrator).unwrap().persona;
+    let own = |text: &str| named(text.to_owned(), Reader::Everyone, narrator);
+    let by_name = format!("{} wins a prize.", persona.name);
+    for text in [
+        "I fall into the river.",
+        "It hits me.",
+        "{{user}} falls.",
+        &by_name,
+    ] {
+        assert_eq!(own(text), [persona.id], "{text}");
+    }
+    assert_eq!(own("I push Wren in."), [id(1), persona.id]);
+    assert!(own("My sister turns up in this rain.").is_empty());
     let mut off = story.clone();
     off.roleplay.books.clear();
     assert_eq!(begins(&off, Audience::Narrator), None);
