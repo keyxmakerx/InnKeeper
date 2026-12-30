@@ -45,7 +45,7 @@ test("a kind of one's own is made in a story, used, changed and deleted", async 
   const name = page.getByRole("textbox", { name: "Name", exact: true });
   await expect(name).toHaveValue("New Spell");
   await name.fill("Lantern Charm");
-  await expect(page.getByRole("region", { name: "Cost" })).toContainText("Only the narrator");
+  await expect(page.getByRole("group", { name: "Cost", exact: true })).toContainText("Only the narrator");
   const kind = page.getByRole("combobox", { name: "Kind" });
   await expect(kind.locator("option:checked")).toHaveText("Spell");
   await kind.selectOption("Thing");

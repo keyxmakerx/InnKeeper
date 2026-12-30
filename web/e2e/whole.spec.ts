@@ -260,7 +260,7 @@ test("from an empty server to a second device, and whoever runs it reads nothing
 
   await test.step("the assistant writes a section again, and Ada keeps it", async () => {
     await ada.locator("button[data-row]").filter({ hasText: "Tobias Fenn" }).first().click();
-    const section = ada.getByRole("list", { name: "Sections" }).first().getByRole("region").first();
+    const section = ada.getByRole("list", { name: "Sections" }).first().locator("li > section").first();
     await section.getByRole("button", { name: "Adjust with AI" }).click();
     service.answers = [say("Wears patched sailcloth, mended by three aunts.")];
     await section.getByRole("button", { name: "Shorter" }).click();

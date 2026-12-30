@@ -42,7 +42,7 @@ test("a section moves by keyboard and keeps the focus", async ({ page }) => {
 
 test("a removed section can be put back", async ({ page }) => {
   await open(page, "/#library");
-  await page.getByRole("region", { name: "How they talk" }).getByRole("button", { name: "Remove How they talk" }).click();
+  await page.getByRole("group", { name: "How they talk", exact: true }).getByRole("button", { name: "Remove How they talk" }).click();
   await expect(page.getByLabel("Section name")).toHaveCount(2);
   await expect(page.getByRole("button", { name: "Undo" })).toBeFocused();
   await page.keyboard.press("Enter");
@@ -58,7 +58,7 @@ test("a new section starts private to the character", async ({ page }) => {
 
 test("a locked section cannot be changed, by hand or by the assistant", async ({ page }) => {
   await open(page, "/#library");
-  const section = page.getByRole("region", { name: "What she hides" });
+  const section = page.getByRole("group", { name: "What she hides", exact: true });
   await expect(section.getByRole("textbox", { name: "What she hides, text" })).not.toBeEditable();
   await expect(section.getByRole("button", { name: "Adjust with AI" })).toHaveCount(0);
   await expect(section.getByRole("button", { name: "Remove What she hides" })).toHaveCount(0);
@@ -67,7 +67,7 @@ test("a locked section cannot be changed, by hand or by the assistant", async ({
 for (const [what, wish] of [["new wording", "Darker"], ["a running request", "late"]] as const) {
   test(`${what} is dropped when Undo locks the section again`, async ({ page }) => {
     await open(page, "/#library");
-    const section = page.getByRole("region", { name: "What she hides" });
+    const section = page.getByRole("group", { name: "What she hides", exact: true });
     const text = section.getByRole("textbox", { name: "What she hides, text" });
     const before = await text.inputValue();
     await section.getByRole("button", { name: "Locked. Unlock What she hides" }).click();
@@ -92,7 +92,7 @@ for (const [what, wish] of [["new wording", "Darker"], ["a running request", "la
 
 test("the assistant's text replaces nothing until it is kept", async ({ page }) => {
   await open(page, "/#library");
-  const section = page.getByRole("region", { name: "How they talk" });
+  const section = page.getByRole("group", { name: "How they talk", exact: true });
   const text = section.getByRole("textbox", { name: "How they talk, text" });
   const before = await text.inputValue();
   await section.getByRole("button", { name: "Adjust with AI" }).click();
@@ -111,7 +111,7 @@ test("the assistant's text replaces nothing until it is kept", async ({ page }) 
 
 test("a failed adjustment says so and changes nothing", async ({ page }) => {
   await open(page, "/#library");
-  const section = page.getByRole("region", { name: "Appearance" });
+  const section = page.getByRole("group", { name: "Appearance", exact: true });
   await section.getByRole("button", { name: "Adjust with AI" }).click();
   await page.keyboard.type("fail");
   await page.keyboard.press("Enter");
@@ -129,7 +129,7 @@ test("a failed adjustment says so and changes nothing", async ({ page }) => {
 
 test("a new text written for one reader is not kept for another", async ({ page }) => {
   await open(page, "/#library");
-  const section = page.getByRole("region", { name: "Appearance" });
+  const section = page.getByRole("group", { name: "Appearance", exact: true });
   const text = section.getByRole("textbox", { name: "Appearance, text" });
   const reader = section.getByRole("combobox", { name: "Read by" });
   const keep = section.getByRole("button", { name: "Keep" });
@@ -160,7 +160,7 @@ test("a new text written for one reader is not kept for another", async ({ page 
 
 test("which AI will read a section is said before it is asked", async ({ page }) => {
   await open(page, "/#library");
-  const section = page.getByRole("region", { name: "Appearance" });
+  const section = page.getByRole("group", { name: "Appearance", exact: true });
   await section.getByRole("button", { name: "Adjust with AI" }).click();
   await expect(section.getByRole("textbox", { name: "What should change" })).toHaveAccessibleDescription(/^Goes to Lantern 12B/);
   await expectAccessible(page);
@@ -168,7 +168,7 @@ test("which AI will read a section is said before it is asked", async ({ page })
 
 test("a note for no AI cannot be adjusted by one", async ({ page }) => {
   await open(page, "/#library");
-  const section = page.getByRole("region", { name: "Appearance" });
+  const section = page.getByRole("group", { name: "Appearance", exact: true });
   const adjust = section.getByRole("button", { name: "Adjust with AI" });
   await adjust.click();
   await section.getByRole("button", { name: "Darker" }).click();

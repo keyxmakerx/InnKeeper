@@ -233,7 +233,7 @@ test("traits are picked by typing, changed, and offered to the next character", 
   await collection(page);
   await newCharacter(page);
   await nameField(page).fill("Wren");
-  const one = page.getByRole("region", { name: "Personality" });
+  const one = page.getByRole("group", { name: "Personality", exact: true });
   const typed = one.getByRole("combobox", { name: /^Add a/ });
   const suggested = one.getByRole("option");
   await typed.click();
@@ -282,7 +282,7 @@ test("a personality shows as a hint until the user says otherwise", async ({ pag
   await collection(page);
   await newCharacter(page);
   await nameField(page).fill("Wren");
-  const one = page.getByRole("region", { name: "Personality" });
+  const one = page.getByRole("group", { name: "Personality", exact: true });
   await expect(one.getByRole("textbox", { name: "Personality, text" })).toHaveAttribute("placeholder", /who gets the softer one/);
   await one.getByRole("textbox", { name: "Personality, text" }).fill("Calm, and short with whoever is late.");
   const line = one.getByRole("button", { name: /^Personality shows/ });
@@ -293,7 +293,7 @@ test("a personality shows as a hint until the user says otherwise", async ({ pag
   await expect(line).toHaveText(/Shows: strong/);
 
   // The others keep it folded away, and what no AI reads has none.
-  const other = page.getByRole("region", { name: "Profile" });
+  const other = page.getByRole("group", { name: "Profile", exact: true });
   await expect(other.getByText("Shows:")).toHaveCount(0);
   await other.getByRole("button", { name: "More for Profile" }).click();
   await expect(other.getByRole("button", { name: /^Profile shows/ })).toHaveText(/as written/);
