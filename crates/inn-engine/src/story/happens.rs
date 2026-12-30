@@ -122,6 +122,12 @@ pub fn where_events_stand(story: &Story) -> HashMap<Uuid, EventState> {
     event_states(told(&story).iter().map(|one| one.events.as_slice()))
 }
 
+/// How long the story is by the count of its events, for one that is to come "some time"
+/// from now: only what this group has heard, and nothing out of character.
+pub fn length_for_events(story: &Story) -> usize {
+    told(&as_seen(story, Audience::Narrator)).len()
+}
+
 /// When the story is after its last message, for the user's screen. None if no message
 /// said that in words that can be read.
 pub fn time_in_story(story: &Story) -> Option<StoryTime> {

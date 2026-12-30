@@ -266,6 +266,11 @@ pub fn where_events_stand(story: &str) -> Answer {
     write(&inn_engine::where_events_stand(&read::<Story>(story)?))
 }
 
+#[wasm_bindgen(js_name = lengthForEvents)]
+pub fn length_for_events(story: &str) -> Answer {
+    write(&inn_engine::length_for_events(&read::<Story>(story)?))
+}
+
 /// Null if that can't be read.
 #[wasm_bindgen(js_name = timeInStory)]
 pub fn time_in_story(story: &str) -> Answer {

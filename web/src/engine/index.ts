@@ -305,6 +305,10 @@ export const whatEventsDo = (story: Story, found: Reached[]) =>
 export const whereEventsStand = (story: Story) =>
   answer<Record<string, EventState>>(() => core.whereEventsStand(json(story)));
 
+/** How long the story is as its events count, for one that is to come "some time". */
+export const lengthForEvents = (story: Story) =>
+  answer<number>(() => core.lengthForEvents(json(story)));
+
 /** What day and time it is in the story. Null if no message has said it in words that
  * can be read. Only for the user's screen. */
 export const timeInStory = (story: Story) =>
