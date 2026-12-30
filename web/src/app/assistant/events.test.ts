@@ -133,6 +133,13 @@ test("an AI that never writes them is asked twice at most", async () => {
   expect(ai.asked.length).toBeLessThanOrEqual(4);
 });
 
+test("the second may be written before the first", async () => {
+  ai.moves = [{ draft: quay({ sections: [SITUATION, ...EVENTS.toReversed()] }), "draft#2": mara() }];
+  await talk.send("Make a scene on a quay with a ferrywoman");
+  expect(ai.asked).toHaveLength(1);
+  expect(talk.drafts.eventsOn(sceneOf()).map(({ title }) => title)).toEqual(["The bell", "The boat"]);
+});
+
 test("asked for after the scene was kept, they wait for a press", async () => {
   ai.moves = [{ draft: quay({ sections: [SITUATION] }), "draft#2": mara() }];
   await talk.send("Make a scene on a quay with a ferrywoman, without events");

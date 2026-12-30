@@ -6,16 +6,19 @@ export interface Waiting {
   since: number;
   /** It sends thoughts, so it is at work. */
   thinks: boolean;
-  /** How many cards of this answer are finished. They show when it has ended, because the AI
+  /** How many cards of this answer are finished. They count once it has ended, because the AI
    * can still refuse all of it. */
   cards: number;
+  /** All of them can be read already. */
+  isRead?: boolean;
 }
 
 /** A shorter wait needs no words. */
 const LONG = 20;
 
 /** What to say of a long wait. It changes once a minute, because it is read aloud to some. */
-export function wordsFor({ since, thinks, cards }: Waiting, now: number, service: string): string | undefined {
+export function wordsFor({ since, thinks, cards, isRead }: Waiting, now: number, service: string): string | undefined {
+  if (isRead) return `${NAME} is still writing. You can read this already, and keep it when the answer ends.`;
   const seconds = (now - since) / 1000;
   if (seconds < LONG) return undefined;
   const minutes = Math.floor(seconds / 60);

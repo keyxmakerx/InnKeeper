@@ -2120,6 +2120,14 @@ same assistant with the open card in view.
   long parts are folded and one press keeps them all.
   An answer that runs out of room keeps every draft that was whole by then, and only
   the rest is asked for again.
+- **Each new thing can be read as soon as it is whole**, while the AI writes the next one
+  (`comes` in `desk.ts`, `coming` in `talk.svelte.ts`). It is outside of all drafts until
+  the answer has ended: no AI hears of it, nothing can be kept, and if the AI refuses the
+  answer it is gone. Then the call runs, and the same card takes its place, so that
+  nothing moves and what was opened stays open. Changes of what exists, and events, show
+  only at the end.
+- A card says “you” for `{{user}}` only if every sentence of the text stays right with it,
+  or else the name of whoever the person plays (`you.ts`).
 - **What it writes under Personality is not set to “a hint”**, as an empty one is, or
   most of it would stay out of sight in play. `KEEPER_SETS` in `apply.ts` is the
   setting. The draft shows it and lets the person change it, also when the assistant

@@ -126,6 +126,9 @@ const MOST_KEPT = 100_000;
  * person starts over, or until something is deleted that it holds. */
 export class Talk {
   said = $state.raw<readonly Said[]>([]);
+  /** Drafts to read while the AI writes the rest. They take their place in `said` once the
+   * answer has ended, and go if the AI refuses it. */
+  coming = $state.raw<readonly Draft[]>([]);
   /** Something waits for the person's yes or no. */
   question = $state.raw<(Question & { choice: Choice }) | null>(null);
   /** About how many tokens the answer took so far, while it waits for the person to
@@ -230,6 +233,13 @@ export class Talk {
   async wordsForAges(ids: readonly string[]): Promise<string> {
     const names = (await this.lackAges()).flatMap(({ id, name }) => (ids.includes(id) && name ? [inBrackets(name)] : []));
     return names.length ? `${AGES.text} of ${new Intl.ListFormat("en").format(names)}` : AGES.text;
+  }
+  /** Whoever the person plays, as far as it is clear. */
+  get played(): string | undefined {
+    const open = this.openStory();
+    const mine = open?.collection === "chat" ? open.content.playing : undefined;
+    const all = this.things.of("persona").filter((one) => !this.things.isSpoiler(one));
+    return (mine ? all.find(({ id }) => id === mine) : all.length === 1 ? all[0] : undefined)?.name || undefined;
   }
   /** Whether the person already has one with the name of something new. Not a
    * word about one that would spoil a story for them. */
@@ -490,7 +500,9 @@ export class Talk {
         // One that the person looks at is not taken away from under their hand.
         if (!isNow()) return;
         draft.writing = true;
-        if (this.answers.some(({ drafts }) => drafts.includes(draft)) || this.isInSight(draft)) return;
+        const wasRead = this.coming.includes(draft);
+        this.coming = this.coming.filter((one) => one !== draft);
+        if (this.answers.some(({ drafts }) => drafts.includes(draft)) || (!wasRead && this.isInSight(draft))) return;
         const without = ({ drafts }: Said) => drafts.filter((one) => one !== draft);
         this.said = this.said.map((one) => ({ ...one, drafts: without(one) }));
         this.show("drafts", [draft]);
@@ -538,6 +550,7 @@ export class Talk {
     this.waiting = null;
     this.running = undefined;
     this.said = [];
+    this.coming = [];
     this.messages = [];
     this.problem = "";
     this.hasRest = false;
@@ -776,6 +789,7 @@ export class Talk {
         this.busy = false;
         for (const draft of this.drafts.all) draft.writing = false;
         this.waiting = null;
+        this.coming = [];
         this.running = undefined;
         this.said = this.said.filter(
           (one) => one.from === "person" || PARTS.some((part) => one[part].length > 0),
@@ -803,6 +817,7 @@ export class Talk {
         if (desk !== this.desk || this.closed) return;
         if (call.name === "draft") await desk.run(call, service);
       }
+      if (desk === this.desk) this.coming = [];
       const whole = calls.length ? undefined : withoutHalf(text);
       if (whole === undefined || desk !== this.desk || this.closed) return;
       this.update((one) => ({ text: one.text.replace(text.trim(), () => whole.trim()) }));
@@ -948,6 +963,8 @@ export class Talk {
         isDrafted &&= call.name === "offer" ? !!text.trim() && calls.length > 1 : desk.isWhole(call, content);
         now.push({ role: "tool", content: (isAgain ? AGAIN : content) + (missing && at === calls.length - 1 ? `\n${missing}` : ""), tool_call_id: call.id });
       }
+      // What did not become a card after all.
+      this.coming = [];
       if (isCut) cuts++;
       // Another request would bring one more sentence, and cost as much as the drafts.
       if (isDrafted && !missing && !desk.wantsMore()) {
@@ -1050,7 +1067,9 @@ export class Talk {
           const { type: _, ...call } = event;
           reply.calls.push(call);
           const cards = reply.calls.filter(({ name }) => name === "draft").length;
-          if (this.waiting) this.waiting = { ...this.waiting, thinks: false, cards };
+          const coming = signal.aborted || reply.calls.length > MOST_CALLS ? undefined : this.desk.comes(call, this.coming);
+          if (coming) this.coming = [...this.coming, coming];
+          if (this.waiting) this.waiting = { ...this.waiting, thinks: false, cards, isRead: cards > 0 && this.coming.length === cards };
           continue;
         }
         signal.throwIfAborted();

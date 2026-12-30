@@ -15,6 +15,7 @@
   import { type Draft as Drafted, labelOf } from "./drafts.svelte";
   import { STARTS_AFTER } from "./events";
   import { NAME } from "./name";
+  import { forPerson } from "./you";
   import { LEVEL_NAMES } from "./ownwords";
   import { givenAway, losesMost, sayYou, shrinks, tellSecrets, worthSaying } from "./tidy";
   import type { Talk } from "./talk.svelte";
@@ -31,8 +32,6 @@
 
   $effect(() => pictures.want(draft.start.picture));
 
-  /** The app's own word for the person, as they read it. */
-  const forPerson = (text: string) => text.replace(/\{\{user\}\}(['’]s)?/gi, (_, owns) => (owns ? "your" : "you"));
   /** As if nothing were decided, or parts would change their place at a press. */
   const undone = $derived({ start: draft.start, fields: draft.fields.map((one) => ({ ...one, state: undefined })) } as unknown as Drafted);
   /** What a note on the card may be about, or what nobody would see in a folded part. */
@@ -156,7 +155,7 @@
     else void drafts.undo(draft, field.id);
   }
 
-  const books = $derived(!inside && !draft.exists && draft.collection === "lore" ? talk.books() : undefined);
+  const books = $derived(!inside && !draft.coming && !draft.exists && draft.collection === "lore" ? talk.books() : undefined);
   /** Where lore is once it is kept, if the person did not pick another place. */
   const loreOf = $derived(draft.exists && draft.isNew && !draft.picked ? talk.sceneFor(draft) : undefined);
   const scene = $derived(books && talk.sceneFor(draft));
@@ -196,7 +195,8 @@
   const coming = $derived(
     talk.drafts
       .peopleOf(draft)
-      .filter((one) => one.draft && !draft.cast.includes(one.draft.id) && !draft.arrived.has(one.draft.id))
+      // While it is being written, whoever has no card yet is on the way.
+      .filter((one) => (one.draft ? !draft.cast.includes(one.draft.id) && !draft.arrived.has(one.draft.id) : draft.writing))
       .map(({ name, draft }) => draft?.title || name),
   );
   /** What happens by itself in a scene. Covered, because the person plays in it. */
@@ -205,13 +205,16 @@
   /** After a stranger's text nothing is covered. */
   const isOpen = $derived(events.some(({ careful }) => careful));
   let looks = $state(false);
+  /** Before they have drafts of their own. */
+  const awaitedEvents = $derived(draft.coming ? draft.events : 0);
+  const count = $derived(still.length || awaitedEvents);
   /** Written after the scene was kept, so they did not come with it. */
   const isWaiting = $derived(draft.exists && still.some((one) => one.fields.some(({ state }) => !state)));
-  const things = $derived(["One thing", "Two things", "Three things", "Four things"][still.length - 1] ?? `${still.length} things`);
+  const things = $derived(["One thing", "Two things", "Three things", "Four things"][count - 1] ?? `${count} things`);
   const waitsFor = $derived(talk.drafts.waitsFor(draft));
   const isEmpty = $derived(draft.collection === "scene" && draft.exists && !draft.cast.length && !coming.length);
   const goesInto = $derived(
-    talk.drafts.scenesOf(draft).filter((one) => !draft.exists || !one.exists).map(({ title }) => title || "the scene"),
+    (draft.coming ? [...talk.drafts.all, ...talk.coming].filter(({ awaited }) => awaited.includes(draft.title)) : talk.drafts.scenesOf(draft)).filter((one) => !draft.exists || !one.exists).map(({ title }) => title || "the scene"),
   );
   /** A change of what is there already. People take the draft for the change. */
   const waits = $derived(!draft.isNew && undecided.length > 0);
@@ -219,7 +222,7 @@
   const link = $derived(draft.exists ? talk.draftPlace(draft) : undefined);
   /** One press for somebody who is meant for no story yet, unless a part needs a look of its own. */
   const canBegin = $derived(
-    talk.canBegin && draft.kind === "character" && !draft.exists && !draft.writing && !draft.goes && !goesInto.length && !draft.borrowed &&
+    talk.canBegin && !draft.coming && draft.kind === "character" && !draft.exists && !draft.writing && !draft.goes && !goesInto.length && !draft.borrowed &&
       !isCareful && undecided.length > 0 && !undecided.some((one) => looked.has(one.id) || needsLook(one)),
   );
   async function keepAndBegin() {
@@ -243,11 +246,12 @@
   {fields}
   onchange={decide}
   writing={draft.writing}
+  coming={draft.coming}
   folds={!isCareful}
   {note}
-  foot={draft.only || apart || coming.length || goesInto.length || books || link || canBegin || draft.problem || shorter.length || loose.length || waits || everywhere.length || voices.length || events.length || waitsFor ? foot : undefined}
+  foot={draft.only || apart || coming.length || goesInto.length || books || link || canBegin || draft.problem || shorter.length || loose.length || waits || everywhere.length || voices.length || events.length || awaitedEvents || waitsFor ? foot : undefined}
 >
-  {#snippet words(text)}<Shown text={forPerson(text)} />{/snippet}
+  {#snippet words(text)}<Shown text={forPerson(text, talk.played)} />{/snippet}
   {#snippet more({ id, name })}
     {const field = $derived(draft.fields.find((one) => one.id === id))}
     {#if field?.voicing}
@@ -312,20 +316,20 @@
         InnKeeper sets it to start by itself {waitsFor === "event" ? "once the one before it is over" : `after ${STARTS_AFTER} messages`}. You can change that on its page.
       </p>
     {/if}
-    {#if events.length}
+    {#if events.length || awaitedEvents}
       <div class="events" role="group" aria-label="What happens by itself">
         <p>
-          {#if !still.length}Nothing will happen by itself.
+          {#if !count}Nothing will happen by itself.
           {:else if isOpen}{things} can happen by {still.length > 1 ? "themselves" : "itself"}. Read each before you keep it.
           {:else if isWaiting}{things} can happen by {still.length > 1 ? "themselves" : "itself"}, once you keep {still.length > 1 ? "them" : "it"}.
-          {:else}{things} will happen by {still.length > 1 ? "themselves" : "itself"}.{/if}
+          {:else}{things} will happen by {count > 1 ? "themselves" : "itself"}.{/if}
         </p>
         {#if !isOpen}
           <div class="ways">
             {#if isWaiting}<Button small look="main" disabled={draft.writing} onclick={() => talk.drafts.bringEvents(draft)}>Keep {still.length > 1 ? "them" : "it"}</Button>{/if}
-            {#if still.length}
-              <Button small aria-expanded={looks} disabled={draft.writing} onclick={() => (looks = !looks)}>{looks ? `Cover ${still.length > 1 ? "them" : "it"}` : "Look"}</Button>
-              <Button small disabled={draft.writing} onclick={() => talk.drafts.leaveOutEvents(draft)}>Leave {still.length > 1 ? "them" : "it"} out</Button>
+            {#if count}
+              <Button small aria-expanded={looks} disabled={draft.writing} onclick={() => (looks = !looks)}>{looks ? `Cover ${count > 1 ? "them" : "it"}` : "Look"}</Button>
+              <Button small disabled={draft.writing} onclick={() => talk.drafts.leaveOutEvents(draft)}>Leave {count > 1 ? "them" : "it"} out</Button>
             {:else}<Button small onclick={() => talk.drafts.bringEvents(draft)}>Put {events.length > 1 ? "them" : "it"} back</Button>{/if}
           </div>
         {/if}
