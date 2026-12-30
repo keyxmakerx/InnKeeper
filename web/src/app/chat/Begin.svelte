@@ -331,11 +331,17 @@
 <WhoMayReadDialog {asks} />
 
 <style>
+  /* The picture at the top runs to the edge of the window, all else stays readable. */
   .begin {
     display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 28px;
-    max-width: 1080px;
+    grid-template-columns: minmax(0, 1080px) minmax(0, 1fr);
+    gap: 28px 0;
+  }
+  .begin > :global(*) {
+    grid-column: 1;
+  }
+  .begin > :global(.front) {
+    grid-column: 1 / -1;
   }
   section {
     display: grid;

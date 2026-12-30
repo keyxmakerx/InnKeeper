@@ -172,8 +172,16 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 28px;
   }
+  /* The picture at the top runs to the edge of the window, all else stays readable. */
   .start {
-    max-width: 1080px;
+    grid-template-columns: minmax(0, 1080px) minmax(0, 1fr);
+    gap: 28px 0;
+  }
+  .start > :global(*) {
+    grid-column: 1;
+  }
+  .start > :global(.front) {
+    grid-column: 1 / -1;
   }
   /* No story and nothing to search: no gap either. */
   .start > :global(.stories:not(:has(*))) {

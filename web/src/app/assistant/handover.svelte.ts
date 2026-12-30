@@ -373,7 +373,7 @@ export class Handover {
       accent: this.options.talk.accentOf(draft.start) ?? "purple",
       line: forPerson(piece.summary, called),
       ...(face ? { face } : {}),
-      offered: this.files ? this.facesFor(draft, { age: piece.age, looks, world }, taken) : [],
+      offered: this.files ? this.facesFor(draft, { age: piece.age, looks, world, id: draft.id }, taken) : [],
       parts: this.partsOf(draft, called),
       notes: this.notesOf(draft),
       ...(draft.exists ? { page: address.change(draft.id) } : {}),

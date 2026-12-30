@@ -180,6 +180,21 @@ describe("what is offered", () => {
     expect(offered(24, "A young man with fox ears and brown hair.")).toEqual([104]);
   });
 
+  it("is not the same three for everybody alike, but the same for one of them each time", () => {
+    const alike = (id: string) => fittingFaces({ age: 41, looks: "He is thin, with dark hair.", id });
+    const ids = Array.from({ length: 20 }, (_, at) => `person ${at}`);
+    expect(new Set(ids.map((id) => alike(id).join())).size).toBeGreaterThan(5);
+    for (const id of ids) expect(alike(id)).toEqual(alike(id));
+  });
+
+  it("still puts first what is plainly said", () => {
+    const who = { age: 41, looks: "He is thin, with dark hair and glasses." };
+    const withGlasses = (some: readonly string[]) => some.map((src) => lookOf(faces.indexOf(src)).words.includes("glasses"));
+    const usual = withGlasses(fittingFaces(who));
+    expect(usual[0]).toBe(true);
+    for (let at = 0; at < 200; at++) expect(withGlasses(fittingFaces({ ...who, id: `person ${at}` }))[0]).toBe(true);
+  });
+
   it("leaves out whom others in the story already wear", () => {
     const who = { age: 29, looks: "She has red curls and freckles." };
     const [first] = fittingFaces(who);

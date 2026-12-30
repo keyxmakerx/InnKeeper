@@ -14,6 +14,9 @@ export interface Somebody {
   looks: string;
   /** Where the story plays, so that no knight stands in an office. */
   world?: string;
+  /** Such as their id. Between faces that fit about as well it decides, so that somebody alike in
+   * the next story is offered others. The same one is offered the same faces each time. */
+  id?: string;
 }
 
 /** Looks this old at any age. */
@@ -313,6 +316,17 @@ function worldsIn(text: string): ReadonlySet<World> {
 
 const meets = <T>(one: readonly T[], other: { has(it: T): boolean }) => one.some((it) => other.has(it));
 
+/** One word that agrees counts 2, so what is plainly said still goes first. */
+const LUCK = 1.5;
+/** From 0 to 1, the same for the same words. */
+function luckOf(words: string): number {
+  let hash = 2166136261;
+  for (let at = 0; at < words.length; at++) hash = Math.imul(hash ^ words.charCodeAt(at), 16777619);
+  // The last letters alone would hardly change the upper bits.
+  hash = Math.imul(hash ^ (hash >>> 15), 2246822507);
+  return ((hash ^ (hash >>> 13)) >>> 0) / 2 ** 32;
+}
+
 /**
  * The faces that fit best, as addresses out of `faces`, best first. Fewer than `most` if fewer
  * fit, and none if none does. `taken` are those of others in the story.
@@ -320,7 +334,7 @@ const meets = <T>(one: readonly T[], other: { has(it: T): boolean }) => one.some
  * Load all of `faces` with `fetchAll` before one of these is shown. Otherwise the requests
  * in a proxy's log tell how old somebody in a private story is and what they look like.
  */
-export function fittingFaces({ age, looks: text, world = "" }: Somebody, most = 3, taken: readonly string[] = []): string[] {
+export function fittingFaces({ age, looks: text, world = "", id }: Somebody, most = 3, taken: readonly string[] = []): string[] {
   if (age === null) return [];
   const said = read(text);
   if (said.kind === "unpainted") return [];
@@ -361,6 +375,7 @@ export function fittingFaces({ age, looks: text, world = "" }: Somebody, most = 
     // Nobody asked for a violin or a crown of armour.
     if (meets(look.words, STRIKING) && !look.words.some((word) => STRIKING.has(word) && said.words.has(word))) score -= 1.5;
     if (years !== undefined) score -= (Math.abs(years - (from + to) / 2) / (to - from + 1)) * 2;
+    if (id) score += luckOf(`${at} ${id}`) * LUCK;
     return [{ src, score }];
   });
   // Sorting keeps the order of the files where two fit as well.
