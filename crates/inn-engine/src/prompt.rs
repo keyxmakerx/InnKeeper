@@ -277,8 +277,10 @@ const TALK_NARRATOR: &str = "[Tell it in a few plain, everyday words, without co
 /// not hold: of 24 passages, one large model spoke for the cast in 11 and another in 4.
 /// With this both did in none.
 const APART: &str = " Others write {{others}}. In this passage none of them says a word, moves or comes in. Only strangers may speak in it.";
-/// In its place when something passes, because then they do move.
-const APART_PASSES: &str = " Others write {{others}}: leave out what these say and do now.";
+/// In its place when they do have to move: something passes, or an event has just begun that
+/// names one of them. With the other words one large model left out what happens to them in 3
+/// of 8 such events.
+const APART_MOVES: &str = " Others write {{others}}: leave out what these say and do now.";
 const BESIDE_CUE: &str = "[Write the narrator's next passage, as the narrator only: the place, sounds, things, what comes from outside, what strangers say and do.{{apart}}]";
 /// In its place when the user has just said something to nobody who is there by name.
 /// Asked for the place and its sounds first, a small model let the stranger answer in words
@@ -1610,11 +1612,13 @@ impl Build<'_> {
     /// By name, because a model goes on as the narrator's earlier passages did,
     /// also where those spoke for everyone.
     fn beside_cue(&self, answers: bool) -> String {
-        self.beside_cue_when(answers, self.passes())
+        let mut there = self.on_stage();
+        let happens_to_them = there.any(|one| self.scene.event_names.contains(&one.id));
+        self.beside_cue_when(answers, happens_to_them || self.passes())
     }
 
-    fn beside_cue_when(&self, answers: bool, passes: bool) -> String {
-        let apart = if passes { APART_PASSES } else { APART };
+    fn beside_cue_when(&self, answers: bool, they_move: bool) -> String {
+        let apart = if they_move { APART_MOVES } else { APART };
         let [begins, comes_out] =
             [BESIDE_BEGINS, BESIDE_OUT].map(|cue| cue.replace("{{apart}}", apart));
         if let Some(cue) = self.event_cue(&begins, &comes_out) {
@@ -1676,7 +1680,7 @@ impl Build<'_> {
             return 0;
         }
         let all = [(false, false), (true, false), (false, true), (true, true)];
-        let most = all.map(|(answers, passes)| self.beside_cue_when(answers, passes));
+        let most = all.map(|(answers, moves)| self.beside_cue_when(answers, moves));
         let most = most.iter().map(|cue| estimate_tokens(cue)).max();
         let sent = estimate_tokens(&self.beside_cue(self.may_ask_a_stranger()));
         most.unwrap_or_default().saturating_sub(sent)
@@ -3560,7 +3564,7 @@ mod tests {
     }
 
     #[test]
-    fn a_mood_does_not_move_the_cut_in_the_chat() {
+    fn a_mood_does_not_movesthe_cut_in_the_chat() {
         let mut scene = scene(&["Ilse", "Teodor"]);
         scene.branch = (0..200)
             .map(|n| line(Speaker::User, &format!("{n}. {}", "Rain. ".repeat(20))))
@@ -4951,7 +4955,7 @@ mod tests {
     }
 
     #[test]
-    fn what_fits_the_moment_does_not_move_the_cut() {
+    fn what_fits_the_moment_does_not_movesthe_cut() {
         let mut scene = scene(&["Wren", "Teo"]);
         scene.branch = (0..60)
             .map(|n| {
@@ -5680,6 +5684,13 @@ mod tests {
         assert!(sent.contains(told), "{sent}");
         assert!(sent.contains("what they are to Sam.") && !sent.contains("If it was to somebody"));
         assert!(sent.contains("Others write Sam, Wren and Teo. In this passage none"));
+        // One of them is in it, so that they may move.
+        let mut about = scene.clone();
+        about.event_names = vec![id(1)];
+        let sent = all(&build(&about, 0, ROOMY));
+        assert!(sent.contains("Others write Sam, Wren and Teo: leave out what these say"));
+        about.cast[0].place = Presence::Away;
+        assert!(all(&build(&about, 0, ROOMY)).contains("In this passage none"));
         // What nobody wrote as "I" is not theirs.
         scene.event_begins = Some("A storm.".into());
         let told = "everybody: \u{201c}A storm\u{201d}. Nobody";
@@ -6214,7 +6225,7 @@ mod tests {
     }
 
     #[test]
-    fn a_nickname_does_not_move_the_cut() {
+    fn a_nickname_does_not_movesthe_cut() {
         let mut scene = scene(&["Ilse"]);
         let long = "word ".repeat(60);
         scene.branch = (0..80).map(|_| line(Speaker::User, &long)).collect();

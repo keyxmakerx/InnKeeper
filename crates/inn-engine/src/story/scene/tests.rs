@@ -829,6 +829,21 @@ fn an_event_is_there_only_while_it_runs() {
     assert_eq!(titled("What happens"), line);
     assert_eq!(titled("The truth"), None, "it may be what stands behind it");
     assert_eq!(titled("Secrets"), None);
+    // Whom it names, also where it is no line.
+    let named = |text: String, reader, voice| {
+        let mut story = story.clone();
+        let section = &mut story.books[0].pieces[0].sections[0];
+        (section.text, section.reader) = (text.into(), reader);
+        scene_for(&story, voice).unwrap().event_names
+    };
+    let line = || "Wren breaks her arm.".to_owned();
+    let long = || format!("{}\n{}", line(), "Rain and wind. ".repeat(20));
+    let narrator = Audience::Narrator;
+    assert_eq!(named(line(), Reader::Everyone, narrator), [id(1)]);
+    assert_eq!(named(long(), Reader::Narrator, narrator), [id(1)]);
+    assert!(named(long(), Reader::Nobody, narrator).is_empty());
+    assert!(named(long(), Reader::Everyone, wren()).is_empty());
+    assert!(named("Rain.".to_owned(), Reader::Everyone, narrator).is_empty());
     let mut off = story.clone();
     off.roleplay.books.clear();
     assert_eq!(begins(&off, Audience::Narrator), None);

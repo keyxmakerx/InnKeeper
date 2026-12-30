@@ -32,6 +32,7 @@ use crate::roleplay::listed;
 use crate::talk::is_told_no;
 use crate::text::{estimate_tokens, find_word};
 use crate::tuning::voices;
+use crate::turns::named_in;
 use crate::{
     Card, DepthNote, Line, LorePiece, Macros, Member, ModelRef, ModelSettings, ModelSource,
     NoteRole, Persona, PlacedText, Presence, Roleplay, Speaker, Spot, private_debug,
@@ -299,6 +300,7 @@ pub fn scene_for(story: &Story, voice: Audience) -> Option<Roleplay> {
         event_waits: false,
         event_begins: None,
         event_secret_of: None,
+        event_names: Vec::new(),
         chosen: None,
         more_to_come: false,
         again: false,
@@ -327,6 +329,10 @@ pub fn scene_for(story: &Story, voice: Audience) -> Option<Roleplay> {
     let waiting = waiting.filter(|_| voice == Audience::Narrator && asked_by.is_none());
     scene.event_begins = waiting.and_then(|event| telling.in_a_line(event));
     scene.event_secret_of = waiting.and_then(|event| telling.secret_of(event));
+    let of_the_cast = waiting.filter(|_| scene.event_secret_of.is_none());
+    if let Some(text) = of_the_cast.and_then(|event| telling.all_of(event)) {
+        scene.event_names = named_in(&text, &scene.cast);
+    }
     Some(scene)
 }
 
@@ -1533,6 +1539,22 @@ impl<'a> Telling<'a> {
             }
             _ => "(no character knows this) ".to_owned(),
         }
+    }
+
+    /// All that the narrator may read of an event.
+    fn all_of(&self, event: Uuid) -> Option<String> {
+        let mut books = self.books_here().into_iter();
+        let piece = books.find_map(|(from, _)| from.pieces.iter().find(|one| one.id == event))?;
+        let mut all = called(piece).to_owned();
+        let summary = readable_summary(piece, self.voice);
+        let sections = piece.sections.iter();
+        let sections = sections.filter(|section| section.reader != Reader::Nobody);
+        let sections = sections.map(|section| section.text.expose().as_str());
+        for text in summary.into_iter().chain(sections) {
+            all.push('\n');
+            all.push_str(text);
+        }
+        Some(all)
     }
 
     /// What happens in an event, where that is all in one line that the narrator may read.
