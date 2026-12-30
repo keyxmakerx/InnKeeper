@@ -378,6 +378,19 @@ const OWN_LINES: usize = 3;
 /// More would run into the limit for suggestions.
 const LONGEST_SUGGESTION: usize = 8;
 const ANSWER_CUE: &str = "[Answer the last message out of character, as yourself and not in a role. Be brief, and write none of the story.]";
+/// How [`SURPRISE`] goes on after its list.
+pub(crate) const SURPRISE_FORM: &str = "Answer with exactly three lines";
+/// The closing words when the user wants to be surprised. What it says of the place is
+/// there because the event begins at another time, wherever everybody is by then.
+const SURPRISE: &str = "[{{user}} wants to be surprised later on. Make up three small things that could happen in this story by chance.
+- Each is of another kind: somebody comes, something is found or missing, something breaks or goes wrong, an animal gets in, the weather turns, or news arrives.
+- They are things that really happen in a world like this one, such as a cousin at the door with two suitcases, a goat on the stairs or a wallet that isn't where it was. Nothing glows, nobody is nameless, and nothing is only strange.
+- Say exactly who or what it is and what they do or want. Give a new person a name, and say what they are to somebody here.
+- Nobody knows yet when it happens, or where everybody is by then. So it fits this world at any time and names no certain place.
+- Leave out what {{user}} or the characters do, say or feel about it, and how it ends.
+- Give away no secret, and tell nothing again that has happened already.{{tame}}
+Answer with exactly three lines and nothing else. Each is a title of two to four words, a colon, and one sentence of 25 words at most:
+Title: what happens]";
 /// What a talk beside the story comes to, so that nobody has to read all of it later.
 const AGREED_CUE: &str = "[After the answer, write down what {{user}} has agreed to for the story so far, one to three lines, each in exactly this form:
 [Agreed: what happens or changes]
@@ -523,6 +536,11 @@ impl std::fmt::Display for PromptError {
 
 impl std::error::Error for PromptError {}
 
+/// Only the AI beside the story has these to do.
+fn is_beside_it(aim: Aim) -> bool {
+    matches!(aim, Aim::Answer | Aim::Surprise)
+}
+
 /// Call this first, then choose the memories and passages for this turn, and
 /// then build the prompt.
 pub fn window(
@@ -543,7 +561,7 @@ pub fn build_prompt(
     room: Room,
 ) -> Result<Prompt, PromptError> {
     let author = speaker;
-    if (aim == Aim::Answer) != (speaker == Speaker::Outside) {
+    if is_beside_it(aim) != (speaker == Speaker::Outside) {
         return Err(PromptError::NoSpeaker);
     }
     let suggested;
@@ -992,7 +1010,7 @@ pub fn build_prompt(
     if aim == Aim::Reply && scene.again {
         last_words.push(AGAIN.to_owned());
     }
-    if aim != Aim::Answer {
+    if !is_beside_it(aim) {
         last_words.push(build.changed_cue());
     }
     // Small models keep to it only here.
@@ -1072,7 +1090,7 @@ pub fn build_prompt(
             .map(|message| estimate_tokens(message.content.expose()) + PER_MESSAGE)
             .sum(),
         // An answer may well list the characters by name.
-        stop: if aim == Aim::Answer {
+        stop: if is_beside_it(aim) {
             Vec::new()
         } else {
             build.stops()
@@ -2901,6 +2919,16 @@ impl Build<'_> {
             cues.retain(|cue| !cue.is_empty());
             return cues.join("\n\n");
         }
+        if aim == Aim::Surprise {
+            // Another level is not named: it would only make them of one kind.
+            let is_tame = self.scene.minors || self.scene.level == Some(LibraryLevel::Sfw);
+            let tame = if is_tame {
+                format!("\n- {SFW}")
+            } else {
+                String::new()
+            };
+            return self.shared_opening(&SURPRISE.replace("{{tame}}", &tame));
+        }
         if self.suggests {
             return self.suggest_cue();
         }
@@ -2918,7 +2946,7 @@ impl Build<'_> {
         // Nobody writes for somebody whom another person plays.
         let chosen = chosen.filter(|member| !member.player);
         let cue = match (aim, self.speaker) {
-            (Aim::Continue | Aim::Answer | Aim::Suggest, _) => {
+            (Aim::Continue | Aim::Answer | Aim::Suggest | Aim::Surprise, _) => {
                 "[Continue your last message from exactly where it stopped. Repeat none of it.]"
                     .to_owned()
             }

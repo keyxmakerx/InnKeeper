@@ -62,6 +62,7 @@ import type { Stretch } from "./types/Stretch";
 import type { TurnSettings } from "./types/TurnSettings";
 import type { Window } from "./types/Window";
 import type { Story } from "./types/Story";
+import type { Surprise } from "./types/Surprise";
 import type { TextChoice } from "./types/TextChoice";
 import type { StoryLimits } from "../protocol/StoryLimits";
 import type { Tuning } from "../protocol/Tuning";
@@ -357,6 +358,23 @@ export const askAboutTaste = (story: Story, again: readonly string[]) =>
 /** The code of the one line that fits, or null. Only the user can make it count. */
 export const readAboutTaste = (story: Story, reply: string) =>
   answer<string | null>(() => core.readAboutTaste(json(story), reply));
+
+/**
+ * What to send when the user presses "Surprise me". `scene` is `sceneFor` the voice
+ * outside the story, so it holds every secret: only for the user's own story, and only
+ * for a model that they let read it. `waiting` are the texts of the surprises that have
+ * not begun yet.
+ */
+export const askToSurprise = (scene: Roleplay, room: Room, waiting: readonly string[]) =>
+  answer<Prompt>(() => core.askToSurprise(json(scene), json(room), json(waiting)));
+
+/**
+ * Up to three things that could happen, each with a text of one line, or none if the
+ * answer was of no use. Give it the same `waiting`, or one of those could come twice. Save
+ * them covered, and never write them to a log.
+ */
+export const readSurprises = (reply: string, waiting: readonly string[]) =>
+  answer<Surprise[]>(() => core.readSurprises(reply, json(waiting)));
 
 /** How each wish of a persona stands in one story. Only for the user's screen. */
 export const whereWishesStand = (
