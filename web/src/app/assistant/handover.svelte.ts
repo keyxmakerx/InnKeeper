@@ -59,11 +59,27 @@ interface Own {
 const listed = new Intl.ListFormat("en", { type: "conjunction" });
 const NOTHING: ReadonlyMap<string, Piece> = new Map();
 
+/** A face for whoever the person plays, who had none. */
+interface Given {
+  scene: string;
+  face: string;
+  /** Uploaded already, in a press that went wrong after that. */
+  picture?: string;
+}
+
 /** She, he or neither, by the words of a text. */
 function pronounIn(text: string): string {
   const count = (words: RegExp) => text.match(words)?.length ?? 0;
   const [she, he] = [count(/\bshe\b/gi), count(/\bhe\b/gi)];
   return she > he ? "She." : he > she ? "He." : "";
+}
+
+/** What tells which faces fit somebody. */
+function looksOf({ summary, sections }: Piece): string {
+  const textOf = (title: string) => sections.find((one) => isSameTitle(one.title, title))?.text ?? "";
+  // “About” is all that the short form for a persona asks for.
+  const seen = [summary, textOf("Appearance"), textOf("About")].filter((text) => text.trim()).join("\n");
+  return `${seen}\n${pronounIn(`${seen}\n${textOf("Profile")}`)}`;
 }
 
 /** The ones that are easiest to tell apart come first. */
@@ -86,6 +102,8 @@ export class Handover {
   /** What is kept, as it is now: people of a scene, and those of its events that are kept. */
   private there = $state.raw<ReadonlyMap<string, Piece>>(NOTHING);
   private readonly own = new SvelteMap<string, Own>();
+  /** By the id of a persona. Nothing of it is saved before the press that keeps the rest. */
+  private readonly given = new SvelteMap<string, Given>();
   /** All faces are here, or there is no way to get them now. */
   private isReady = $state(false);
   /** Whom one can play was read. */
@@ -115,6 +133,7 @@ export class Handover {
     this.there = NOTHING;
     for (const { url } of this.own.values()) URL.revokeObjectURL(url);
     this.own.clear();
+    this.given.clear();
   }
 
   // Which drafts have a page
@@ -185,7 +204,7 @@ export class Handover {
     const ids = new Set(this.options.talk.drafts.all.map(({ id }) => id));
     for (const id of [...this.own.keys()]) if (!ids.has(id)) this.dropOwn(id);
     for (const [id, { of }] of [...this.agreed]) if (!ids.has(of)) this.agreed.delete(id);
-    for (const [id, { scene }] of [...this.apart]) if (!ids.has(scene)) this.apart.delete(id);
+    for (const map of [this.apart, this.given]) for (const [id, { scene }] of [...map]) if (!ids.has(scene)) map.delete(id);
   }
 
   open(scene: Draft): void {
@@ -363,8 +382,6 @@ export class Handover {
   private personOf(draft: Draft, called: string, world: string, taken: readonly string[]): Person {
     const piece = this.pieceOf(draft);
     const face = this.faceOf(draft, piece);
-    const textOf = (title: string) => piece.sections.find((one) => isSameTitle(one.title, title))?.text ?? "";
-    const looks = [piece.summary, textOf("Appearance"), pronounIn(`${piece.summary}\n${textOf("Appearance")}\n${textOf("Profile")}`)].join("\n");
     return {
       id: draft.id,
       stage: "done",
@@ -373,7 +390,7 @@ export class Handover {
       accent: this.options.talk.accentOf(draft.start) ?? "purple",
       line: forPerson(piece.summary, called),
       ...(face ? { face } : {}),
-      offered: this.files ? this.facesFor(draft, { age: piece.age, looks, world, id: draft.id }, taken) : [],
+      offered: this.files ? this.facesFor(draft.id, piece, world, taken) : [],
       parts: this.partsOf(draft, called),
       notes: this.notesOf(draft),
       ...(draft.exists ? { page: address.change(draft.id) } : {}),
@@ -382,9 +399,13 @@ export class Handover {
   }
 
   /** Rather some that nobody else is offered. Never one that somebody else wears. */
-  private facesFor(draft: Draft, somebody: Parameters<typeof fittingFaces>[0], taken: readonly string[]): string[] {
+  private facesFor(id: string, piece: Piece, world: string, taken: readonly string[]): string[] {
     const { drafts } = this.options.talk;
-    const worn = drafts.all.flatMap((one) => (one !== draft && one.collection !== "scene" && !isThrownAway(one) && numberedFace(one.painted)) || []);
+    const somebody = { age: piece.age, looks: looksOf(piece), world, id };
+    const worn = [
+      ...drafts.all.flatMap((one) => (one.id !== id && one.collection !== "scene" && !isThrownAway(one) && numberedFace(one.painted)) || []),
+      ...[...this.given].flatMap(([other, { face }]) => (other === id ? [] : face)),
+    ];
     const own = fittingFaces(somebody, 3, [...taken, ...worn]);
     return own.length < 3 ? [...own, ...fittingFaces(somebody, 3, [...own, ...worn])].slice(0, 3) : own;
   }
@@ -406,6 +427,13 @@ export class Handover {
   }
   private lineOf = (scene: Draft, without: string): string => scene.fields.find(({ what, state }) => what === "line" && state !== "gone")?.text ?? without;
 
+  /** The face picked for whoever the person plays. Theirs is never replaced from here. */
+  private givenIn(scene: Draft): (Given & { id: string }) | undefined {
+    const mine = this.personas.find(({ id }) => id === this.playedIn(scene) && id !== this.idea?.id);
+    const given = mine && !mine.picture ? this.given.get(mine.id) : undefined;
+    return mine && given?.scene === scene.id ? { id: mine.id, ...given } : undefined;
+  }
+
   private storyOf(scene: Draft): NewStory {
     const { talk, pictures } = this.options;
     const { idea, personas } = this;
@@ -417,7 +445,11 @@ export class Handover {
 
     const texts = scene.fields.flatMap(({ state, text, what }) => (state !== "gone" && what !== "cast" ? [text] : []));
     const world = [scene.title, ...texts].join("\n");
-    const taken: string[] = [];
+    // Whoever is played comes first, or their faces would change under the finger with everybody
+    // who is written.
+    const isBare = !!mine && !mine.picture && mine.id === plays;
+    const offered = isBare && this.files ? this.facesFor(mine.id, mine, world, []) : [];
+    const taken: string[] = [...offered];
     const people: Person[] = [];
     const out: { id: string; name: string }[] = [];
     const pieces: Piece[] = [];
@@ -462,7 +494,7 @@ export class Handover {
     if (played) pieces.push(played);
     const stopped = isWriting || talk.problem === STOPPED ? "" : talk.problem;
     const problem = this.problem || stopped;
-    const mineFace = mine && pictures.get(mine.picture);
+    const mineFace = mine && (isBare ? this.files && this.givenIn(scene)?.face : pictures.get(mine.picture));
     const cover = this.own.get(scene.id)?.url ?? this.placeOf(scene)?.src ?? pictures.get(content.picture);
     const madeUp = scene.madeUp || (scene.exists ? undefined : "");
     return {
@@ -480,7 +512,7 @@ export class Handover {
       out,
       you: {
         ...(plays ? { as: plays === idea?.id ? "idea" as const : "mine" as const } : {}),
-        ...(mine ? { mine: { id: mine.id, name: mine.name, age: mine.age, accent: mine.accent ?? "gray", ...(mineFace ? { face: mineFace } : {}) } } : {}),
+        ...(mine ? { mine: { id: mine.id, name: mine.name, age: mine.age, accent: mine.accent ?? "gray", ...(mineFace ? { face: mineFace } : {}), ...(isBare ? { offered } : {}) } } : {}),
         ...(idea ? { idea: this.personOf(idea, called, world, taken) } : {}),
         personas,
       },
@@ -533,7 +565,7 @@ export class Handover {
   private isOpen = ({ exists, fields }: Draft): boolean => !exists || fields.some(({ state, voicing }) => !state && !voicing);
   private hasPick = ({ id, painted }: Draft): boolean => painted !== undefined || this.own.has(id);
   private isKept(scene: Draft): boolean {
-    return this.wantedOf(scene).every((one) => !this.isOpen(one) && !this.hasPick(one));
+    return !this.givenIn(scene) && this.wantedOf(scene).every((one) => !this.isOpen(one) && !this.hasPick(one));
   }
 
   /** Whom something has to be pressed for first. */
@@ -628,6 +660,11 @@ export class Handover {
         this.excused.add(draft.id);
       }
     }
+    const given = this.givenIn(scene);
+    if (given && !(await this.give(given.id).then(() => true, () => false)) && !this.excused.has(given.id)) {
+      without.push(this.personas.find(({ id }) => id === given.id)!.name);
+      this.excused.add(given.id);
+    }
     if (!without.length) return true;
     this.problem = `The picture of ${listed.format(without)} could not be saved, because that needs a connection. Everything else is kept. The next press tries it once more, and goes on without it if it has to.`;
     return false;
@@ -647,7 +684,31 @@ export class Handover {
     // It was picked here and nothing else has it.
     if (old) await data.removePicture(old).catch(() => undefined);
   }
-  private async bytesOf(src: string | undefined, { collection }: Draft): Promise<Uint8Array | undefined> {
+  /** Whoever the person plays is no draft: only the picture is added, to what is saved of them at
+   * that moment. */
+  private async give(id: string): Promise<void> {
+    const { data, pictures } = this.options;
+    const now = async () => {
+      const item = await data.get(id);
+      const [piece] = item?.collection === "persona" ? readable([item], openPiece) : [];
+      return piece;
+    };
+    const given = this.given.get(id);
+    const before = await now();
+    if (!given || !before || before.picture) return void this.given.delete(id);
+    const bytes = await this.bytesOf(given.face, { collection: "persona" });
+    if (!bytes) return void this.given.delete(id);
+    const picture = given.picture ?? (await data.savePicture(id, bytes));
+    this.given.set(id, { ...given, picture });
+    // The upload takes a while.
+    const piece = await now();
+    if (piece && !piece.picture) {
+      await data.save({ id, collection: "persona", content: { ...piece, picture } });
+      pictures.want(picture);
+    } else if (piece?.picture !== picture) await data.removePicture(picture).catch(() => undefined);
+    this.given.delete(id);
+  }
+  private async bytesOf(src: string | undefined, { collection }: Pick<Draft, "collection">): Promise<Uint8Array | undefined> {
     if (!src) return undefined;
     if (collection === "scene") return evenly(await fetchAll(places.map((one) => one.src)), src);
     this.files ??= await fetchAll(faces);
@@ -713,6 +774,14 @@ export class Handover {
     const draft = this.draftOf(id);
     return !draft || draft.coming || this.busy ? undefined : draft;
   }
+  /** For the one who is played and has no picture. */
+  private pickMine(id: string, face: string | undefined): void {
+    const { shown: scene } = this;
+    if (!scene || this.busy || this.playedIn(scene) !== id || !this.personas.some((one) => one.id === id && !one.picture)) return;
+    this.excused.delete(id);
+    if (face && faces.includes(face)) this.given.set(id, { scene: scene.id, face });
+    else this.given.delete(id);
+  }
   private dropOwn(id: string): void {
     const own = this.own.get(id);
     if (own) URL.revokeObjectURL(own.url);
@@ -757,6 +826,7 @@ export class Handover {
 
   readonly presses: Presses = {
     onface: (id, face) => {
+      if (!this.draftOf(id)) return this.pickMine(id, face);
       const draft = this.forChange(id);
       if (draft && draft.collection !== "scene") this.pick(draft, face && faceNumber(face));
     },

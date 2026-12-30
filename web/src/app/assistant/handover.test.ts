@@ -5,6 +5,7 @@ import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Scene } from "../../protocol/Scene";
 import { sceneFor } from "../../engine";
 import { faceNumber, faces } from "../characters/faces";
+import { looks } from "../characters/faces/looks";
 import { hasMinors } from "../characters/level";
 import { newPersona } from "../characters/personas";
 import type { Pictures } from "../characters/pictures.svelte";
@@ -204,12 +205,16 @@ test("after a fault at any step the next press goes on, and nobody is there twic
     const fault = `fault ${at} ${isAfter ? "after" : "before"}`;
     page.close();
     talk.close();
-    store = Object.assign(new Store(), { savePicture: async () => "00000000-0000-4000-8000-000000000001", loadPicture: async () => new Uint8Array(), removePicture: async () => {} });
+    let sent = 0;
+    const uploaded: string[] = [];
+    store = Object.assign(new Store(), { savePicture: async (record: string) => (uploaded.push(record), `00000000-0000-4000-8000-${String(++sent).padStart(12, "0")}`), loadPicture: async () => new Uint8Array(), removePicture: async () => {} });
     store.put("persona", newPersona("Robin", ""));
     begun = [];
     await open();
     await write();
     page.presses.onface(somebody("Mara Quill").id, faces[3]);
+    const robin = page.story!.you.mine!.id;
+    page.presses.onface(robin, faces[5]);
     let calls = 0;
     const { save, saveAll } = store;
     const fails = <A extends unknown[], R>(act: (...all: A) => Promise<R>) => async (...all: A) => {
@@ -236,6 +241,10 @@ test("after a fault at any step the next press goes on, and nobody is there twic
     expect(stories, fault).toHaveLength(1);
     expect(stories[0]!.cast, fault).toHaveLength(2);
     expect(await store.list("message", stories[0]!.id), fault).toHaveLength(1);
+    // Whoever is played has the face too, uploaded once, in Yours and in the story.
+    const [mine] = await saved<Piece>("persona");
+    expect(mine!.picture, fault).toBeTruthy();
+    expect(uploaded.filter((one) => one === robin), fault).toHaveLength(1);
   }
 }, 60_000);
 
@@ -1043,4 +1052,162 @@ test("after a reload nobody knows why, so the cards come", async () => {
   expect(talk.drafts.all.length).toBeGreaterThan(2);
   expect(talk.hasOnlyOwn).toBe(false);
   expect(page.scenes).toEqual([]);
+});
+
+// A face for whoever the person plays
+
+const EYES = { ...newPersona("Ilse", "She rows the ferry. She has grey hair."), age: 52 } as Piece;
+const [OWN, NEWER] = [crypto.randomUUID(), crypto.randomUUID()];
+/** The only one of the person's own, and so the one they play. */
+async function withIlse(more: Partial<Piece> = {}): Promise<string> {
+  for (const { id } of await store.list("persona")) await store.remove(id);
+  store.put("persona", { ...EYES, ...more } as Piece);
+  await write();
+  await vi.waitFor(() => expect(page.story?.you.mine?.name).toBe("Ilse"));
+  return EYES.id;
+}
+const ilse = async () => (await saved<Piece>("persona")).find(({ id }) => id === EYES.id)!;
+
+test("whoever is played and has no picture gets the face that was picked, and nothing else of them changes", async () => {
+  const id = await withIlse();
+  const { offered } = page.story!.you.mine!;
+  expect(offered).toHaveLength(3);
+  const { sent } = ai;
+  await talk.keep();
+  const kept = JSON.stringify((await keptNow()).drafts);
+  // Nobody else is offered the same.
+  for (const one of page.story!.people) expect(one.offered.filter((face) => offered!.includes(face))).toEqual([]);
+  page.presses.onface(id, offered![1]);
+  expect(page.story!.you.mine).toMatchObject({ face: offered![1], offered });
+  // A second tap takes it back.
+  page.presses.onface(id, undefined);
+  expect(page.story!.you.mine!.face).toBeUndefined();
+  page.presses.onface(id, offered![2]);
+  expect((await ilse()).picture).toBeNull();
+  // Nor is it in the conversation, where the picks for others are.
+  await talk.keep();
+  expect(JSON.stringify((await keptNow()).drafts)).toBe(kept);
+  // It was changed on another device since the page was read.
+  store.put("persona", { ...EYES, summary: "She mends nets." } as Piece);
+  await page.begin();
+  expect(begun).toHaveLength(1);
+  const picture = `00000000-0000-4000-8000-${String(uploads.indexOf(id) + 1).padStart(12, "0")}`;
+  expect(uploads.filter((one) => one === id)).toHaveLength(1);
+  expect(await ilse()).toEqual({ ...EYES, summary: "She mends nets.", picture });
+  // No AI heard of it.
+  expect(ai.sent).toBe(sent);
+});
+
+test("only keep it gives them the face too", async () => {
+  const id = await withIlse();
+  await page.keep();
+  expect(page.story!.isKept).toBe(true);
+  // Picked after that, there is something to keep again.
+  page.presses.onface(id, faces[5]);
+  expect(page.story!.isKept).toBe(false);
+  expect((await ilse()).picture).toBeNull();
+  await page.keep();
+  expect((await ilse()).picture).toBeTruthy();
+  expect(page.story).toMatchObject({ isKept: true, you: { mine: { face: `saved ${(await ilse()).picture}` } } });
+  expect(page.story!.you.mine!.offered).toBeUndefined();
+});
+
+test("a picture that they have is never replaced from here, also one that came meanwhile", async () => {
+  const id = await withIlse({ picture: OWN });
+  expect(page.story!.you.mine).toMatchObject({ face: `saved ${OWN}` });
+  expect(page.story!.you.mine!.offered).toBeUndefined();
+  page.presses.onface(id, faces[5]);
+  expect(page.story!.you.mine!.face).toBe(`saved ${OWN}`);
+  await store.save({ id, collection: "persona", parent: null, content: { ...EYES, picture: null } });
+  await page.look();
+  page.presses.onface(id, faces[5]);
+  // They give her one in Yours, or on another device, and the page has not read it.
+  await store.save({ id, collection: "persona", parent: null, content: { ...EYES, picture: NEWER } });
+  await page.begin();
+  expect(begun).toHaveLength(1);
+  expect((await ilse()).picture).toBe(NEWER);
+  expect(uploads).not.toContain(id);
+});
+
+test("a picture that comes during the upload stays, and the uploaded one goes", async () => {
+  const id = await withIlse();
+  page.presses.onface(id, faces[5]);
+  const removed: (string | null)[] = [];
+  const { savePicture } = store as unknown as { savePicture: (record: string) => Promise<string> };
+  let mine = "";
+  Object.assign(store, {
+    savePicture: async (record: string) => {
+      const picture = await savePicture(record);
+      if (record === id) {
+        mine = picture;
+        store.put("persona", { ...EYES, picture: NEWER } as Piece);
+      }
+      return picture;
+    },
+    removePicture: async (picture: string) => void removed.push(picture),
+  });
+  await page.begin();
+  expect(begun).toHaveLength(1);
+  expect((await ilse()).picture).toBe(NEWER);
+  expect(removed).toEqual([mine]);
+});
+
+test("nothing is written on a persona that does not open or is gone", async () => {
+  const id = await withIlse();
+  page.presses.onface(id, faces[5]);
+  const save = vi.spyOn(store, "save");
+  store.breaks(id, "newer");
+  await page.keep();
+  expect(await saved("scene")).toHaveLength(1);
+  expect(page.story!.problem).toBeUndefined();
+  expect(uploads).not.toContain(id);
+  expect(save.mock.calls.filter(([one]) => one.id === id)).toEqual([]);
+  expect((await store.get(id))!.state).toBe("newer");
+});
+
+test("without a connection it says so once, and then the story begins with a letter", async () => {
+  const id = await withIlse();
+  page.presses.onface(id, faces[5]);
+  offline = true;
+  await page.begin();
+  expect(page.story!.problem).toContain("The picture of Ilse could not be saved");
+  expect(begun).toEqual([]);
+  await page.begin();
+  expect(begun).toHaveLength(1);
+  expect((await ilse()).picture).toBeNull();
+});
+
+test("left again, or with somebody else played, nobody is changed", async () => {
+  store.put("persona", { ...newPersona("Ottoline", ""), age: 50 } as Piece);
+  await write();
+  const all = await saved<Piece>("persona");
+  const [robin, ottoline] = ["Robin", "Ottoline"].map((name) => all.find((one) => one.name === name)!.id) as [string, string];
+  // Nobody is played yet, so nobody can have a face.
+  page.presses.onface(robin, faces[5]);
+  page.presses.onpersona(robin);
+  expect(page.story!.you.mine!.face).toBeUndefined();
+  page.presses.onface(robin, faces[5]);
+  page.presses.onclose();
+  await page.look();
+  expect(await saved("persona")).toEqual(all);
+  page.open(page.scenes[0]!);
+  expect(page.story!.you.mine!.face).toBe(faces[5]);
+  page.presses.onpersona(ottoline);
+  await page.begin();
+  expect(begun).toHaveLength(1);
+  expect(await saved("persona")).toEqual(all);
+  expect(uploads).not.toContain(robin);
+  page.close();
+  talk.close();
+  expect(await saved("persona")).toEqual(all);
+});
+
+test("somebody under 18 is offered only faces that look it, or keeps the letter", async () => {
+  await withIlse({ age: 16 });
+  const young = page.story!.you.mine!.offered!;
+  for (const face of young) expect(looks[faces.indexOf(face)]!.ages[0]).toBeLessThan(18);
+  store.put("persona", { ...EYES, age: 9 } as Piece);
+  await page.look();
+  expect(page.story!.you.mine!.offered).toEqual([]);
+  expect(page.story!.you.mine!.face).toBeUndefined();
 });
