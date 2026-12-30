@@ -200,7 +200,11 @@ function plan(out: Lines, value: Plan<number>, nameOf: Names, outcomeOf: Names) 
     if ("after_messages" in start) out.setting("Starts after messages", start.after_messages.messages);
     else if ("words" in start) triggers(out, "Starts at these words", start.words);
     else if ("chance" in start) out.setting("Chance to start, out of 100", start.chance.percent);
-    else if ("at_time" in start) {
+    else if ("sometime" in start) {
+      const { since, from, until, ...rest } = start.sometime;
+      nothingElse(rest);
+      out.setting("Comes some time, after messages", `${since + from} to ${since + until}`);
+    } else if ("at_time" in start) {
       const { day, time, ...rest } = start.at_time;
       nothingElse(rest);
       out.setting("Starts in the story on", day === null ? "Every day" : `Day ${day}`);

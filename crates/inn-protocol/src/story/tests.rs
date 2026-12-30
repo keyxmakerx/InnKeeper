@@ -458,6 +458,11 @@ fn limits_are_checked() {
     ));
 }
 
+fn sometime(piece: &mut Piece, since: u32, from: u32, until: u32) {
+    let start = Start::Sometime { since, from, until };
+    piece.plan.as_mut().unwrap().starts.push(start);
+}
+
 fn starts_at(piece: &mut Piece, day: Option<u16>, time: Option<TimeOfDay>) {
     let start = Start::AtTime { day, time };
     piece.plan.as_mut().unwrap().starts.push(start);
@@ -466,7 +471,7 @@ fn starts_at(piece: &mut Piece, day: Option<u16>, time: Option<TimeOfDay>) {
 #[test]
 fn numbers_that_can_cost_money_have_limits() {
     type Change<T> = fn(&mut T);
-    let pieces: [Change<Piece>; 11] = [
+    let pieces: [Change<Piece>; 15] = [
         |p| p.usage.words.look_back = Some(1_001),
         |p| p.place = PromptPlace::AmongMessages { below: 100_001 },
         |p| p.sections[0].place = Some(PromptPlace::AmongMessages { below: 100_001 }),
@@ -477,6 +482,10 @@ fn numbers_that_can_cost_money_have_limits() {
             let start = Start::AfterMessages { messages: 100_001 };
             p.plan.as_mut().unwrap().starts.push(start);
         },
+        |p| sometime(p, 100_001, 1, 1),
+        |p| sometime(p, 0, 0, 1),
+        |p| sometime(p, 0, 2, 1),
+        |p| sometime(p, 0, 1, 100_001),
         |p| starts_at(p, None, None),
         |p| starts_at(p, Some(0), None),
         |p| starts_at(p, Some(10_000), None),

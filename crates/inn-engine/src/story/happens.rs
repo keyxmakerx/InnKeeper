@@ -15,12 +15,13 @@ use uuid::Uuid;
 use super::Audience;
 use super::apart::as_seen;
 use super::clock::{Clock, StoryTime, clocks};
-use super::events::{EventTurn, Reached, advance_events, event_states, may_start};
-use super::scene::Story;
+use super::events::{EventTurn, Moment, Reached, advance_events, event_states, may_start};
+use super::scene::{Story, scene_for};
 use crate::lore::calls_in;
 use crate::macros::without_notes;
 use crate::memory::text::one_line;
 use crate::random::Random;
+use crate::talk::{Closeness, closeness, is_close};
 use crate::turns::direct::NARRATOR;
 use crate::work::Work;
 use crate::{Macros, private_debug};
@@ -62,6 +63,7 @@ private_debug!(Watched);
 /// story's `turn_seed` decides what is left to chance.
 pub fn what_events_do(story: &Story, found: &[Reached]) -> Vec<EventChange> {
     let newest = story.branch.last().map(|message| message.id);
+    let whole = story;
     let story = as_seen(story, Audience::Narrator);
     let told = told(&story);
     let is_told = |id| {
@@ -96,8 +98,21 @@ pub fn what_events_do(story: &Story, found: &[Reached]) -> Vec<EventChange> {
         branch: &branch,
         times: &times(&told),
         found,
+        seed: story.roleplay.seed,
     };
-    advance_events(&turn, &appears, &mut || random.fraction() * 100.0)
+    // Only looked at where something is due, because it takes the whole scene.
+    let moment = || {
+        let Some(scene) = scene_for(whole, Audience::Narrator) else {
+            return Moment::Calm;
+        };
+        match closeness(&scene, Audience::Narrator) {
+            Closeness::Refused | Closeness::Stopped => Moment::Refused,
+            Closeness::Tender => Moment::Close,
+            Closeness::None if is_close(&scene) => Moment::Close,
+            Closeness::None => Moment::Calm,
+        }
+    };
+    advance_events(&turn, &appears, &mut || random.fraction() * 100.0, &moment)
 }
 
 /// How each event stands at the end of the branch, for the user's screen. One that is

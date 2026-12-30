@@ -1072,7 +1072,7 @@ It is not the same as always used. Something critical may still be off scene.
 ### Events
 
 An event starts by hand, after a number of messages, on trigger words, by
-chance, after another event, at a time in the story, or when the story reaches a
+chance, after another event, at a time in the story, some time, or when the story reaches a
 described point. The last one is judged by the same small request as "when it
 fits". It ends by hand, after a number of messages, or when one of its outcomes is
 reached. It can happen once or again after a pause.
@@ -1083,6 +1083,15 @@ times, never from the device's clock and without an AI. What can't be read chang
 nothing. An event starts when the story comes to its time or skips past it, one with
 each message. A day that was over before the event was written doesn't start it.
 Without a day it starts at most once a day.
+
+An event can also come **some time**: at a length of the story between two that are
+stored with it, counted from when it was written. The story's seed and the event's id pick
+which, so nothing is rolled or stored on the way, and a rewind changes nothing. From then
+on it waits while the moment is tender or dangerous (by fixed English words), while another
+event runs, and for five messages after one has ended. Twenty messages after the later
+length it begins anyway, and waits only for others of its kind and for one that begins
+with the same message, and never begins right after the user has said no or stop. It happens once. No AI is asked, and none is told that something
+waits. In something published it counts from the beginning of the new story.
 
 While it runs, its text goes to the narrator, or its line or name if nobody wrote
 one. If there is no narrator, whoever speaks gets the sections that they may read. Text for the narrator only then goes to

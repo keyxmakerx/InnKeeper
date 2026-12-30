@@ -70,7 +70,7 @@
   let when: HTMLElement;
   let ends: HTMLElement;
 
-  const fresh: Record<StartValue["type"], () => StartValue> = {
+  const fresh: Record<Exclude<StartValue["type"], "sometime">, () => StartValue> = {
     messages: () => ({ type: "messages", messages: 20 }),
     words: () => ({ type: "words", words: [] }),
     chance: () => ({ type: "chance", percent: 5 }),
@@ -78,7 +78,7 @@
     event: () => ({ type: "event", event: events[0]?.id ?? "" }),
     reached: () => ({ type: "reached", point: "", watched: true }),
   };
-  const ways: { type: StartValue["type"]; label: string }[] = [
+  const ways: { type: keyof typeof fresh; label: string }[] = [
     { type: "reached", label: "Something happens" },
     { type: "time", label: "Time in the story" },
     { type: "words", label: "Someone says" },
@@ -214,6 +214,8 @@
                 Day 1 is the opening. If the story skips past the time, it starts right then.
               {/if}
             </p>
+          {:else if start.type === "sometime"}
+            <p>Some time, by itself. You aren’t told when.</p>
           {:else if start.type === "event"}
             <span>When this event ends</span>
             <Choice

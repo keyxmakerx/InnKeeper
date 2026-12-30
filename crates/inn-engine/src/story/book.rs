@@ -738,6 +738,31 @@ mod tests {
     }
 
     #[test]
+    fn what_comes_some_time_counts_from_the_beginning_in_a_file() {
+        let sometime = |since| Start::Sometime {
+            since,
+            from: 10,
+            until: 25,
+        };
+        let mut before = rich();
+        before.pieces[0].plan = Some(Plan {
+            starts: vec![sometime(712)],
+            ..Plan::default()
+        });
+        let file = export(&before);
+        let text = String::from_utf8(file.to_json()).unwrap();
+        assert!(!text.contains("712"));
+        let read = |file| import(file).pieces[0].plan.as_ref().unwrap().starts.clone();
+        assert_eq!(read(&file), [sometime(0)]);
+        // A file that somebody else wrote.
+        let theirs = text.replace("\"since\": 0", "\"since\": 712");
+        let theirs = theirs.replace("\"since\":0", "\"since\":712");
+        assert_ne!(theirs, text);
+        let theirs = crate::Lorebook::from_json(theirs.as_bytes()).unwrap();
+        assert_eq!(read(&theirs), [sometime(0)]);
+    }
+
+    #[test]
     fn a_file_cannot_switch_on_requests_that_cost_money() {
         let mut before = rich();
         before.pieces[1].usage.when_it_fits = true;

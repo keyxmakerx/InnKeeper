@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use inn_protocol::{
-    BuiltInKind, KindRef, LedgerStart, Piece, PromptPlace, Reader, Section, Start, Voice,
+    BuiltInKind, KindRef, LedgerStart, Piece, Plan, PromptPlace, Reader, Section, Start, Voice,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -181,6 +181,7 @@ impl Carried {
         let mut carried: Self = serde_json::from_value(extensions.remove(EXTENSION)?).ok()?;
         carried.piece = bare(&carried.piece);
         switch_off_requests(&mut carried.piece);
+        count_from_the_beginning(&mut carried.piece.plan);
         carried.piece.check().ok()?;
         Some(carried)
     }
@@ -210,6 +211,15 @@ pub fn switch_off_requests(piece: &mut Piece) {
         }
         for outcome in &mut plan.outcomes {
             outcome.watched = false;
+        }
+    }
+}
+
+/// For an event that leaves its story, whose length means nothing in another one.
+fn count_from_the_beginning<Id>(plan: &mut Option<Plan<Id>>) {
+    for start in plan.iter_mut().flat_map(|plan| &mut plan.starts) {
+        if let Start::Sometime { since, .. } = start {
+            *since = 0;
         }
     }
 }
@@ -247,6 +257,8 @@ fn bare(piece: &Piece) -> Piece {
         wishes: _,
         kept: _,
     } = piece;
+    let mut plan = plan.clone();
+    count_from_the_beginning(&mut plan);
     Piece {
         id: *id,
         kind: match kind {
@@ -276,7 +288,7 @@ fn bare(piece: &Piece) -> Piece {
         drafted_from_private: false,
         drafted_from_outside: false,
         for_story: false,
-        plan: plan.clone(),
+        plan,
         limits: Vec::new(),
         wishes: Vec::new(),
         kept: Default::default(),

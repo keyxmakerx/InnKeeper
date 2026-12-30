@@ -11,6 +11,13 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use super::clock::{Clock, from_the_first, minute_of};
+use crate::random::Random;
+
+/// So much longer one that comes "some time" waits for a moment that fits. Then it begins,
+/// or in some stories it never would.
+const WAITS_LONGER: usize = 20;
+/// So many messages pass after an event before one that comes "some time" begins.
+const REST: u32 = 5;
 
 /// A described point that the story has come to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -58,6 +65,17 @@ fn apply(states: &mut HashMap<Uuid, EventState>, change: &EventChange) {
     states.insert(change.event, state);
 }
 
+/// What the story is at, for an event that waits for a moment that fits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Moment {
+    Calm,
+    /// Tender or dangerous.
+    Close,
+    /// The user has just said no or stop. An event would call the narrator, and whoever
+    /// has to let go would not get their turn.
+    Refused,
+}
+
 /// The moment after a message was added, or after the user started or ended an
 /// event by hand.
 pub struct EventTurn<'a> {
@@ -71,17 +89,21 @@ pub struct EventTurn<'a> {
     pub times: &'a [(Option<Clock>, bool)],
     /// What the scene director noticed, if there is one.
     pub found: &'a [Reached],
+    /// The story's own, which stays the same as long as there is the story.
+    pub seed: u32,
 }
 
 /// The changes to add to the newest message, after those it has. Calling it
 /// again once they are stored gives none.
 ///
-/// `appears` says whether the newest messages hold the words, and `roll` gives
-/// a number from 0 up to but not including 100.
+/// `appears` says whether the newest messages hold the words, `roll` gives
+/// a number from 0 up to but not including 100, and `moment` says whether one
+/// that comes "some time" may begin now.
 pub fn advance_events(
     turn: &EventTurn,
     appears: &dyn Fn(&Triggers) -> bool,
     roll: &mut dyn FnMut() -> f64,
+    moment: &dyn Fn() -> Moment,
 ) -> Vec<EventChange> {
     let Some(newest) = turn.branch.last() else {
         return Vec::new();
@@ -153,7 +175,7 @@ pub fn advance_events(
                 .iter()
                 .any(|(which, how)| which == event && (outcome.is_none() || outcome == how)),
             Start::Reached { .. } => turn.found.contains(&Reached::Start { event: piece.id }),
-            Start::Chance { .. } | Start::AfterMessages { .. } => false,
+            Start::Chance { .. } | Start::AfterMessages { .. } | Start::Sometime { .. } => false,
             Start::AtTime { .. } => by_time == Some(piece.id),
         });
         let count = turn.branch.len();
@@ -185,7 +207,85 @@ pub fn advance_events(
             change,
         });
     }
+    // Last, so that it gives way to whatever begins with this message.
+    let begun = changes
+        .iter()
+        .filter(|one| one.change == EventStep::Started);
+    for change in begun {
+        apply(&mut states, change);
+    }
+    if let Some(event) = comes_now(turn, &states, moment) {
+        changes.push(EventChange {
+            event,
+            change: EventStep::Started,
+        });
+    }
     changes
+}
+
+/// The length of the story at which an event that comes "some time" is due. The same after
+/// a rewind and on every branch, so nothing about it is stored.
+fn due_at(seed: u32, event: Uuid, since: u32, from: u32, until: u32) -> usize {
+    // The page counts in 32 bits.
+    let span = (until.saturating_sub(from) as usize).saturating_add(1);
+    let picked = Random::from_text(seed, &event.to_string()).below(span);
+    (since as usize)
+        .saturating_add(from as usize)
+        .saturating_add(picked)
+}
+
+/// The one that comes "some time" and begins with the newest message. `states` holds what
+/// has begun and ended with it already.
+fn comes_now(
+    turn: &EventTurn,
+    states: &HashMap<Uuid, EventState>,
+    moment: &dyn Fn() -> Moment,
+) -> Option<Uuid> {
+    let count = turn.branch.len();
+    let state_of = |id: Uuid| states.get(&id).copied().unwrap_or_default();
+    let plans = || {
+        let events = turn.events.iter();
+        events.filter_map(|piece| Some((*piece, piece.plan.as_ref()?)))
+    };
+    // When it is due, and from when on it waits for nothing but others of its kind.
+    let waits = plans().filter_map(|(piece, plan)| {
+        if !piece.usage.enabled || state_of(piece.id) != EventState::NotStarted {
+            return None;
+        }
+        let starts = plan.starts.iter().filter_map(|start| match *start {
+            Start::Sometime { since, from, until } => Some((
+                due_at(turn.seed, piece.id, since, from, until),
+                (since as usize)
+                    .saturating_add(until as usize)
+                    .saturating_add(WAITS_LONGER),
+            )),
+            _ => None,
+        });
+        let (due, last) = starts.min()?;
+        (count >= due).then_some((due, last, piece.id))
+    });
+    let (_, last, event) = waits.min()?;
+
+    let is_late = count >= last;
+    let is_in_the_way = plans().any(|(piece, plan)| {
+        let is_alike = || {
+            let mut starts = plan.starts.iter();
+            starts.any(|start| matches!(start, Start::Sometime { .. }))
+        };
+        match state_of(piece.id) {
+            EventState::NotStarted => false,
+            EventState::Running { messages: 0 } => true,
+            // One that nothing ends by itself could go on for good.
+            EventState::Running { .. } => !is_late || (plan.lasts.is_some() && is_alike()),
+            EventState::Ended { messages, .. } => messages < REST && (!is_late || is_alike()),
+        }
+    });
+    let fits = || match moment() {
+        Moment::Calm => true,
+        Moment::Close => is_late,
+        Moment::Refused => false,
+    };
+    (!is_in_the_way && fits()).then_some(event)
 }
 
 /// The time for which an event is planned, if the story has come to it just now. Many of
@@ -296,6 +396,7 @@ mod tests {
     const STORM: u128 = 1;
     const CALM: u128 = 2;
     const PASSES: u128 = 5;
+    const SEED: u32 = 3;
 
     fn event(number: u128, starts: Vec<Start<Uuid>>) -> Piece {
         let mut event = piece(number, "Event");
@@ -342,8 +443,10 @@ mod tests {
                 branch: &branch,
                 times: &vec![(None, false); branch.len()],
                 found,
+                seed: SEED,
             };
-            advance_events(&turn, &|words| !words.any.is_empty(), &mut || rolled)
+            let appears = |words: &Triggers| !words.any.is_empty();
+            advance_events(&turn, &appears, &mut || rolled, &|| Moment::Calm)
         };
         let changes = step(branch);
         branch.last_mut().unwrap().extend(changes.clone());
@@ -492,5 +595,102 @@ mod tests {
         assert_eq!(add(&reached, &[]), []);
         let found = [Reached::Start { event: id(STORM) }];
         assert_eq!(add(&reached, &found), started);
+    }
+
+    fn sometime(number: u128, from: u32, until: u32, lasts: Option<u32>) -> Piece {
+        let start = Start::Sometime {
+            since: 0,
+            from,
+            until,
+        };
+        let mut event = event(number, vec![start]);
+        set(&mut event, lasts, Again::Never);
+        event
+    }
+
+    /// The length of the story at which each of them begins.
+    fn begin_at(
+        events: &[&Piece],
+        length: usize,
+        moment: impl Fn(usize) -> Moment,
+    ) -> Vec<(u128, usize)> {
+        let mut branch: Vec<Vec<EventChange>> = Vec::new();
+        let mut begun = Vec::new();
+        for count in 1..=length {
+            branch.push(Vec::new());
+            let stored: Vec<&[EventChange]> = branch.iter().map(Vec::as_slice).collect();
+            let turn = EventTurn {
+                events,
+                branch: &stored,
+                times: &vec![(None, false); count],
+                found: &[],
+                seed: SEED,
+            };
+            let changes = advance_events(&turn, &|_| false, &mut || 0.0, &|| moment(count));
+            let starts = changes.iter().filter(|one| one.change == START);
+            begun.extend(starts.map(|one| (one.event.as_u128(), count)));
+            *branch.last_mut().unwrap() = changes;
+        }
+        begun
+    }
+
+    #[test]
+    fn some_time_is_anywhere_between_the_two_and_stays_there() {
+        let at = |seed, event| due_at(seed, id(event), 40, 10, 25);
+        let all: Vec<usize> = (0..2_000).map(|seed| at(seed, STORM)).collect();
+        for length in 50..=65 {
+            let hits = all.iter().filter(|one| **one == length).count();
+            assert!((70..190).contains(&hits), "{length}: {hits}");
+        }
+        assert!(all.iter().all(|one| (50..=65).contains(one)));
+        assert_eq!(at(7, STORM), at(7, STORM));
+        let alike = (0..2_000).filter(|seed| at(*seed, STORM) == at(*seed, CALM));
+        assert!(alike.count() < 250, "two events have moments of their own");
+        assert_eq!(due_at(1, id(STORM), 0, 9, 3), 9, "never a panic");
+    }
+
+    #[test]
+    fn some_time_comes_once_when_it_is_due() {
+        let mut storm = sometime(STORM, 5, 30, Some(2));
+        set(&mut storm, Some(2), Again::AfterPause { messages: 1 });
+        let due = due_at(SEED, storm.id, 0, 5, 30);
+        assert_eq!(begin_at(&[&storm], 90, |_| Moment::Calm), [(STORM, due)]);
+        storm.usage.enabled = false;
+        assert_eq!(begin_at(&[&storm], 90, |_| Moment::Calm), []);
+    }
+
+    #[test]
+    fn some_time_waits_for_a_calm_moment_but_not_for_good() {
+        let storm = sometime(STORM, 10, 10, Some(2));
+        let until = |end: usize, before: Moment| {
+            let moment = |count| if count < end { before } else { Moment::Calm };
+            begin_at(&[&storm], 60, moment)
+        };
+        assert_eq!(until(14, Moment::Close), [(STORM, 14)]);
+        assert_eq!(until(60, Moment::Close), [(STORM, 30)]);
+        assert_eq!(until(35, Moment::Refused), [(STORM, 35)], "never into a no");
+    }
+
+    #[test]
+    fn some_time_gives_way_to_other_events() {
+        let storm = sometime(STORM, 10, 10, Some(2));
+        let mut calm = event(CALM, vec![Start::AfterMessages { messages: 10 }]);
+        set(&mut calm, Some(3), Again::Never);
+        // It runs from 10 to 13, and then five more pass.
+        let begun = begin_at(&[&storm, &calm], 60, |_| Moment::Calm);
+        assert_eq!(begun, [(CALM, 10), (STORM, 18)]);
+        // One without an end holds it back only so long.
+        set(&mut calm, None, Again::Never);
+        let begun = begin_at(&[&storm, &calm], 60, |_| Moment::Calm);
+        assert_eq!(begun, [(CALM, 10), (STORM, 30)]);
+    }
+
+    #[test]
+    fn several_that_come_some_time_come_one_after_the_other() {
+        let all: Vec<Piece> = (1..=4).map(|n| sometime(n, 3, 3, Some(14))).collect();
+        let all: Vec<&Piece> = all.iter().collect();
+        let begun = begin_at(&all, 120, |_| Moment::Calm);
+        let at: Vec<usize> = begun.iter().map(|(_, at)| *at).collect();
+        assert_eq!(at, [3, 22, 41, 60], "14 messages and a rest of 5");
     }
 }

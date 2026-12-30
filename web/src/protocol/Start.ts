@@ -15,4 +15,17 @@ day: number | null,
 /**
  * None is any time of that day.
  */
-time: TimeOfDay | null, } };
+time: TimeOfDay | null, } } | { "sometime": { 
+/**
+ * How many messages the story had when this was wished for. In anything published
+ * it is 0, the beginning of the new story.
+ */
+since: number, 
+/**
+ * At least 1.
+ */
+from: number, 
+/**
+ * At least `from`.
+ */
+until: number, } };
