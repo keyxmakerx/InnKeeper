@@ -49,4 +49,9 @@ thought: boolean,
  * `rest` may be thoughts whose mark was forgotten. If the reply was cut off, nobody
  * may see it.
  */
-unsure: boolean, };
+unsure: boolean, 
+/**
+ * What the player is tired of and was taken out, as the AI wrote it. For them to
+ * see, never to be stored.
+ */
+cut: Array<string>, };

@@ -2138,7 +2138,6 @@ export class Playing {
           (now) => moved(now, placeNow(), moves),
         );
         this.places.tell(finishes, placeNow(), moves);
-        this.wasCut(finishes, [...(this.cuts.get(finishes) ?? []), ...cut]);
         void rememberEnds(this, finishes, more);
       } else if (spoken) {
         const message = () => {
@@ -2252,7 +2251,9 @@ export class Playing {
     if ((prompt.first_line ?? 0) > 0) this.overflows = true;
     this.memory.sent(prompt.first_line);
     const aside = prompt.out_of_character;
-    const reader = readReply(scene, speaker, aside ? [] : (this.options.tired?.phrases ?? []));
+    // What goes on where a reply broke off can begin in the middle of what somebody says.
+    const tired = aside || begun ? [] : (this.options.tired?.phrases ?? []);
+    const reader = readReply(scene, speaker, tired);
     writing.aside = aside;
     const { messages, repeats } = prompt;
     // The user's own come first, because a service may take only a few.

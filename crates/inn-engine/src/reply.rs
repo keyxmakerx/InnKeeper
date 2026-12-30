@@ -10,6 +10,7 @@ use crate::prompt::JUST_NAMED;
 use crate::stamp::{LastLine, StampReader};
 use crate::story::Audience;
 use crate::thoughts::ThoughtReader;
+use crate::tired::Tired;
 use crate::turns::{name_words, named_in};
 use crate::{Member, Roleplay, Speaker, private_debug};
 
@@ -55,6 +56,9 @@ pub struct ReplyEnd {
     /// `rest` may be thoughts whose mark was forgotten. If the reply was cut off, nobody
     /// may see it.
     pub unsure: bool,
+    /// What the player is tired of and was taken out, as the AI wrote it. For them to
+    /// see, never to be stored.
+    pub cut: Vec<String>,
 }
 
 /// As in [`ReplyEnd`].
@@ -107,14 +111,16 @@ struct Lines {
     who: Who,
     next: LineReader,
     last: LastLine,
+    tired: Tired,
 }
 
 private_debug!(ReplyEnd, ReplyReader);
 
 impl ReplyReader {
     /// Takes what the prompt was built from. A stamp counts only from a speaker
-    /// who was asked for one.
-    pub fn new(scene: &Roleplay, speaker: Speaker) -> Self {
+    /// who was asked for one. `tired` is what the player doesn't want to hear again. Never
+    /// for a reply that carries on an older one, because its first words open nothing.
+    pub fn new(scene: &Roleplay, speaker: Speaker, tired: &[String]) -> Self {
         // Some models put the name in front of everything.
         let name = match speaker {
             Speaker::Character(id) => scene.cast.iter().find(|member| member.id == id),
@@ -127,6 +133,7 @@ impl ReplyReader {
             who: Who::new(scene, speaker),
             next: LineReader::new(scene, speaker),
             last: LastLine::new(asked),
+            tired: Tired::new(scene, speaker, tired),
         };
         Self {
             thoughts: ThoughtReader::new(scene.think),
@@ -164,9 +171,10 @@ impl ReplyReader {
         let (left, said) = lines.next.finish();
         story.push_str(&left);
         lines.who.said.push_str(&story);
-        let mut rest = held + &lines.last.push(&story);
+        let mut rest = held + &lines.tired.push(&lines.last.push(&story));
         let (left, later) = lines.last.finish();
-        rest.push_str(&left);
+        rest.push_str(&lines.tired.push(&left));
+        rest.push_str(&lines.tired.finish());
         // The story may have moved on inside the reply.
         let stamp = later.or(stamp);
         let Moves {
@@ -186,6 +194,7 @@ impl ReplyReader {
             agreed: said.agreed,
             thought: self.thoughts.found(),
             unsure,
+            cut: lines.tired.cut,
         }
     }
 }
@@ -194,7 +203,7 @@ impl Lines {
     fn read(&mut self, piece: &str) -> String {
         let story = self.next.push(&self.stamp.push(piece));
         self.who.said.push_str(&story);
-        self.last.push(&story)
+        self.tired.push(&self.last.push(&story))
     }
 }
 
@@ -646,7 +655,7 @@ mod tests {
     fn ilse() -> ReplyReader {
         let mut scene = scene(&["Ilse"]);
         scene.stamps = Stamps::Shown;
-        ReplyReader::new(&scene, Speaker::Character(scene.cast[0].id))
+        ReplyReader::new(&scene, Speaker::Character(scene.cast[0].id), &[])
     }
 
     #[test]
@@ -654,7 +663,7 @@ mod tests {
         let mut scene = scene(&["Ilse"]);
         let ilse = Speaker::Character(scene.cast[0].id);
         let stamped = |scene: &Roleplay, speaker| {
-            let mut reader = ReplyReader::new(scene, speaker);
+            let mut reader = ReplyReader::new(scene, speaker, &[]);
             let story = reader.push(&format!("{STAMP}Hm."));
             let end = reader.finish();
             // It is taken out of the story all the same.
@@ -727,11 +736,11 @@ mod tests {
         let speaker = Speaker::Character(scene.cast[0].id);
         let user = scene.persona.name.clone();
         let read = |reply: &str| {
-            let mut whole = ReplyReader::new(&scene, speaker);
+            let mut whole = ReplyReader::new(&scene, speaker, &[]);
             let mut story = whole.push(reply);
             let end = whole.finish();
             story.push_str(&end.rest);
-            let mut split = ReplyReader::new(&scene, speaker);
+            let mut split = ReplyReader::new(&scene, speaker, &[]);
             let mut slowly: String = letters(reply).iter().map(|one| split.push(one)).collect();
             let slow = split.finish();
             slowly.push_str(&slow.rest);
@@ -816,7 +825,7 @@ mod tests {
     fn moves(scene: &Roleplay, speaker: Speaker, reply: &str) -> (String, ReplyEnd) {
         let mut found = Vec::new();
         for pieces in [vec![reply], letters(reply)] {
-            let mut reader = ReplyReader::new(scene, speaker);
+            let mut reader = ReplyReader::new(scene, speaker, &[]);
             let mut story: String = pieces.iter().map(|piece| reader.push(piece)).collect();
             let end = reader.finish();
             story.push_str(&end.rest);
@@ -835,6 +844,7 @@ mod tests {
             agreed: Vec::new(),
             thought: false,
             unsure: false,
+            cut: Vec::new(),
         };
         (story, end)
     }
@@ -854,7 +864,7 @@ mod tests {
             scene.think = asked;
             let reply =
                 format!("{thoughts}</think>\n[Now: noon | The inn]\n\"Hello.\"\n[Next: Osric]");
-            let mut reader = ReplyReader::new(&scene, speaker);
+            let mut reader = ReplyReader::new(&scene, speaker, &[]);
             let mut shown = String::new();
             for letter in reply.chars() {
                 let piece = reader.push(&letter.to_string());
@@ -870,7 +880,7 @@ mod tests {
             assert!(end.thought && !end.unsure);
         }
         scene.think = true;
-        let mut reader = ReplyReader::new(&scene, speaker);
+        let mut reader = ReplyReader::new(&scene, speaker, &[]);
         assert_eq!(reader.push("I must not say SECRET"), "");
         assert!(reader.finish().unsure);
     }
@@ -884,7 +894,7 @@ mod tests {
             scene.think = asked;
             // What stands in the thoughts looks like our own lines.
             let reply = "<think>SECRET. [Now: SECRET | SECRET]\nTeodor may come.\n[Next: Osric]</think>\n\n[Now: noon | The inn]\nTeodor comes in.\n[Here: Sam, Ilse, Marta, Osric, Teodor]\n[Next: Teodor]";
-            let mut reader = ReplyReader::new(&scene, speaker);
+            let mut reader = ReplyReader::new(&scene, speaker, &[]);
             let mut story: String = reply.chars().map(|c| reader.push(&c.to_string())).collect();
             let end = reader.finish();
             story.push_str(&end.rest);
@@ -895,7 +905,7 @@ mod tests {
             );
             assert!(end.thought);
 
-            let mut reader = ReplyReader::new(&scene, speaker);
+            let mut reader = ReplyReader::new(&scene, speaker, &[]);
             assert_eq!(
                 reader.push("<think>SECRET. Teodor comes in.\n[Next: Osric]"),
                 ""
@@ -904,7 +914,7 @@ mod tests {
             assert!(end.thought && end.rest.is_empty() && end.next.is_none());
         }
         scene.think = false;
-        assert!(!ReplyReader::new(&scene, speaker).finish().thought);
+        assert!(!ReplyReader::new(&scene, speaker, &[]).finish().thought);
     }
 
     #[test]
@@ -941,7 +951,7 @@ mod tests {
         scene.narrator.style = NarratorStyle::VoicesEveryone;
         let [ilse, marta] = [0, 1].map(|at: usize| scene.cast[at].id);
         let missing = |scene: &Roleplay, speaker, here: &str| {
-            let mut reader = ReplyReader::new(scene, speaker);
+            let mut reader = ReplyReader::new(scene, speaker, &[]);
             reader.push(&format!("It is late.\n{here}"));
             reader.finish().missing
         };
@@ -990,7 +1000,7 @@ mod tests {
         for speaker in [Speaker::Narrator, Speaker::Character(ilse)] {
             for (place, gone) in [("Bedroom", true), ("Common room of the inn.", false)] {
                 let reply = format!("[Now: Later | {place}]\nIt is late.\n[Here: Sam, Ilse]");
-                let mut reader = ReplyReader::new(&scene, speaker);
+                let mut reader = ReplyReader::new(&scene, speaker, &[]);
                 reader.push(&reply);
                 let end = reader.finish();
                 let behind = if gone { vec![marta] } else { vec![] };
@@ -1049,7 +1059,7 @@ mod tests {
             scene.agree = agree;
             for pieces in [vec![answer], letters(answer)] {
                 for speaker in [Speaker::Outside, Speaker::Narrator] {
-                    let mut reader = ReplyReader::new(&scene, speaker);
+                    let mut reader = ReplyReader::new(&scene, speaker, &[]);
                     let shown: String = pieces.iter().map(|piece| reader.push(piece)).collect();
                     let end = reader.finish();
                     let shown = shown + &end.rest;
@@ -1102,7 +1112,7 @@ mod tests {
             assert!(end.stamp.is_none());
         }
         // Whoever was not asked for one may write what looks like it.
-        let mut reader = ReplyReader::new(&scene(&["Ilse"]), Speaker::Narrator);
+        let mut reader = ReplyReader::new(&scene(&["Ilse"]), Speaker::Narrator, &[]);
         let story = reader.push("[Tea | Cake]\nThe sign swings.");
         assert_eq!(
             story + &reader.finish().rest,
