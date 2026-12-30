@@ -8,6 +8,7 @@ import type { PublicStory } from "../../../protocol/PublicStory";
 import { initSync } from "../../../wasm/inn_wasm";
 import { beginFrom } from "../../chat/begin";
 import { faceOf, faces } from "../faces";
+import { looks } from "../faces/looks";
 import { newPersona } from "../personas";
 import { recordsOf } from "../records";
 import { copyExample, examples, readExample } from ".";
@@ -61,6 +62,14 @@ describe.each(examples)("$name", (example) => {
       if (piece.age !== null) expect(piece.age, piece.name).toBeGreaterThanOrEqual(18);
       const isPerson = "built_in" in piece.kind && piece.kind.built_in === "person";
       if (isPerson && piece.voice) expect(piece.age, piece.name).not.toBeNull();
+    }
+  });
+
+  test("nobody grown wears a face that looks under 18", () => {
+    for (const { name, face } of example.cast) {
+      // Those with a word for a name were cut for their story.
+      const look = looks[Number(face)];
+      if (look) expect(look.ages[0], name).toBeGreaterThanOrEqual(18);
     }
   });
 
