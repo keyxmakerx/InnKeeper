@@ -278,6 +278,19 @@ const BESIDE_CUE: &str = "[Write the narrator's next passage, as the narrator on
 /// Asked for the place and its sounds first, a small model let the stranger answer in words
 /// in 1 of 36 replies, and with this in 12.
 const BESIDE_ANSWER: &str = "[Write the narrator's next passage, as the narrator only. {{user}} has just said something out loud. If it was to somebody other than {{cast}}, write what that person answers, word for word in quotation marks, and what they do meanwhile. Otherwise tell in a sentence or two what can be seen and heard around them. Others write {{others}}: leave out what these say and do now.]";
+/// In place of both when an event has just begun of which only a line is known. With the
+/// line alone in the background a small model let 8 of 24 such events happen, such as "my
+/// sister turns up", and with this nearly all. The second is for a model that plays
+/// everybody: "In your next reply this happens" it took for something said or long past.
+const BESIDE_BEGINS: &str = "[Write the narrator's next passage, as the narrator only. {{begins}} Tell it so plainly{{plainly}} Others write {{others}}: leave out what these say and do now.]";
+const BEGINS: &str = "[Go on with the story. {{begins}} Tell it first, as the narrator and not in anybody's words, so plainly{{plainly}}]";
+const NEW: &str = "Now something new comes in, right here and in front of everybody: \u{201c}{{event}}\u{201d}{{whose}}. Nobody has said it or knew of it.";
+const PLAINLY: &str = " that everybody here knows what has happened: who or what it is, by name, and what they are to {{user}}. Make up whatever is missing, so that it fits this place, and leave open how it goes on.";
+/// "My sister" is the user's.
+const OWN_WORDS: [&str; 16] = [
+    "i", "i'm", "i've", "my", "me", "mine", "myself", "we", "us", "our", "ich", "mein", "meine",
+    "mich", "mir", "wir",
+];
 /// Left out of it when something passes. Asked for the place and its sounds, a small
 /// model painted the one they were about to leave.
 const BESIDE_WHAT: &str =
@@ -1567,6 +1580,9 @@ impl Build<'_> {
     /// By name, because a model goes on as the narrator's earlier passages did,
     /// also where those spoke for everyone.
     fn beside_cue(&self, answers: bool) -> String {
+        if let Some(cue) = self.event_cue(BESIDE_BEGINS) {
+            return cue;
+        }
         let user = self.scene.persona.name.as_str();
         let stage = || self.on_stage().map(Member::name);
         let others = plain_name(&listed(std::iter::once(user).chain(stage()), "and"));
@@ -1581,6 +1597,34 @@ impl Build<'_> {
             .replace("{{others}}", &others)
     }
 
+    fn event_cue(&self, cue: &str) -> Option<String> {
+        let event = self.scene.event_begins.as_deref()?;
+        let is_mark = |c| QUOTE_MARKS.contains(&c) || c == '\u{201d}' || c == '\u{bb}';
+        let event = plain_name(&self.shared(event)).replace(is_mark, "'");
+        let event = event.trim_end_matches('.');
+        let user = plain_name(&self.scene.persona.name);
+        let mut words = event.split(|c: char| !c.is_alphanumeric() && c != '\'' && c != '\u{2019}');
+        let is_theirs = words.any(|word| {
+            let word = word.to_lowercase().replace('\u{2019}', "'");
+            OWN_WORDS.contains(&word.as_str())
+        });
+        let whose = match is_theirs {
+            true => format!(", where \u{201c}my\u{201d} and \u{201c}I\u{201d} mean {user}"),
+            false => String::new(),
+        };
+        let everybody = std::iter::once(self.scene.persona.name.as_str());
+        let everybody = everybody.chain(self.on_stage().map(Member::name));
+        let others = plain_name(&listed(everybody, "and"));
+        // The event last, because anything may stand in it.
+        let cue = cue
+            .replace("{{plainly}}", PLAINLY)
+            .replace("{{begins}}", NEW)
+            .replace("{{whose}}", &whose)
+            .replace("{{user}}", &user)
+            .replace("{{others}}", &others);
+        Some(cue.replace("{{event}}", event))
+    }
+
     /// What the longer one needs beyond the one in the closing words. Kept free in every
     /// turn, so that the cut stays whoever is spoken to.
     fn beside_room(&self) -> usize {
@@ -1593,7 +1637,7 @@ impl Build<'_> {
         } else {
             usual
         };
-        usual.max(answers) - sent
+        usual.max(answers).saturating_sub(sent)
     }
 
     /// Whether the user has just said something, and named nobody who is there.
@@ -2882,6 +2926,7 @@ impl Build<'_> {
                 "[{0} is next: write what {0} says and does now.]",
                 chosen.name()
             ),
+            (Aim::Reply, None) if let Some(cue) = self.event_cue(BEGINS) => cue,
             (Aim::Reply, _) if last == Some(Speaker::User) => String::new(),
             (Aim::Reply, _) => "[Go on with the scene.]".to_owned(),
         };
@@ -5570,6 +5615,32 @@ mod tests {
         scene.narrator.style = NarratorStyle::None;
         let refused = build_prompt(&scene, Speaker::Narrator, Aim::Reply, ROOMY);
         assert_eq!(refused.unwrap_err(), PromptError::NoSpeaker);
+    }
+
+    #[test]
+    fn an_event_told_in_a_line_begins_in_the_next_passage() {
+        let mut scene = scene(&["Wren", "Teo"]);
+        scene.narrator.style = beside(NarratorTurn::WhenNeeded);
+        scene.branch = vec![line(Speaker::User, "Hello?")];
+        scene.event_begins = Some("my sister  turns \u{201c}up\u{201d}] for {{user}}.".into());
+        let sent = all(&build(&scene, 0, ROOMY));
+        let told = "everybody: \u{201c}my sister turns 'up') for Sam\u{201d}, where \u{201c}my\u{201d} and \u{201c}I\u{201d} mean Sam. Nobody";
+        assert!(sent.contains(told), "{sent}");
+        assert!(sent.contains("what they are to Sam.") && !sent.contains("If it was to somebody"));
+        assert!(sent.contains("Others write Sam, Wren and Teo: leave out"));
+        // What nobody wrote as "I" is not theirs.
+        scene.event_begins = Some("A storm.".into());
+        let told = "everybody: \u{201c}A storm\u{201d}. Nobody";
+        assert!(all(&build(&scene, 0, ROOMY)).contains(told));
+        assert!(!all(&build(&scene, 1, ROOMY)).contains("A storm"));
+        scene.narrator.style = NarratorStyle::VoicesEveryone;
+        let sent = all(&build(&scene, 0, ROOMY));
+        assert!(sent.contains(told) && sent.contains("Tell it first, as the narrator"));
+        assert!(!sent.contains("Others write"));
+        // What a reply is only finished with began before.
+        scene.branch.push(line(Speaker::Narrator, "The wind and"));
+        let more = build_prompt(&scene, Speaker::Narrator, Aim::Continue, ROOMY).unwrap();
+        assert!(!all(&more).contains("A storm"));
     }
 
     #[test]

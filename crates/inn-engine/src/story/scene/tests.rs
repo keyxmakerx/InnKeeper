@@ -793,12 +793,38 @@ fn an_event_is_there_only_while_it_runs() {
     story.branch[0].events = vec![step(EventStep::Started)];
     let told = "Happening now, Storm: Rain and wind.";
     holds(&sent(&story, Audience::Narrator), &[told]);
+    let begins = |story: &Story, voice| scene_for(story, voice).unwrap().event_begins;
+    let line = Some("Rain and wind.".to_owned());
+    assert_eq!(begins(&story, Audience::Narrator), line);
+    assert_eq!(begins(&story, wren()), None, "it is the narrator's to tell");
+    let with = |change: fn(&mut Piece)| {
+        let mut story = story.clone();
+        change(&mut story.books[0].pieces[0]);
+        begins(&story, Audience::Narrator)
+    };
+    assert_eq!(
+        with(|storm| storm.sections[0].text = "a".repeat(201).into()),
+        None
+    );
+    assert_eq!(
+        with(|storm| storm.sections[0].text = "Rain.\nWind.".to_owned().into()),
+        None
+    );
+    assert_eq!(
+        with(|storm| storm.sections[0].reader = Reader::Nobody),
+        None
+    );
+    assert_eq!(
+        with(|storm| storm.sections.clear()),
+        Some("Storm".to_owned())
+    );
     // The narrator tells it, and is called for that.
     lacks(&sent(&story, wren()), &["Rain and wind."]);
     assert!(waits(&story));
     let from = inn_protocol::Speaker::Narrator;
     story.branch.push(message(61, from, "It begins to rain."));
     assert!(!waits(&story));
+    assert_eq!(begins(&story, Audience::Narrator), None);
     holds(&sent(&story, Audience::Narrator), &[told]);
 
     let mut alone = story.clone();

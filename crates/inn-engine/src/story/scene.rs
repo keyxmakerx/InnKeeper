@@ -129,6 +129,9 @@ const SHORT_LINES: bool = false;
 const TRAITS: bool = true;
 const MOODS: bool = false;
 const SKIP_DULL: bool = true;
+/// So long is what happens in an event at most to be said in the closing words. Whoever
+/// writes more has said what the narrator needs.
+const LONGEST_LINE: usize = 200;
 
 /// The one text for the level that counts. With somebody under 18 that is SFW, whatever
 /// was chosen, so what the user wrote for the others stays out.
@@ -210,6 +213,7 @@ pub fn scene_for(story: &Story, voice: Audience) -> Option<Roleplay> {
         .collect();
 
     let states = states(story);
+    let waiting = waiting_event(story, &states);
     let mut lore = telling.lore(&states);
     lore.extend(telling.notes());
     let scenario = telling.scene_sections(&mut lore);
@@ -291,7 +295,10 @@ pub fn scene_for(story: &Story, voice: Audience) -> Option<Roleplay> {
         turn_seed: story.turn_seed,
         length: saved.voice.length.unwrap_or_default(),
         narrator_length: saved.narrator_voice.length,
-        event_waits: event_waits(story, &states),
+        event_waits: waiting.is_some(),
+        event_begins: waiting
+            .filter(|_| voice == Audience::Narrator && asked_by.is_none())
+            .and_then(|event| telling.in_a_line(event)),
         chosen: None,
         more_to_come: false,
         again: false,
@@ -498,8 +505,8 @@ pub fn models_for(
     models
 }
 
-/// Whether an event has begun that the narrator has not told yet.
-fn event_waits(story: &Story, states: &HashMap<Uuid, EventState>) -> bool {
+/// An event that has begun and that the narrator has not told yet.
+fn waiting_event(story: &Story, states: &HashMap<Uuid, EventState>) -> Option<Uuid> {
     let running = |event| matches!(states.get(&event), Some(EventState::Running { .. }));
     for message in story.branch.iter().rev() {
         if message.out_of_character.is_some() {
@@ -509,15 +516,15 @@ fn event_waits(story: &Story, states: &HashMap<Uuid, EventState>) -> bool {
         let began = message
             .events
             .iter()
-            .any(|change| change.change == EventStep::Started && running(change.event));
-        if began {
-            return true;
+            .find(|change| change.change == EventStep::Started && running(change.event));
+        if let Some(began) = began {
+            return Some(began.event);
         }
         if message.from == inn_protocol::Speaker::Narrator && !message.hidden {
-            return false;
+            return None;
         }
     }
-    false
+    None
 }
 
 /// What other people wrote about their personas could pose as a part of ours.
@@ -1403,6 +1410,25 @@ impl<'a> Telling<'a> {
             }
             _ => "(no character knows this) ".to_owned(),
         }
+    }
+
+    /// What happens in an event, where that is all in one line that the narrator may read.
+    fn in_a_line(&self, event: Uuid) -> Option<String> {
+        let mut books = self.story.books.iter();
+        let piece = books.find_map(|from| from.pieces.iter().find(|one| one.id == event))?;
+        let is_written = |section: &&Section| !section.text.expose().trim().is_empty();
+        let mut texts = piece.sections.iter().filter(is_written);
+        let text = match (texts.next(), texts.next()) {
+            // As in `lore_piece`.
+            (None, _) => readable_summary(piece, self.voice)
+                .filter(|line| !line.trim().is_empty())
+                .unwrap_or_else(|| called(piece)),
+            (Some(only), None) if only.reader != Reader::Nobody => only.text.expose(),
+            _ => return None,
+        };
+        let text = text.trim();
+        let is_short = !text.contains('\n') && text.chars().count() <= LONGEST_LINE;
+        (is_short && !text.is_empty()).then(|| text.to_owned())
     }
 
     fn lore_piece(

@@ -1086,7 +1086,10 @@ Without a day it starts at most once a day.
 
 While it runs, its text goes to the narrator, or its line or name if nobody wrote
 one. If there is no narrator, whoever speaks gets the sections that they may read. Text for the narrator only then goes to
-nobody, here and everywhere else, and the screen warns about it. An outcome is
+nobody, here and everywhere else, and the screen warns about it. If all of its text is one
+line of up to 200 letters, such as "my sister turns up", the narrator's closing words say
+once that it happens now and that everybody has to notice it. In the background alone small
+models passed over such a line. An outcome is
 remembered as a fact, and can start another event. There is no scripting
 language, so a shared scene cannot run code.
 

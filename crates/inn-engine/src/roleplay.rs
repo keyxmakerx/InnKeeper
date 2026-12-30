@@ -66,6 +66,10 @@ pub struct Roleplay {
     #[serde(default)]
     #[ts(as = "Option<_>", optional)]
     pub event_waits: bool,
+    /// What happens in it, if that is told in a line. Only the narrator's.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub event_begins: Option<String>,
     /// The messages of the current branch, oldest first. Never the whole tree.
     /// Send all of it: leaving old messages out moves the point where the prompt
     /// is cut, and a prompt that begins differently costs the user more.
