@@ -105,6 +105,25 @@ fn events_begin_by_words_and_by_the_length_of_the_story() {
 }
 
 #[test]
+fn what_comes_some_time_waits_until_a_tender_moment_is_over() {
+    let some = Start::Sometime {
+        since: 1,
+        from: 1,
+        until: 1,
+    };
+    let mut now = story(
+        vec![event(STORM, "Storm", vec![some])],
+        &["Rain.", "She kisses him, and he kisses her back."],
+    );
+    assert_eq!(store(&mut now, &[]), []);
+    for at in 0..5 {
+        assert_eq!(store(&mut now, &[]), [], "{at}");
+        now.branch.push(said(200 + at, "They count the coins."));
+    }
+    assert_eq!(store(&mut now, &[]), [(id(STORM), EventStep::Started)]);
+}
+
+#[test]
 fn only_one_event_at_a_time_begins_because_of_the_count() {
     let after = || vec![Start::AfterMessages { messages: 1 }];
     let events = vec![

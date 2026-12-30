@@ -522,6 +522,19 @@ pub enum Start<Id> {
         #[serde(default)]
         time: Option<TimeOfDay>,
     },
+    /// Some time, and nobody is told when. The story's seed picks a length of the story
+    /// from `since + from` to `since + until`, and from there on it waits for a moment that
+    /// fits. It starts once at most, whatever [`Again`] says.
+    Sometime {
+        /// How many messages the story had when this was wished for. In anything published
+        /// it is 0, the beginning of the new story.
+        #[serde(default)]
+        since: u32,
+        /// At least 1.
+        from: u32,
+        /// At least `from`.
+        until: u32,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

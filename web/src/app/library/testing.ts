@@ -210,6 +210,7 @@ export const full = (): PublicStory => ({
               { chance: { percent: 30 } },
               { at_time: { day: 3, time: { part: "evening" } } },
               { at_time: { day: null, time: { clock: { hour: 21, minute: 5 } } } },
+              { sometime: { since: 0, from: 25, until: 80 } },
               { after_event: { event: 4, outcome: 5 } },
               { reached: { point: "The door is open", watched: true } },
             ],

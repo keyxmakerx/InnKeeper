@@ -309,6 +309,11 @@ impl Copier<'_> {
                 Start::AfterMessages { messages } => Start::AfterMessages {
                     messages: *messages,
                 },
+                Start::Sometime { from, until, .. } => Start::Sometime {
+                    since: 0,
+                    from: *from,
+                    until: *until,
+                },
                 Start::Words(words) => Start::Words(words.clone()),
                 Start::Chance { percent } => Start::Chance { percent: *percent },
                 Start::AtTime { day, time } => Start::AtTime {

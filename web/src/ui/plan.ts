@@ -7,6 +7,9 @@ export type StartValue =
   /** At a time in the story. Without a day it is every day. `time` is a part of the day,
    * a time such as "21:30", or empty for any time of that day. */
   | { type: "time"; day?: number; time: string }
+  /** So many messages after it was wished for, and nobody is told when. `since` is how long
+   * the story was by then. */
+  | { type: "sometime"; since: number; from: number; until: number }
   /** `watched`: a small extra AI request asks whether it has happened. */
   | { type: "reached"; point: string; watched: boolean };
 

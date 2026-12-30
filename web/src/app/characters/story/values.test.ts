@@ -53,6 +53,7 @@ test("a plan keeps what the screen does not show", () => {
       { at_time: { day: 3, time: { part: "evening" } } },
       { at_time: { day: null, time: { clock: { hour: 9, minute: 5 } } } },
       { at_time: { day: 2, time: null } },
+      { sometime: { since: 14, from: 25, until: 80 } },
     ],
     lasts: 12,
     outcomes: [{ id: ids[4]!, point: "It ends", watched: true, fact: "", unnoticed: true }],

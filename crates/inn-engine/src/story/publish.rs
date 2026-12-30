@@ -301,6 +301,12 @@ impl Publisher<'_> {
                 Start::AfterMessages { messages } => Start::AfterMessages {
                     messages: *messages,
                 },
+                // The new story is not as long as this one was by then.
+                Start::Sometime { from, until, .. } => Start::Sometime {
+                    since: 0,
+                    from: *from,
+                    until: *until,
+                },
                 Start::Words(words) => Start::Words(triggers(words)),
                 Start::Chance { percent } => Start::Chance { percent: *percent },
                 Start::AtTime { day, time } => Start::AtTime {
@@ -778,6 +784,11 @@ mod tests {
                 after(3, Some(id(31))),
                 after(3, Some(id(32))),
                 after(98, None),
+                Start::Sometime {
+                    since: 90,
+                    from: 10,
+                    until: 25,
+                },
             ],
             ..Plan::default()
         });
@@ -993,7 +1004,14 @@ mod tests {
         assert_eq!(scene.openings[0].stage, [scene.cast[0].piece.number]);
         assert_eq!(story.books[0].owner, Some(scene.cast[0].piece.number));
         let calm = &story.books[0].pieces[1];
-        assert_eq!(calm.plan.as_ref().unwrap().starts.len(), 1);
+        let starts = &calm.plan.as_ref().unwrap().starts;
+        let sometime = Start::Sometime {
+            since: 0,
+            from: 10,
+            until: 25,
+        };
+        assert_eq!(starts.len(), 2);
+        assert_eq!(starts[1], sometime, "from the beginning of the new story");
     }
 
     #[test]
@@ -1088,10 +1106,17 @@ mod tests {
         let storm = lore[0].plan.as_ref().unwrap();
         assert_eq!(
             lore[1].plan.as_ref().unwrap().starts,
-            [Start::AfterEvent {
-                event: lore[0].id,
-                outcome: Some(storm.outcomes[0].id),
-            }]
+            [
+                Start::AfterEvent {
+                    event: lore[0].id,
+                    outcome: Some(storm.outcomes[0].id),
+                },
+                Start::Sometime {
+                    since: 0,
+                    from: 10,
+                    until: 25,
+                },
+            ]
         );
 
         // The scene shows one picture twice, and each use is its own.

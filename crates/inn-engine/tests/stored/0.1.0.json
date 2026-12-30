@@ -483,6 +483,13 @@
         }
        }
       }
+     },
+     {
+      "sometime": {
+       "since": 14,
+       "from": 25,
+       "until": 80
+      }
      }
     ],
     "lasts": 20,
@@ -4101,7 +4108,8 @@
    "chance",
    "after_event",
    "reached",
-    "at_time"
+    "at_time",
+    "sometime"
   ],
   "Tidying": [
    "by_itself",

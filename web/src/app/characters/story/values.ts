@@ -207,6 +207,7 @@ function startValue(start: Start<string>): StartValue {
       const { day, time } = start.at_time;
       return { type: "time", ...(day !== null && { day }), time: timeValue(time) };
     }
+    if ("sometime" in start) return { type: "sometime", ...start.sometime };
     if ("after_event" in start) return { type: "event", event: start.after_event.event };
     return { type: "reached", ...start.reached };
   })();
@@ -224,6 +225,8 @@ function toStart(value: StartValue, before: Start<string> | undefined): Start<st
       return { chance: { percent: value.percent } };
     case "time":
       return { at_time: { day: value.day ?? null, time: toTime(value.time) } };
+    case "sometime":
+      return { sometime: { since: value.since, from: value.from, until: value.until } };
     case "reached":
       return { reached: { point: value.point, watched: value.watched } };
     case "words": {

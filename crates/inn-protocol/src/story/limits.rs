@@ -317,6 +317,12 @@ impl Meter {
                 Start::AfterMessages { messages: after } => {
                     messages(StoryPart::Starts, *after)?;
                 }
+                Start::Sometime { since, from, until } => {
+                    let part = StoryPart::Starts;
+                    messages(part, *since)?;
+                    within(part, *from, 1, STORY_LIMITS.messages)?;
+                    within(part, *until, *from, STORY_LIMITS.messages)?;
+                }
                 Start::AfterEvent { .. } => {}
                 Start::AtTime { day, time } => {
                     let part = StoryPart::Starts;
