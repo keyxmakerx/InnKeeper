@@ -3,7 +3,7 @@ import type { Book } from "../../protocol/Book";
 import type { Piece } from "../../protocol/Piece";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Scene } from "../../protocol/Scene";
-import { clear, type Going, type Kept } from "../characters/clearing";
+import type { Going } from "../characters/clearing";
 import { type Home, homesOf } from "../characters/homes";
 import { wholeText } from "../characters/whole";
 import type { Data } from "../data";
@@ -73,75 +73,63 @@ async function rowOf(data: Data, id: string, kind: string, homes: readonly Home[
 
 /**
  * A card with what the person may want to delete. The AI only said which things: the card
- * is written from the records, and nothing goes before the person ticks and presses.
+ * is written from the records, and nothing goes before the person looked through all of it
+ * in the window that everything is deleted in, where they can leave single things out.
  */
 export class Clearing {
   rows = $state.raw<readonly Row[]>([]);
-  readonly ticked = new SvelteSet<string>();
   /** They are not what they were when the card was made. */
   readonly changed = new SvelteSet<string>();
   /** The person decided, or wrote something else. */
   isOver = $state(false);
   /** Names of those that are gone. */
   gone = $state.raw<readonly string[]>([]);
-  kept = $state.raw<readonly Kept[]>([]);
   busy = $state(false);
   hasFailed = $state(false);
 
-  private constructor(private readonly data: Data) {}
+  private constructor(
+    private readonly data: Data,
+    /** Text by somebody else may have led here, which the card then says. */
+    readonly careful: boolean,
+  ) {}
 
-  /** `careful`: text by somebody else may have led here, so nothing is ticked at first. */
   static async of(data: Data, things: readonly { id: string; kind: string }[], careful: boolean): Promise<Clearing | undefined> {
-    const card = new Clearing(data);
+    const card = new Clearing(data, careful);
     const homes = await homesOf(data);
     const rows = await Promise.all(things.map(({ id, kind }) => rowOf(data, id, kind, homes)));
     card.rows = rows.filter((one) => !!one);
-    // A whole story is much to lose, so the person always ticks that themselves.
-    for (const { id, uses, what } of card.rows) if (!careful && !uses.length && what !== "story") card.ticked.add(id);
     return card.rows.length ? card : undefined;
   }
 
-  tick(id: string, on: boolean): void {
-    if (on) this.ticked.add(id);
-    else this.ticked.delete(id);
-  }
-
-  get going(): Row[] {
-    return this.rows.filter(({ id }) => this.ticked.has(id));
-  }
-
-  /** Whether one of them brings others along, which a window of its own asks about. */
-  get hasHomes(): boolean {
-    return this.going.some(({ what }) => what === "story" || what === "scene");
-  }
-
-  /** Reads all of it again. What changed since loses its tick, so that the person looks first. */
-  async isAsShown(): Promise<boolean> {
-    const { going } = this;
+  /**
+   * Reads all of it again. If something changed since, or is gone, the card shows that, and
+   * the person looks and presses once more.
+   */
+  private async isAsShown(): Promise<boolean> {
     const homes = await homesOf(this.data);
+    const now = await Promise.all(this.rows.map((row) => rowOf(this.data, row.id, row.kind, homes)));
     let isSame = true;
-    for (const row of going) {
-      const now = await rowOf(this.data, row.id, row.kind, homes);
-      if (now?.print === row.print) continue;
+    this.changed.clear();
+    this.rows = this.rows.flatMap((row, at) => {
+      const fresh = now[at];
+      if (fresh?.print === row.print) return [row];
       isSame = false;
-      this.ticked.delete(row.id);
-      if (now) this.changed.add(row.id);
-      this.rows = this.rows.flatMap((one) => (one.id === row.id ? (now ?? []) : one));
-    }
-    return isSame && going.length > 0;
+      if (fresh) this.changed.add(row.id);
+      return fresh ?? [];
+    });
+    return isSame && this.rows.length > 0;
   }
 
-  /** Only after a press of the person's. A story or scene goes through its own window. */
-  async remove(): Promise<void> {
-    if (this.busy || this.isOver) return;
+  /** What the window opens with. Undefined if the person has to look at the card again. */
+  async toLookThrough(): Promise<readonly Going[] | undefined> {
+    if (this.busy || this.isOver) return undefined;
     this.busy = true;
     this.hasFailed = false;
     try {
-      if (!(await this.isAsShown())) return;
-      this.kept = await clear(this.data, this.going, [], (id) => this.went(id));
-      this.isOver = true;
+      return (await this.isAsShown()) ? this.rows.map(({ id, name, what }) => ({ id, name, what })) : undefined;
     } catch {
       this.hasFailed = true;
+      return undefined;
     } finally {
       this.busy = false;
     }
@@ -151,7 +139,6 @@ export class Clearing {
     const row = this.rows.find((one) => one.id === id);
     if (row) this.gone = [...this.gone, row.name || "No name"];
     this.rows = this.rows.filter((one) => one.id !== id);
-    this.ticked.delete(id);
   }
 
   close(): void {

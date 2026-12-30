@@ -173,7 +173,7 @@ const tool = (
 /**
  * All that the assistant can do. There is no tool to publish, spend, or to change
  * security, AI services or keys, and none may be added. The one about deleting
- * (`CLEAR_TOOL`) only shows a card, on which the person ticks and presses.
+ * (`CLEAR_TOOL`) only shows a card, and the person looks through all of it before they press.
  */
 export const TOOLS: readonly ToolDefinition[] = [
   tool(
@@ -271,7 +271,7 @@ export const TOOLS: readonly ToolDefinition[] = [
 /** Only offered after the person typed that they want something deleted. */
 export const CLEAR_TOOL: ToolDefinition = tool(
   "clear_out",
-  "Shows the person a card on which they can delete things of theirs. You delete nothing: they tick and press. Show it at once and ask nothing first. It needs refs, so search before.",
+  "Shows the person a card on which they can delete things of theirs. You delete nothing: they look through it and press. Show it at once and ask nothing first. It needs refs, so search before.",
   { refs: { type: "array", items: TEXT, description: "Of what they want to delete, and of nothing else." } },
   ["refs"],
 );

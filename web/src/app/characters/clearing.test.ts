@@ -6,7 +6,7 @@ import type { Scene } from "../../protocol/Scene";
 import { initSync } from "../../wasm/inn_wasm";
 import { playInn } from "../chat/testing";
 import type { Item } from "../data";
-import { clear, type Going, planFor } from "./clearing";
+import { clear, type Going, planFor, planner } from "./clearing";
 import { grouped, homesOf, inNone, standFor, whereItStands } from "./homes";
 import { emptyBook } from "./records";
 
@@ -206,4 +206,17 @@ test("a lorebook that a persona has too stays", async () => {
   const id = crypto.randomUUID();
   await store.saveAll([{ id, collection: "persona", content: { ...marta, id, for_story: false, voice: { ...marta.voice!, books: [book] } } }]);
   expect((await planFor(data, [going])).along.map((one) => one.id)).not.toContain(book);
+});
+
+test("whoever leaves a story out of the list keeps its people too", async () => {
+  const { data, who, going, scene } = await inn();
+  const plan = await planner(data, [going, scene]);
+  expect(names(plan([going, scene]).along.filter(({ what }) => what === "character"))).toEqual(EVERYBODY);
+  expect(plan([scene])).toMatchObject({ along: [] });
+  expect(plan([])).toMatchObject({ along: [], heldBy: [] });
+  // What uses somebody counts again once it stays.
+  const marta: Going = { id: who.Marta.character, name: "Marta", what: "character" };
+  const both = await planner(data, [going, scene, marta]);
+  expect(both([going, scene, marta]).uses.get(marta.id)).toEqual({ stories: 0, scenes: 0 });
+  expect(both([scene, marta]).uses.get(marta.id)).toEqual({ stories: 1, scenes: 0 });
 });

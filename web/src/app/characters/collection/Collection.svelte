@@ -276,6 +276,7 @@
     chosen.clear();
   }
   const pick = (id: string, on: boolean) => void (on ? chosen.add(id) : chosen.delete(id));
+  const pickAll = (ids: readonly string[], on: boolean) => ids.forEach((id) => pick(id, on));
   async function movePicks(template: boolean) {
     moving = true;
     failed = false;
@@ -535,7 +536,7 @@
     {/snippet}
     {#if byHome}
       {#each grouped(people, homes, ({ id }) => id) as { home, stories, items } (home?.id ?? "")}
-        {@render heading(home, stories)}
+        {@render heading(home, stories, items.map(({ id }) => id))}
         {@render cards(home ? home.name || "No name" : inNone(shelf.homes), items)}
       {/each}
     {:else}
@@ -575,14 +576,14 @@
     {/snippet}
     {#if whichBooks && byHome}
       {#each grouped(books, homes, ({ id }) => id) as { home, stories, items } (home?.id ?? "")}
-        {@render heading(home, stories)}
+        {@render heading(home, stories, items.map(({ id }) => id))}
         {@render volumes(home ? home.name || "No name" : inNone(shelf.homes), items)}
       {/each}
     {:else if whichBooks}
       {@render volumes("Lorebooks", books)}
     {:else if byHome}
       {#each grouped(entries, homes, ({ id }) => shelf.bookOf(id)?.id ?? "") as { home, stories, items } (home?.id ?? "")}
-        {@render heading(home, stories)}
+        {@render heading(home, stories, items.map(({ id }) => id))}
         {@render lines(home ? home.name || "No name" : inNone(shelf.homes), items)}
       {/each}
     {:else}
@@ -639,8 +640,9 @@
   {#if picking}
     <PickBar
       count={picks.length}
+      of={inSight.length}
       all={inSight.every((id) => chosen.has(id))}
-      onall={() => inSight.forEach((id) => chosen.add(id))}
+      onall={(on) => (on ? pickAll(inSight, true) : chosen.clear())}
       ondone={stopPicking}
     >
       {#if toKeep.length}<Button small busy={moving} onclick={() => movePicks(true)}>Keep in Yours</Button>{/if}
@@ -654,13 +656,20 @@
   {/if}
 </div>
 
-{#snippet heading(home: Home | undefined, stories: number)}
+{#snippet heading(home: Home | undefined, stories: number, ids: readonly string[])}
+  {const all = $derived(ids.every((id) => chosen.has(id)))}
+  {const name = $derived(home ? home.name || "No name" : inNone(shelf.homes))}
   {const line = $derived(groupLine(home, stories))}
   <div class="home">
     <h2>
-      {#if home}<a href={homeHref(home)}>{home.name || "No name"}</a>{:else}{inNone(shelf.homes)}{/if}
+      {#if home}<a href={homeHref(home)}>{name}</a>{:else}{name}{/if}
     </h2>
     {#if line}<p>{line}</p>{/if}
+    {#if picking}
+      <Button small aria-label="{all ? 'None' : `All ${ids.length}`} of {name}" onclick={() => pickAll(ids, !all)}>
+        {all ? "None" : `All ${ids.length}`}
+      </Button>
+    {/if}
   </div>
 {/snippet}
 

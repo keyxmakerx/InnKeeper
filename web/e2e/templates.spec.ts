@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { button, join } from "./account/people";
+import { expectAccessible } from "./gallery/checks";
 
 const open = (page: Page) => page.getByRole("dialog").filter({ visible: true });
 const characters = (page: Page) => page.getByRole("list", { name: "Characters" });
@@ -100,4 +101,37 @@ test("a young age says at once what it means", async ({ page }) => {
   await age.fill("12");
   await age.blur();
   await expect(told).toBeVisible();
+});
+
+test("many go at once, after a look through the whole list", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 520 });
+  await join(page);
+  await begin(page, /Snowed In/, "new");
+  await begin(page, /Dead Air/, "there");
+  await page.goto("/#/collection");
+  await page.getByRole("radio", { name: "In your stories (7)" }).check();
+  await button(page, "Choose several").click();
+  await button(page, "All 3 of Snowed In at the Lantern").click();
+  await expect(button(page, "Delete 3")).toBeVisible();
+  await button(page, "All 7").click();
+  await button(page, "Delete 7").click();
+
+  const remove = open(page).getByRole("button", { name: /^Delete/ });
+  await expect(open(page)).toContainText("Scroll to the end first, then you can delete.");
+  await expect(remove).toBeDisabled();
+  await expectAccessible(page);
+  await open(page).getByRole("checkbox", { name: "Osric Vane" }).uncheck();
+  await expect(remove).toHaveText("Delete 6");
+  await expect(remove).toBeDisabled();
+  // With the keyboard alone one gets to the end, and from there to the button.
+  const last = open(page).getByText("This cannot be undone.");
+  for (let n = 0; n < 12 && !(await last.evaluate((one) => one === document.activeElement)); n++) await page.keyboard.press("Tab");
+  await expect(remove).toBeEnabled();
+  await expect(last).toBeFocused();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(remove).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(open(page)).toHaveCount(0);
+  await expect(page.getByRole("list", { name: "Snowed In at the Lantern" }).getByRole("listitem")).toHaveText(/Osric Vane/);
 });

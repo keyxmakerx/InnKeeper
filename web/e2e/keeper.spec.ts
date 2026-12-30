@@ -208,17 +208,17 @@ for (const size of ["computer", "phone"] as const) {
     await ask(page, "Delete all my characters about barges and the harbour");
     const clearing = panel(page).getByRole("region", { name: "Delete for good?" });
     await expect(clearing).toContainText("Used by the scene “The Salt Gate”.");
-    await expect(clearing.getByRole("checkbox", { name: "Ondra" })).not.toBeChecked();
-    await expect(clearing.getByRole("checkbox", { name: "Pell" })).toBeChecked();
+    await expect(clearing.getByRole("checkbox")).toHaveCount(0);
     await expectAccessible(page);
     if (process.env.PICTURES) {
       await clearing.scrollIntoViewIfNeeded();
       await page.screenshot({ path: `${process.env.PICTURES}/keeper-clear-${size}.png` });
     }
-    await clearing.getByRole("checkbox", { name: "Ondra" }).check();
-    await expect(clearing.getByRole("button", { name: "Delete these 2" })).toBeVisible();
-    await clearing.getByRole("checkbox", { name: "Ondra" }).uncheck();
-    await clearing.getByRole("button", { name: "Delete this one" }).click();
+    await clearing.getByRole("button", { name: "Delete these 2" }).click();
+    const review = page.getByRole("dialog", { name: /^Delete/ });
+    await review.getByRole("checkbox", { name: "Ondra" }).uncheck();
+    await expect(review).toContainText("Delete this one?");
+    await review.getByRole("button", { name: "Delete 1" }).click();
     await expect(panel(page)).toContainText("Deleted: Pell.");
     await panel(page).getByRole("button", { name: "Close" }).click();
     await page.goto("#/collection");

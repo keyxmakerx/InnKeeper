@@ -1,7 +1,7 @@
 import { removeStory } from "../chat/shelf";
 import type { Book } from "../../protocol/Book";
 import type { Piece } from "../../protocol/Piece";
-import type { Data } from "../data";
+import type { Data, Item } from "../data";
 import { type Home, homesOf } from "./homes";
 import { type Closed, removeOriginal, whyNotRemoved } from "./removing";
 
@@ -38,20 +38,46 @@ export interface Plan {
   heldBy: readonly { id: string; name: string }[];
 }
 
-/** Looks what deleting these would mean. Nothing changes. */
+/** What deleting some of these would mean. Nothing changes. */
 export async function planFor(data: Pick<Data, "list" | "get">, going: readonly Going[]): Promise<Plan> {
+  return (await planner(data, going))(going);
+}
+
+/**
+ * Looks through everything once. What comes back says what deleting these would mean, or
+ * only some of them, for a person who leaves single ones out.
+ */
+export async function planner(
+  data: Pick<Data, "list" | "get">,
+  asked: readonly Going[],
+): Promise<(going: readonly Going[]) => Plan> {
   const [homes, characters, books, personas] = await Promise.all([
     homesOf(data),
     data.list<Piece>("character"),
     data.list<Book>("lorebook"),
     data.list<Piece>("persona"),
   ]);
+  /** Lore is used where its lorebook is. */
+  const usedAs = new Map<string, string | null | undefined>();
+  for (const { id, what } of asked) usedAs.set(id, what === "lore" ? (await data.get(id))?.parent : id);
+  return (going) => planWith({ homes, characters, books, personas, usedAs }, going);
+}
+
+interface Looked {
+  homes: readonly Home[];
+  characters: readonly Item<Piece>[];
+  books: readonly Item<Book>[];
+  personas: readonly Item<Piece>[];
+  usedAs: ReadonlyMap<string, string | null | undefined>;
+}
+
+function planWith({ homes, characters, books, personas, usedAs }: Looked, going: readonly Going[]): Plan {
   const goes = new Set(going.map(({ id }) => id));
   const staying = homes.filter(({ id }) => !goes.has(id));
   const uses = new Map<string, Users>();
   for (const { id, what } of going) {
     if (what === "story" || what === "scene") continue;
-    const used = what === "lore" ? (await data.get(id))?.parent : id;
+    const used = usedAs.get(id);
     const count = (as: Home["what"]) =>
       staying.filter((one) => one.what === as && used && one.uses.has(used)).length;
     uses.set(id, { stories: count("story"), scenes: count("scene") });
@@ -70,7 +96,7 @@ export async function planFor(data: Pick<Data, "list" | "get">, going: readonly 
 
   const isFree = (id: string) =>
     !goes.has(id) && leaving.some((one) => one.uses.has(id)) && !staying.some((one) => one.uses.has(id));
-  const open = <T extends Piece | Book>(items: { state: string; content?: unknown }[]) =>
+  const open = <T extends Piece | Book>(items: readonly { state: string; content?: unknown }[]) =>
     items.flatMap((one) => (one.state === "open" ? [one.content as T] : []));
   const everybody = open<Piece>(characters);
   const people = everybody.filter((one) => one.for_story && isFree(one.id));

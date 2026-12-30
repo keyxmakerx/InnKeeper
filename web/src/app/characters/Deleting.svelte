@@ -6,7 +6,7 @@
   import Notice from "../../ui/Notice.svelte";
   import Switch from "../../ui/Switch.svelte";
   import type { Data } from "../data";
-  import { type Along, clear, type Going, type Kept, planFor, type Plan } from "./clearing";
+  import { type Along, clear, type Going, type Kept, planner, type Plan } from "./clearing";
   import { whichAreClosed } from "./removing";
   import Shown from "./Shown.svelte";
 
@@ -21,42 +21,49 @@
     /** All of it is gone, and the window closes. */
     ondone?: () => void;
   };
-  let { data, going: asked, onclose, ongone, ondone }: Props = $props();
+  let { data, going: given, onclose, ongone, ondone }: Props = $props();
   // Whoever is gone leaves the list behind the window at once.
-  const going = untrack(() => [...asked]);
+  const going = untrack(() => [...given]);
 
-  let plan = $state.raw<Plan>();
+  let planWith = $state.raw<(going: readonly Going[]) => Plan>();
   let unplanned = $state(false);
-  /** Those of the plan that the person wants to keep. */
+  /** Those that the person leaves out: some of what they chose, or of what goes along. */
   const spared = new SvelteSet<string>();
+  const asked = new Set(going.map(({ id }) => id));
+  const chosen = $derived(going.filter(({ id }) => !spared.has(id)));
+  /** Whoever was left out of the list is not offered again as somebody who goes along. */
+  const plan = $derived.by(() => {
+    const found = planWith?.(chosen);
+    return found && { ...found, offered: found.along.filter(({ id }) => !asked.has(id)) };
+  });
   let busy = $state(false);
   let failed = $state(false);
   let kept = $state.raw<readonly Kept[]>();
 
-  untrack(() => planFor(data, going)).then(
-    (found) => (plan = found),
+  untrack(() => planner(data, going)).then(
+    (found) => (planWith = found),
     () => (unplanned = true),
   );
 
   const one = going.length === 1 ? going[0] : undefined;
-  const has = (...what: Going["what"][]) => going.some((one) => what.includes(one.what));
-  const stories = has("story");
-  const scenes = has("scene");
-  const homes = stories || scenes;
-  const others = has("character", "lorebook", "lore");
+  const has = (...what: Going["what"][]) => chosen.some((one) => what.includes(one.what));
+  const stories = $derived(has("story"));
+  const scenes = $derived(has("scene"));
+  const homes = $derived(stories || scenes);
+  const others = $derived(has("character", "lorebook", "lore"));
 
   /** A lorebook stays with somebody who stays. */
   const heldBy = ({ of }: Along) => plan?.along.find(({ id }) => of.includes(id) && spared.has(id));
   const goes = (one: Along) => !spared.has(one.id) && !heldBy(one);
-  const along = $derived(plan?.along.filter(goes) ?? []);
+  const along = $derived(plan?.offered.filter(goes) ?? []);
 
-  const many = (count: number, one: string, more: string) => (count === 1 ? `the ${one}` : `the ${count} ${more}`);
+  const some = (count: number, one: string, more: string) => (count === 1 ? `the ${one}` : `the ${count} ${more}`);
   const offer = $derived.by(() => {
-    const all = plan?.along ?? [];
+    const all = plan?.offered ?? [];
     const people = all.filter(({ what }) => what === "character").length;
     const books = all.length - people;
-    const parts = [people && many(people, "person", "people"), books && many(books, "lorebook", "lorebooks")];
-    const where = going.length === 1 ? "it" : "them";
+    const parts = [people && some(people, "person", "people"), books && some(books, "lorebook", "lorebooks")];
+    const where = chosen.length === 1 ? "it" : "them";
     return `Also delete ${parts.filter(Boolean).join(" and ")} only in ${where}`;
   });
   const usedBy = (id: string) => {
@@ -73,13 +80,37 @@
   const scenesLose = $derived([...(plan?.uses.values() ?? [])].some(({ scenes }) => scenes > 0));
   const heldByScenes = $derived((plan?.heldBy ?? []).map(({ name }) => `“${name || "No name"}”`));
   const kinds = { story: "Story", scene: "Scene", character: "", lorebook: "Lorebook", lore: "Lore" };
+  const about = ({ id, what }: Going) => {
+    if (spared.has(id)) return "Stays";
+    const told = what === "story" || what === "scene" || !plan ? "" : usedBy(id);
+    return [kinds[what], told].filter(Boolean).join(". ") || undefined;
+  };
+  const leave = (id: string, out: boolean) => void (out ? spared.add(id) : spared.delete(id));
+
+  // Several go only after the person has come to the end of the list, as with terms.
+  // One that fits in the window is at its end at once.
+  let isAtEnd = $state(false);
+  const many = $derived(chosen.length + along.length);
+  const waits = $derived(!!plan && many > 1 && !isAtEnd);
+  function end(line: HTMLElement) {
+    const seen = new IntersectionObserver((all) => {
+      if (all.some(({ isIntersecting }) => isIntersecting)) isAtEnd = true;
+    });
+    seen.observe(line);
+    return () => seen.disconnect();
+  }
+  let gone = $state(0);
 
   async function remove() {
-    if (!plan) return;
+    if (!plan || waits || !chosen.length) return;
     busy = true;
+    gone = 0;
     failed = false;
     try {
-      const left = await clear(data, going, along, ongone);
+      const left = await clear(data, chosen, along, (id) => {
+        gone++;
+        ongone?.(id);
+      });
       if (left.length) kept = left;
       else {
         onclose();
@@ -92,8 +123,12 @@
     }
   }
 
-  const title = one ? `Delete “${one.name || "No name"}”?` : `Delete these ${going.length}?`;
-  const label = one?.what === "story" ? "Delete the story" : one ? "Delete for good" : `Delete ${going.length}`;
+  const title = $derived(
+    one ? `Delete “${one.name || "No name"}”?` : chosen.length === 1 ? "Delete this one?" : `Delete these ${chosen.length}?`,
+  );
+  const label = $derived(
+    one?.what === "story" ? "Delete the story" : one ? "Delete for good" : `Delete ${chosen.length + along.length}`,
+  );
 </script>
 
 {#if kept}
@@ -107,73 +142,84 @@
 {:else}
   <Dialog {title} bind:open={() => true, (open) => open || busy || onclose()}>
     {#if !one}
-      <ul class="names">
-        {#each going as { id, name, what } (id)}
-          <li>
-            <b><Shown text={name || "No name"} /></b>
-            <span>
-              {#if what === "story" || what === "scene"}{kinds[what]}
-              {:else if plan}{[kinds[what], usedBy(id)].filter(Boolean).join(". ")}{/if}
-            </span>
-          </li>
+      <fieldset>
+        <legend class="unseen">Untick what you want to keep</legend>
+        <p class="hint" aria-hidden="true">Untick what you want to keep.</p>
+        {#each going as it (it.id)}
+          <Switch
+            look="box"
+            label={it.name || "No name"}
+            hint={about(it)}
+            disabled={busy}
+            bind:checked={() => !spared.has(it.id), (on) => leave(it.id, !on)}
+          />
         {/each}
-      </ul>
+      </fieldset>
     {/if}
     {#if stories}
       <p>
-        {one ? "The story, all its messages and its pictures are" : "The stories, all their messages and their pictures are"}
+        {chosen.length === 1 ? "The story, all its messages and its pictures are" : "The stories, all their messages and their pictures are"}
         gone for good, on every device.
       </p>
     {/if}
     {#if scenes}
       <p>
-        Stories that began from {one ? "this scene" : "these scenes"} stay as they are. You cannot begin
-        another one from {one ? "it" : "them"}.
+        Stories that began from {chosen.length === 1 ? "this scene" : "these scenes"} stay as they are. You cannot begin
+        another one from {chosen.length === 1 ? "it" : "them"}.
       </p>
     {/if}
     {#if others}
       {#if one}<p role="status">{plan ? `${usedBy(one.id)}.` : ""}</p>{/if}
       <p>A story that uses one of them keeps a copy of its own.{#if scenesLose}{" "}A scene does not, and loses it.{/if}{#if has("lorebook")}{" "}A lorebook goes with its lore.{/if}</p>
     {/if}
-    {#if plan?.along.length}
+    {#if plan?.offered.length}
       <fieldset>
         <legend>{offer}</legend>
-        {#each plan.along as one (one.id)}
+        {#each plan.offered as one (one.id)}
           {const holder = $derived(heldBy(one))}
           <Switch
             look="box"
             label={one.name || "No name"}
             hint={holder ? `Stays with ${holder.name || "somebody"}` : one.what === "lorebook" ? "Lorebook" : undefined}
             disabled={busy || !!holder}
-            bind:checked={() => goes(one), (on) => void (on ? spared.delete(one.id) : spared.add(one.id))}
+            bind:checked={() => goes(one), (on) => leave(one.id, !on)}
           />
         {/each}
       </fieldset>
     {:else if homes && plan && (plan.closed.length || plan.unreadable)}
-      <Notice title="The people in {one ? 'it' : 'them'} stay in Yours">
+      <Notice title="The people in {chosen.length === 1 ? 'it' : 'them'} stay in Yours">
         {#if plan.closed.length}<Shown text={whichAreClosed(plan.closed)} />{:else}Something of yours does not open on this device.{/if}
-        So nobody can tell who is only in {one ? "it" : "them"}.
+        So nobody can tell who is only in {chosen.length === 1 ? "it" : "them"}.
       </Notice>
     {:else if homes && plan && heldByScenes.length}
       <p>
-        Nobody goes with {one ? "it" : "them"}, because {heldByScenes.length === 1 ? "the scene" : "the scenes"}
+        Nobody goes with {chosen.length === 1 ? "it" : "them"}, because {heldByScenes.length === 1 ? "the scene" : "the scenes"}
         <Shown text={heldByScenes.join(", ")} /> {heldByScenes.length === 1 ? "is" : "are"} still there and
         {heldByScenes.length === 1 ? "uses" : "use"} them too.
       </p>
     {:else if homes && plan}
-      <p>Nobody goes with {one ? "it" : "them"}: they are your templates, or another story or scene has them too.</p>
+      <p>Nobody goes with {chosen.length === 1 ? "it" : "them"}: they are your templates, or another story or scene has them too.</p>
     {:else if homes && !unplanned}
-      <p role="status">Looking who is only in {one ? "it" : "them"}…</p>
+      <p role="status">Looking who is only in {chosen.length === 1 ? "it" : "them"}…</p>
     {/if}
-    {#if !stories}<p>This cannot be undone.</p>{/if}
     {#if unplanned || failed}
       <Notice look="problem">
         {unplanned ? "Your things could not be looked through, so nothing can be deleted now." : "That did not work."} Try again.
       </Notice>
     {/if}
+    {#if plan}
+      <!-- Whoever goes from box to box with the keyboard gets here too. -->
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+      <p tabindex={many > 1 ? 0 : undefined} onfocus={() => (isAtEnd = true)} {@attach end}>This cannot be undone.</p>
+    {/if}
     {#snippet actions()}
+      {#if many > 1}
+        <p class="told" role="status">
+          {#if busy}{gone} of {many} deleted{:else if waits}Scroll to the end first, then you can delete.{/if}
+        </p>
+      {/if}
       <Button disabled={busy} onclick={onclose}>Keep {one ? "it" : "them"}</Button>
-      <Button look="danger" {busy} disabled={!plan} onclick={remove}>{label}</Button>
+      <Button look="danger" {busy} disabled={!plan || waits || !chosen.length} onclick={remove}>{label}</Button>
     {/snippet}
   </Dialog>
 {/if}
@@ -187,20 +233,19 @@
     list-style: none;
     overflow-wrap: anywhere;
   }
-  .names {
-    max-height: 40svh;
-    overflow-y: auto;
-  }
-  .names li {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 0 14px;
-  }
-  .names span {
+  .hint {
     color: var(--mut);
     font-size: 14px;
+  }
+  .told {
+    flex: 1 1 100%;
+    margin: 0;
+    color: var(--mut);
+    font-size: 14px;
+    text-align: center;
+  }
+  .told:empty {
+    display: none;
   }
   p + p {
     margin-top: 10px;
