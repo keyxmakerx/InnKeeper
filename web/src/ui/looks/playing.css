@@ -188,6 +188,10 @@
     background: var(--paper);
     mask: var(--cut) 0 0 / 100% 100% no-repeat;
   }
+  /* The words above the message box lie on a strip as well: a narrow one, to keep the name. */
+  & .tabs .name {
+    padding-inline: 9px 10px;
+  }
   & h1 {
     margin: 0;
     padding: 0;

@@ -585,8 +585,9 @@
     background: var(--panel);
     box-shadow: 0 -1px 0 var(--line);
   }
-  /* Wide: the picture fills the page, and the same things stand beside it. */
-  @media (min-width: 900px) {
+  /* Wide: the picture fills the page, and the same things stand beside it. So too on a phone
+     that is held sideways, where one under the other would leave no room. */
+  @media (min-width: 900px), (min-width: 560px) and (max-height: 480px) {
     .page {
       grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) 440px;
     }
@@ -638,6 +639,50 @@
     .foot {
       grid-area: 2 / 2;
       padding: 12px 22px 18px;
+    }
+  }
+  @media (min-width: 560px) and (max-height: 480px) {
+    .page {
+      grid-template-columns: minmax(0, 1fr) min(440px, 55%);
+    }
+    .stage {
+      gap: 8px;
+      min-height: 0;
+      padding: 44px 16px 8px;
+    }
+    .top {
+      left: 8px;
+      right: 8px;
+    }
+    h1 {
+      font-size: 25px;
+    }
+    ul,
+    .many {
+      grid-template-columns: repeat(4, minmax(0, 92px));
+      gap: 7px;
+    }
+    .five {
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+    }
+    .many .body {
+      aspect-ratio: 1.4;
+      font-size: 24px;
+    }
+    .five .body {
+      aspect-ratio: 1 / 1.1;
+    }
+    .called,
+    .five .called {
+      min-height: 17px;
+      font-size: 13px;
+    }
+    .side {
+      padding: 10px 16px;
+      --face-wide: 84px;
+    }
+    .foot {
+      padding: 8px 16px;
     }
   }
 </style>

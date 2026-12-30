@@ -136,6 +136,11 @@
   --box-foot: 3px;
   --cut-main: url(./ink/brush.svg);
   --cut: url(./ink/paper.svg);
+  /* For what can have many lines. One sheet stretched over them would grow spikes through the
+     words. So whole sheets lie below each other, and plain paper covers where they meet. */
+  --sheet:
+    var(--cut) 0 0 / 100% 60px no-repeat round,
+    linear-gradient(#000 0 0) 50% 50% / 97% calc(100% - 20px) no-repeat;
   --cut-out: -2px -4px;
   --slip: 3px;
 
@@ -163,7 +168,7 @@
   z-index: -1;
   inset: 0;
   background: var(--paper);
-  mask: var(--cut) 0 0 / 100% 100% no-repeat;
+  mask: var(--sheet);
 }
 /* A picture ends in a torn edge instead of fading out. */
 :root[data-look="ink"] .melts {
@@ -230,7 +235,7 @@
   z-index: -1;
   inset: -4px -4px -8px;
   background: var(--paper);
-  mask: var(--cut) 0 0 / 100% 100% no-repeat;
+  mask: var(--sheet);
 }
 /* Where one is on a long page: a line, not a glow. */
 :root[data-look="ink"] .parts:has([aria-current])::before {
