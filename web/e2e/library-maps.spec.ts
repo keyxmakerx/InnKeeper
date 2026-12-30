@@ -5,7 +5,8 @@ import { expectAccessible } from "./gallery/checks";
 // One library with the other tests, so every test uses names of its own.
 const base = "http://localhost:8094";
 const own = () => Math.random().toString(36).slice(2, 8).replace(/\d/g, "x");
-const mark = (page: Page, name: string) => page.locator("[data-mark]").filter({ hasText: name });
+// The page also draws a map out of sight, for the small picture on its card.
+const mark = (page: Page, name: string) => page.getByRole("main").locator("[data-mark]").filter({ hasText: name });
 const beside = (page: Page, name: string) => page.getByRole("group", { name, exact: true });
 const dialog = (page: Page, name = "Into which story?") => page.getByRole("dialog", { name });
 const box = (page: Page, name: string | RegExp) => page.getByRole("checkbox", { name, exact: true });
