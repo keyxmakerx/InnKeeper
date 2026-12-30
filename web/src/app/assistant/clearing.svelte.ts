@@ -64,7 +64,7 @@ async function rowOf(data: Data, id: string, kind: string, homes: readonly Home[
     size = count(entries.length, "entry", "entries");
     more = entries.map((one) => (one.state === "open" ? one.content : one.id));
   } else if (collection === "chat") {
-    const { length } = await data.list("message", id);
+    const length = await data.count("message", id);
     size = count(length, "message");
     more = length;
   } else if (collection === "scene") {
