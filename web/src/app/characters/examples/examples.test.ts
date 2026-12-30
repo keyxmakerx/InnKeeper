@@ -9,10 +9,12 @@ import { initSync } from "../../../wasm/inn_wasm";
 import { beginFrom } from "../../chat/begin";
 import { faceOf, faces } from "../faces";
 import { looks } from "../faces/looks";
+import type { Named } from "../outside";
 import { newPersona } from "../personas";
 import { recordsOf } from "../records";
 import { copyExample, examples, readExample } from ".";
-import { isOurs, OURS, printOf } from "./ours";
+import { isOurs, isOurThing, OURS, printOf, printOfThing } from "./ours";
+import things from "./things.json";
 
 beforeAll(() => {
   const file = resolve(import.meta.dirname, "../../../wasm/inn_wasm_bg.wasm");
@@ -204,4 +206,38 @@ test("an item that breaks a rule is refused with a code", async () => {
   const story = structuredClone(await readExample(examples[0]!));
   sceneOf(story).name = "";
   expect(() => checkStory(story, false, 0)).toThrow(EngineError);
+});
+
+/** All that comes from changing one text of it, but for ids. */
+function oneLetterMore(what: unknown): unknown[] {
+  if (typeof what === "string") return /^[0-9a-f-]{36}$/.test(what) ? [] : [`${what}x`];
+  if (Array.isArray(what)) return what.flatMap((one, at) => oneLetterMore(one).map((other) => what.with(at, other)));
+  if (typeof what !== "object" || what === null) return [];
+  return Object.entries(what).flatMap(([key, one]) => (key === "level" ? [] : oneLetterMore(one).map((other) => ({ ...what, [key]: other }))));
+}
+
+test("each thing of an example is known by its own words", async () => {
+  const records = (await Promise.all(examples.map(async (example) => recordsOf(await copyExample(example, []))))).flat() as unknown as Named[];
+  const prints = [...new Set(await Promise.all(records.map(printOfThing)))];
+  // Changed one of the texts? Then put its new line into `things.json`. The old one
+  // stays, for stories that began before.
+  expect(prints.filter((one) => !(things as string[]).includes(one))).toEqual([]);
+
+  for (const { collection, id, content } of records) {
+    const is = (change: object, where = collection) => isOurThing({ collection: where, content: { ...content, ...change } as Named["content"] });
+    expect(await is({})).toBe(true);
+    // Another copy has other ids, and a picture.
+    expect(await is({ id: crypto.randomUUID(), picture: id })).toBe(true);
+    const { name } = content as unknown as { name: string };
+    const others = [
+      { name: `${name}!` }, { summary: "A trick." }, { tags: ["A trick."] }, { more: "A trick." }, { more: null }, { id: "A trick." }, { picture: "A trick." },
+      { links: ["A trick."] }, { kind: { own: crypto.randomUUID() } }, { creator: "Somebody" }, { creator: "" }, { kept: { a: "" } }, { drafted_from_outside: true },
+    ];
+    for (const change of others) expect(await is(change)).toBe(false);
+    // One letter more, in each text that it has.
+    for (const changed of oneLetterMore(content)) expect(await isOurThing({ collection, content: changed as Named["content"] })).toBe(false);
+    expect(await is({}, "persona")).toBe(false);
+    // Only on a scene these are the person's own.
+    for (const change of [{ level: "nsfw" }, { note: { text: "Slowly." } }]) expect(await is(change)).toBe(collection === "scene");
+  }
 });

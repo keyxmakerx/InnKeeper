@@ -22,7 +22,8 @@ import type { Section } from "../../protocol/Section";
 import type { ServiceRef } from "../../protocol/ServiceRef";
 import { sameService } from "../ai";
 import { inTurnFor } from "../chat/one-by-one";
-import { isFromOthers, isStoryFromOthers } from "../characters/outside";
+import { isOurThing } from "../characters/examples/ours";
+import { isFromOthers, isStoryFromOthers, type Named } from "../characters/outside";
 import { type Using, whatStoriesUse } from "../characters/using";
 import { sourcesOf, storyHere, unplaced } from "../chat/sources";
 import type { Data, Item } from "../data";
@@ -239,9 +240,14 @@ export class Things {
    */
   async hasOwnMap(id: string): Promise<boolean> {
     const thing = this.all.get(id);
-    if (thing?.collection !== "chat" || (await isStoryFromOthers(this.data, thing.content, this.isShared(thing)))) return false;
-    const notes = await this.data.list<{ about?: string; story?: string }>("settings");
-    return notes.every((one) => one.state === "open" && !(one.content.about === "library_copy" && one.content.story));
+    if (thing?.collection !== "chat") return false;
+    const notes = await this.data.list<{ about?: string; story?: string; record?: string }>("settings");
+    const copies = notes.flatMap((one) => (one.state === "open" && one.content.about === "library_copy" ? [one.content] : []));
+    if (notes.some(({ state }) => state !== "open") || copies.some(({ story }) => story)) return false;
+    // What came from the library may have had other words when the story took them over.
+    const taken = new Set(copies.map(({ record }) => record));
+    const isOurs = async (one: Named) => !taken.has(one.id) && (await isOurThing(one));
+    return !(await isStoryFromOthers(this.data, thing.content, this.isShared(thing), isOurs));
   }
 
   /** Hidden from whoever plays, so the assistant says nothing of it either. That
