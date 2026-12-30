@@ -464,9 +464,11 @@ test("a stranger signs up without the shared AI, until an admin makes them a mem
   page,
 }) => {
   test.slow();
-  // A run that stopped halfway leaves its choices behind.
+  // A run that stopped halfway leaves its choices behind. Only the invites that were sent
+  // by email: other tests are joining on this server with theirs.
   const database = openDatabase(DATA);
-  database.exec("UPDATE joining SET open = 0; UPDATE users SET visitor = 0; DELETE FROM invites");
+  database.exec(`UPDATE joining SET open = 0; UPDATE users SET visitor = 0;
+    DELETE FROM invites WHERE email IS NOT NULL`);
   database.close();
   const desk = await (await browser.newContext()).newPage();
   await setUp(desk, DATA);
