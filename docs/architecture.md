@@ -1410,6 +1410,29 @@ a published item. A line is the code of one of ours or the user's own words.
 - Nothing is used or noticed in a story that others play in, are invited to or have
   played in, nor with anybody under 18 in it. Each story has a switch against it.
 
+### Words the user is tired of
+
+Models have habits, such as opening with "For you?". The user presses such words under a
+reply, "Not again", and from then on the browser cuts them where somebody opens with them.
+No AI is told of it, so it costs no tokens and works with any model.
+
+- **The list is one encrypted `settings` record**, `about: "not_again"`
+  (`web/src/app/tired/`): up to 30 entries of two to eight words. An entry that breaks the
+  rules is left out when it is read, and the others count. It is in no prompt, no share and
+  no published item.
+- **Only the engine decides what can be cut**, in `ReplyReader`. The same rule gives the
+  openings that the page offers, so it never offers what would not be cut. It counts for
+  what an AI's characters say aloud, never for narration, for what a person wrote or for a
+  suggestion for the user's own turn. Without a list a reply stays the same, letter for letter.
+- **Words that usually refuse are never cut**, such as "no", "stop" or "leave me", whatever
+  the list says: what follows could then mean the opposite. It goes by a list of words, mostly
+  English, so it can miss a refusal in other words **(known limit)**.
+- **The cut words are not stored.** The sheet of a reply shows them until the page is
+  loaded again or the vault locks. Of a reply that the user cut short it shows none, because
+  some may belong to words that they have not seen.
+- In a story with others the host's list counts, because their AI answers. The others see
+  neither the list nor that something was cut.
+
 ### Out of character
 
 The user can step outside the story to talk to the AI, for example to ask for a

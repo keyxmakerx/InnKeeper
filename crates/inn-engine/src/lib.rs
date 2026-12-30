@@ -35,6 +35,7 @@ mod testing;
 mod text;
 mod text_file;
 mod thoughts;
+mod tired;
 mod tuning;
 mod turns;
 mod work;
@@ -71,6 +72,7 @@ pub use story::{
 };
 pub use text::estimate_tokens;
 pub use text_file::{TextChoice, story_as_text};
+pub use tired::{NoPhrase, TiredPhrase, openings, same_tired, tired_phrase};
 pub use tuning::{SettingFrom, Thinks, TurnSettings, settings_for};
 pub use turns::{
     Arrival, ArrivalReason, Direction, DirectorQuestion, Form, Left, NextQuestion, NextTurn, Over,
