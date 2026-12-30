@@ -78,6 +78,7 @@
   import WriteTabs from "../../ui/WriteTabs.svelte";
   import { OwnLevels } from "../levels/levels.svelte";
   import { Taste } from "../taste/taste.svelte";
+  import { Tired } from "../tired/tired.svelte";
   import { isNew, openWith, WORTH } from "../worth/seen.svelte";
   import { whyEnded } from "./turns";
   import { inWords } from "./waits";
@@ -125,6 +126,7 @@
   const pictures = untrack(() => new Pictures(data));
   const taste = untrack(() => new Taste(data));
   const levels = untrack(() => new OwnLevels(data));
+  const tired = untrack(() => new Tired(data));
   const playing = untrack(
     () =>
       new Playing({
@@ -138,6 +140,7 @@
         // From when it was opened to others, also before the first one is in it.
         isShared: () => others !== undefined,
         ...(!others && { taste, levels }),
+        tired,
         waits: (group) => others?.waits(group) ?? false,
         speed: () => pace.speed,
         ...(others && { met: () => others.met(), mapOthers: () => others.map(), stream: others.asks.stream, decide: others.asks.decide }),
@@ -180,6 +183,7 @@
     aloud.close();
     taste.close();
     levels.close();
+    tired.close();
     models.close();
     playing.close();
     pictures.close();
@@ -1122,6 +1126,7 @@
     <LineSheet
       {playing}
       {aloud}
+      {tired}
       {line}
       who={writer(line)}
       oncopy={copy}

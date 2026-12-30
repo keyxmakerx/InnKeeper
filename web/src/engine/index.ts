@@ -482,15 +482,29 @@ export const typedOutOfCharacter = (text: string) => core.typedOutOfCharacter(te
  * returns the text to show so far, and `finish` must be called when the reply
  * ends or is stopped. Ask `takesBack` after each `push`: if it is true, all that was
  * returned before this piece were thoughts, and comes off the screen.
+ *
+ * `tired` holds what nobody may open with any more, as `tiredPhrase` gives it. It is read
+ * only here, and is in no prompt. With an empty list nothing changes.
  */
-export function readReply(scene: Roleplay, speaker: Speaker) {
-  const reader = run(() => new core.ReplyReader(json(scene), json(speaker)));
+export function readReply(scene: Roleplay, speaker: Speaker, tired: readonly string[]) {
+  const reader = run(() => new core.ReplyReader(json(scene), json(speaker), [...tired]));
   return {
     push: (piece: string) => reader.push(piece),
     takesBack: () => reader.takesBack(),
     finish: () => answer<ReplyEnd>(() => reader.finish()),
   };
 }
+
+/** What the lines of a reply open with and `readReply` could cut, as it is written there,
+ * each once. */
+export const openings = (reply: string) => answer<string[]>(() => core.openings(reply));
+
+/** Words as they stand on the list, or why they can't. */
+export const tiredPhrase = (typed: string) =>
+  answer<{ ok: string } | { error: "too_short" | "too_long" | "refusal" }>(() => core.tiredPhrase(typed));
+
+/** Whether two entries say the same. Capitals and signs do not count. */
+export const sameTired = (one: string, two: string) => core.sameTired(one, two);
 
 /** Cuts off a leading name, and anything written for someone else. */
 export const tidyReply = (reply: string, speaker: string, others: string[]) =>
