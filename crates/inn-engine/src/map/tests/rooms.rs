@@ -836,6 +836,16 @@ fn walls_that_an_older_version_laid_out_are_still_known() {
     assert!(!known("5d1f7c02-93ab-4e41-a6c0-2b7f90d3e815"));
 }
 
+/// Since 0.1.0-beta.7 houses are stored with floors of these names, and the name says which
+/// one it is. If one of them meant something else, a house could get that floor twice.
+#[test]
+fn floors_that_an_older_version_laid_out_are_still_known() {
+    use super::super::words::{Storey, storey};
+    assert!(storey("Below") == Storey::Below);
+    assert!(storey("Upstairs") == Storey::Above);
+    assert!(storey("Top floor") == Storey::Top);
+}
+
 /// As "Draw this place" keeps it: these rooms side by side on a map of the Lantern Inn,
 /// each with a seat in it.
 pub(super) fn with_a_drawn_house(mut question: MapQuestion, rooms: &[&str]) -> MapQuestion {
