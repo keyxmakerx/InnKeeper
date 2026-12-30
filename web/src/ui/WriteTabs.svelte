@@ -32,6 +32,7 @@
 
 <style>
   .tabs {
+    container-type: inline-size;
     display: flex;
     min-width: 0;
     padding-left: 6px;
@@ -49,6 +50,15 @@
   }
   .tabs > button:first-child {
     flex: 0 1 auto;
+  }
+  /* Only the name gets shorter: its beginning is enough. */
+  .tabs > button:nth-child(2) {
+    flex: none;
+  }
+  @container (max-width: 370px) {
+    .tabs > button {
+      padding: 0 7px;
+    }
   }
   .name {
     display: block;
