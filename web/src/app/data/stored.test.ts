@@ -26,7 +26,7 @@ import third from "./stored/0.1.0-beta.3.json";
 import fourth from "./stored/0.1.0-beta.4.json";
 import fifth from "./stored/0.1.0-beta.5.json";
 import sixth from "./stored/0.1.0-beta.6.json";
-import notAgain from "./stored/0.1.0-beta.8-not-again.json";
+import notAgain from "./stored/0.1.0-beta.7-not-again.json";
 
 // The kinds of records that only the page knows. What people have stored has to open
 // in every later version, so never edit the files in `stored`: something new goes into a
