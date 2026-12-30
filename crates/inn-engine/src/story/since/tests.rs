@@ -362,7 +362,7 @@ fn a_line_goes_out_of_a_persons_own_version_too() {
         }
     }
     // Undone by the person.
-    let mut undone = own.clone();
+    let mut undone = own.to_vec();
     undone[0].state = OwnState::Undone;
     assert!(!text(&story, &undone, facts, 1).contains("Since then"));
 
@@ -471,6 +471,17 @@ fn a_change_does_not_go_with_the_memory_of_an_earlier_one() {
     assert_eq!(gone(&[fallen(), ferry.clone()]), [false, false]);
     assert_eq!(gone(std::slice::from_ref(&ferry)), [true, false]);
     assert_eq!(gone(&[fallen()]), [false, true]);
+    // Once the first is undone, the second still stays, and one that says the same again
+    // does not hold.
+    let mut undone = own.to_vec();
+    undone[0].state = OwnState::Undone;
+    let mut again = own[0].clone();
+    again.change = id(399);
+    again.turn = own[1].turn + 1;
+    undone.push(again);
+    let checks = check_lore(&story, &undone, std::slice::from_ref(&ferry));
+    let gone_now: Vec<bool> = checks.iter().map(|one| one.is_gone).collect();
+    assert_eq!(gone_now, [false, true]);
     // The line itself is left out all the same.
     let stands = lore_that_stands(&story, &own, &[ferry]);
     let text = stands[1].piece_now().unwrap().sections[0].text.expose();

@@ -374,7 +374,8 @@ pub fn check_lore(story: &Story, own: &[OwnPiece], facts: &[NewFact]) -> Vec<Lor
     });
     let checked = ours.filter_map(|one| {
         // A line that an earlier change brought is looked at with that one. Otherwise a
-        // change that only stands above it would go with its memory.
+        // change that only stands above it would go with its memory. One that brings only
+        // what an earlier one had brings it again, also after a no to that.
         let before = own
             .iter()
             .filter(|other| other.piece == one.piece && other.turn < one.turn && is_update(other));
@@ -382,7 +383,10 @@ pub fn check_lore(story: &Story, own: &[OwnPiece], facts: &[NewFact]) -> Vec<Lor
             .filter_map(|other| other.piece_now())
             .flat_map(added_lines)
             .collect();
-        let added = added_lines(one.piece_now()?).filter(|line| !before.contains(line));
+        let all: Vec<&str> = added_lines(one.piece_now()?).collect();
+        let its_own = all.iter().copied().filter(|line| !before.contains(line));
+        let its_own: Vec<&str> = its_own.collect();
+        let added = if its_own.is_empty() { all } else { its_own };
         let mut check = LoreCheck {
             change: one.change,
             is_gone: false,
