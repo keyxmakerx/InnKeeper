@@ -90,6 +90,8 @@ const SLOW_MS = 15_000;
 const LATE = 2;
 /** but not before this much more. */
 const LEAST_LATE_MS = 5000;
+/** How long words that the user is tired of may wait for what follows. */
+const HELD_MS = 3000;
 /** The most that the question about who is next may take. */
 const QUESTION_MS = 5_000;
 /** Enough for a number, also from a model that thinks first. */
@@ -2283,6 +2285,11 @@ export class Playing {
       timer = setTimeout(() => (writing.slow = true), most);
     };
     listen();
+    let held: ReturnType<typeof setTimeout> | undefined;
+    const letGo = () => {
+      held = undefined;
+      show(reader.letGo());
+    };
     let ended: ReplyEnd = "complete";
     let problem: unknown;
     let thought = false;
@@ -2298,6 +2305,8 @@ export class Playing {
             this.reading.come(writing.id, begun);
           }
           show(words);
+          if (reader.waits()) held ??= setTimeout(letGo, HELD_MS);
+          else held = void clearTimeout(held);
         } else if (event.type === "reasoning") {
           listen();
           thought = true;
@@ -2311,6 +2320,7 @@ export class Playing {
       if (!signal.aborted) problem = error;
     } finally {
       clearTimeout(timer);
+      clearTimeout(held);
     }
     const { rest, stamp, next, enters, leaves, behind, missing, agreed, unsure, cut, thought: wroteThoughts } = reader.finish();
     // Cut off before anything was shown: it may be thoughts without their mark.

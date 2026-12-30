@@ -160,6 +160,18 @@ impl ReplyReader {
         std::mem::take(&mut self.takes_back)
     }
 
+    /// Whether words that the player is tired of are held back until it is clear if more is
+    /// said. There is no clock in here, so the page counts, and calls
+    /// [`let_go`](Self::let_go) when it takes too long.
+    pub fn waits(&self) -> bool {
+        self.lines.tired.waits()
+    }
+
+    /// The words that waited, uncut.
+    pub fn let_go(&mut self) -> String {
+        self.lines.tired.let_go()
+    }
+
     /// Call when the reply has ended, also when it was cut short.
     pub fn finish(mut self) -> ReplyEnd {
         let unsure = self.thoughts.is_unsure();

@@ -402,6 +402,26 @@ test("whoever comes in during a reply has not heard it", async () => {
   await playing.stop();
 });
 
+test("tired words that stand alone wait three seconds at most for what follows", async () => {
+  const lone = "“For you?” She puts the kettle down.";
+  const inn = await playInn([{ begins: lone }]);
+  const { playing } = inn;
+  Object.assign(inn.options, { tired: { phrases: ["For you"], loaded: Promise.resolve() } });
+  playing.draft = "Have you got a minute?";
+  void playing.send(undefined);
+  await later(2500);
+  expect(playing.writing?.text).toBe("");
+  await later(1000);
+  expect(playing.writing?.text).toBe(lone);
+  await playing.stop();
+  expect(inn.story.branch.at(-1)?.text).toMatch(/^“For you\?”/);
+
+  const quick = await playInn([`${lone} “Ten.”`]);
+  Object.assign(quick.options, { tired: { phrases: ["For you"], loaded: Promise.resolve() } });
+  await say(quick, "Have you got a minute?");
+  expect(quick.story.branch.map(({ text }) => text)).toContain("She puts the kettle down. “Ten.”");
+});
+
 test("another try is told nothing of the Ledger that came from the try before", async () => {
   const inn = await playInn([{ begins: "She drops the kettle, and it rolls under the table." }, "She nods.\n[Next: Sam]"]);
   const { playing } = inn;

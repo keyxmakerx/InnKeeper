@@ -20,7 +20,7 @@
   import { LONGEST_OWN } from "./nudges";
   import type { Playing } from "./playing.svelte";
   import { address } from "../shell/address";
-  import type { Tired } from "../tired/tired.svelte";
+  import { asSaid, type Tired } from "../tired/tired.svelte";
   import { isPerson } from "./story.svelte";
 
   type Props = {
@@ -119,7 +119,7 @@
     {#if cut.length && !line.hidden}
       <p class="cut">
         <Icon name="rubber" size={18} />
-        <span><b>Cut:</b> {cut.map((one) => `“${one}”`).join(", ")} <button type="button" class="link" onclick={toList}>Your list</button></span>
+        <span><b>Cut:</b> {cut.map((one) => `“${asSaid(one)}”`).join(", ")} <button type="button" class="link" onclick={toList}>Your list</button></span>
       </p>
     {/if}
     {#if who?.model}<div><ModelTag model={who.model} who={who.name} onclick={then(() => onmodel(who.id))} /></div>{/if}
@@ -155,7 +155,7 @@
     {/if}
     <div class="all">
       {#if !line.hidden && !line.out_of_character && !isPerson(line.from)}
-        <NotAgain {tired} text={line.text} bind:picking onlist={toList} />
+        <NotAgain {tired} text={line.text} isOnePerson={typeof line.from === "object"} bind:picking onlist={toList} />
       {/if}
       {@render row("edit", "Change the words", () => (draft = line.text))}
       {#if line.hidden}
