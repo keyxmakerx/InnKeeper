@@ -15,23 +15,31 @@ const MOST_PHRASES: usize = 30;
 const LONGEST_PHRASE: usize = 120;
 /// Letters that are held back at most.
 const MOST_HELD: usize = 400;
+/// Openings that are offered of one reply, or a very long one would keep the page busy.
+const MOST_OFFERED: usize = 20;
 /// Entries that are cut one after the other.
 const MOST_IN_A_ROW: usize = 3;
 
 /// Whoever says one of these may be refusing something, and every AI that reads on would
 /// take it as a yes without them. Everything on "n't" as well, and [`REFUSED_IN_TWO`]. Some words
 /// too many, such as in "right away", do no harm: then it stays.
-const REFUSALS: [&str; 63] = [
+const REFUSALS: [&str; 66] = [
     "no", "not", "never", "stop", "cannot", "nope", "nothing", "none", "neither", "nor", "without",
     "dont", "wont", "cant", "isnt", "arent", "wasnt", "werent", "didnt", "doesnt", "hasnt",
     "havent", "hadnt", "wouldnt", "couldnt", "shouldnt", "mustnt", "neednt", "aint", "shant",
     "mightnt", "darent", "nah", "nobody", "refuse", "off", "away", "leave", "wait", "enough",
-    "quit", "alone", "refused", "refusing", "dead", "forget", "quits", "stops", "unhand", "nein",
-    "nicht", "nichts", "kein", "keine", "keinen", "nie", "niemals", "niemand", "non", "pas",
-    "jamais", "nunca", "nada",
+    "quit", "alone", "hurt", "hurts", "hurting", "refused", "refusing", "dead", "forget", "quits",
+    "stops", "unhand", "nein", "nicht", "nichts", "kein", "keine", "keinen", "nie", "niemals",
+    "niemand", "non", "pas", "jamais", "nunca", "nada",
 ];
-const REFUSED_IN_TWO: [[&str; 2]; 7] = [
+const REFUSED_IN_TWO: [[&str; 2]; 13] = [
     ["let", "go"],
+    ["me", "go"],
+    ["us", "go"],
+    ["me", "down"],
+    ["me", "out"],
+    ["too", "much"],
+    ["lass", "mich"],
     ["get", "out"],
     ["get", "back"],
     ["step", "back"],
@@ -101,6 +109,9 @@ pub fn openings(reply: &str) -> Vec<String> {
     tired.push(reply);
     let mut all: Vec<String> = Vec::new();
     for one in tired.cut {
+        if all.len() == MOST_OFFERED {
+            break;
+        }
         if !all.iter().any(|other| same_tired(other, &one)) {
             all.push(
                 one.trim_end_matches([' ', ',', ';', ':', '\u{2014}', '\u{2013}'])
@@ -133,8 +144,8 @@ fn is_refusal(word: &str) -> bool {
 }
 
 /// People and AIs write "don't" with any of these.
-const APOSTROPHES: [char; 7] = [
-    '\'', '\u{2019}', '\u{2018}', '\u{2bc}', '\u{b4}', '\u{2032}', '\u{ff07}',
+const APOSTROPHES: [char; 9] = [
+    '\'', '\u{2019}', '\u{2018}', '\u{201b}', '\u{2bc}', '\u{b4}', '`', '\u{2032}', '\u{ff07}',
 ];
 
 fn is_in_word(c: char) -> bool {
@@ -674,6 +685,14 @@ mod tests {
     }
 
     #[test]
+    fn a_long_reply_offers_only_its_first_openings() {
+        let reply: String = (0..3000).map(|n| format!("\"Look {n}, ten.\" ")).collect();
+        let offered = openings(&reply);
+        assert_eq!(offered.len(), MOST_OFFERED);
+        assert_eq!(offered[0], "Look 0");
+    }
+
+    #[test]
     fn a_phrase_that_is_typed_in_has_a_few_words_and_no_no() {
         let error = |typed: &str| match tired_phrase(typed) {
             TiredPhrase::Error(error) => error,
@@ -706,6 +725,13 @@ mod tests {
             "Over my dead body",
             "Ich will nicht",
             "Wait a second",
+            "Let me go",
+            "Put me down",
+            "Let me out",
+            "You're hurting me",
+            "That's too much",
+            "Lass mich los",
+            "You don`t say",
             "You don\u{2bc}t say",
             "You don\u{b4}t say",
             "STOP it",
