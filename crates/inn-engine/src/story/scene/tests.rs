@@ -779,6 +779,7 @@ fn an_event_is_there_only_while_it_runs() {
         lasts: None,
         outcomes: Vec::<Outcome<Uuid>>::new(),
         again: Again::default(),
+        reveals: None,
     });
     story.roleplay.books = vec![id(20)];
     story.books = vec![book(20, vec![storm])];
@@ -1899,6 +1900,74 @@ fn whoever_leaves_the_story_opens_no_other_group() {
     holds(&sent(&story, Audience::Narrator), &["Harbour-Two"]);
     story.branch[3].present = Present::Unknown;
     holds(&sent(&story, Audience::Narrator), &["Harbour-Two"]);
+}
+
+#[test]
+fn a_secret_is_kept_until_an_event_brings_it_out() {
+    let mut story = story();
+    let secret = "Wren is the lost heir.";
+    let sections = &mut story.characters[0].sections;
+    sections.push(section(110, "A secret", secret, Reader::Character));
+    let mut event = piece(21, "The heir");
+    event.sections = vec![section(22, "What happens", secret, Reader::Narrator)];
+    event.plan = Some(Plan {
+        reveals: Some(inn_protocol::Reveals {
+            piece: id(1),
+            section: id(110),
+        }),
+        ..Plan::default()
+    });
+    story.roleplay.books = vec![id(20)];
+    story.books = vec![book(20, vec![event])];
+    let teodor = Audience::Character(id(2));
+    let kept = "Wren is the lost heir.\nNobody here knows this, and Wren keeps it so";
+    let narrators = "## A secret (among the characters, only Wren knows this)\n";
+
+    holds(&sent(&story, wren()), &[kept]);
+    holds(&sent(&story, Audience::Narrator), &[narrators, kept]);
+    lacks(&sent(&story, teodor), &["lost heir", "keeps it so"]);
+    // Her other sections are as they were.
+    assert_eq!(sent(&story, wren()).matches("keeps it so").count(), 1);
+    // Nobody hides anything beside the story.
+    let outside = scene_for(&story, Audience::Outside).unwrap();
+    assert!(!format!("{:?}", outside.cast[0].card.description).contains("keeps it so"));
+
+    story.branch[0].events = vec![inn_protocol::EventChange {
+        event: id(21),
+        change: EventStep::Started,
+    }];
+    // Ilse heard the message, but is not there any more.
+    let out = "This has come out: Teodor and Sam know it by now. With them Wren";
+    let wrens = sent(&story, wren());
+    holds(&wrens, &[secret, out]);
+    lacks(&wrens, &["keeps it so"]);
+    let narrator = sent(&story, Audience::Narrator);
+    let known = "## A secret (known to Wren, Teodor and Sam)\n";
+    let now = "a secret of Wren's comes out in front of everybody: \u{201c}Wren is the lost heir\u{201d}.";
+    holds(&narrator, &[known, out, now]);
+    lacks(
+        &narrator,
+        &["keeps it so", "Nobody has said it", "What happens (no"],
+    );
+    // Those who were there get it as something to remember, and not from here.
+    lacks(&sent(&story, teodor), &["lost heir"]);
+
+    story.branch[0].present = inn_protocol::Present::Unknown;
+    holds(
+        &sent(&story, wren()),
+        &["This has come out, and Wren does not"],
+    );
+
+    // Of an ordinary event nothing of this is said.
+    story.books[0].pieces[0].plan = Some(Plan::default());
+    let narrator = sent(&story, Audience::Narrator);
+    lacks(&narrator, &["come out", "comes out", "keeps it so"]);
+    assert_eq!(
+        scene_for(&story, Audience::Narrator)
+            .unwrap()
+            .event_secret_of,
+        None
+    );
 }
 
 #[test]

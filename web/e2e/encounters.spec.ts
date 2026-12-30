@@ -66,3 +66,38 @@ test("a wish is left to the story, and no AI hears of it before it begins", asyn
   await expect(page.getByRole("article").last()).toContainText("A bed?");
   await expect.poll(heard).toContain("telescope");
 });
+
+const SECRET = "Osric is really the lost duke of Fennel Hill.";
+
+test("a secret comes out only for those who are there, and their page says so", async ({ page }) => {
+  test.slow();
+  await play(page);
+  service.answers = ["“Good day.”", "“You? A duke?”", "“Who knows.”"].map((one) => say(one, YOURS));
+  await write(page, "“Good day.”");
+  await allow(page);
+  await expect(page.getByRole("article").last()).toContainText("Good day");
+
+  const settings = await openEvents(page);
+  await settings.getByLabel("What would you like to happen one day?").fill(SECRET);
+  await settings.getByLabel("Is it a secret about somebody?").selectOption({ label: "About Osric Vane" });
+  await expect(settings).toContainText("only Osric Vane and the narrator know it");
+  await expectAccessible(page);
+  await picture(page, "secret");
+  await settings.getByRole("button", { name: "Leave it to the story" }).click();
+  await settings.getByRole("button", { name: new RegExp(SECRET) }).click();
+  await expect(settings).toContainText("A secret about Osric Vane.");
+
+  const played = page.url();
+  const looks = async (text: string | RegExp) => {
+    await page.goto(`${played}/write`);
+    await page.getByRole("button", { name: /Osric Vane/ }).first().click();
+    await expect(page.getByText(text)).toBeVisible();
+  };
+  await looks("This secret has not come out yet.");
+  await page.goto(played);
+  const again = await openEvents(page);
+  await again.getByRole("button", { name: new RegExp(SECRET) }).click();
+  await again.getByRole("button", { name: "Begin now" }).click();
+  await expect(again).toContainText("Happening now");
+  await looks(/Came out\. .*Marta Quill.* know it now\./);
+});

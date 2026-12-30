@@ -70,6 +70,10 @@ pub struct Roleplay {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub event_begins: Option<String>,
+    /// Whose secret that line is, if it is one that comes out now.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub event_secret_of: Option<String>,
     /// The messages of the current branch, oldest first. Never the whole tree.
     /// Send all of it: leaving old messages out moves the point where the prompt
     /// is cut, and a prompt that begins differently costs the user more.

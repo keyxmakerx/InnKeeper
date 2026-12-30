@@ -163,6 +163,14 @@ pub enum Action {
         #[serde(default)]
         #[ts(optional = nullable)]
         memory: Option<String>,
+        /// Whoever knows it is told it as long as there is any room.
+        #[serde(default)]
+        #[ts(as = "Option<bool>", optional)]
+        lasting: bool,
+        /// Of those who heard the message, only these know it. It never adds anybody.
+        #[serde(default)]
+        #[ts(optional = nullable)]
+        among: Option<Vec<String>>,
     },
 }
 
@@ -700,12 +708,21 @@ impl Keeper {
                 event,
                 outcome,
                 memory,
+                lasting,
+                among,
             } => {
                 let Some(message) = self.chat.get(at) else {
                     return Touched::default();
                 };
-                let present: Vec<String> = message.witnesses().collect();
-                let fact = Fact::of_event(event, &outcome, &present, memory);
+                let mut present: Vec<String> = message.witnesses().collect();
+                if let Some(among) = among {
+                    present.retain(|who| among.contains(who));
+                }
+                let fact = Fact::of_event(event, &outcome, &present, memory, lasting);
+                // All of it was the author's own note.
+                if fact.wording.text.is_empty() {
+                    return Touched::default();
+                }
                 book.add_outcome(new_id(), message.at.clone(), vec![fact], new_id)
             }
         }

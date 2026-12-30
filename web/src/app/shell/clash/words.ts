@@ -140,6 +140,8 @@ const FIELDS: Record<string, string> = {
   "service+model": "AI model",
   sometime: "Comes some time, by itself",
   "since+from+until": "When it comes",
+  reveals: "Whose secret comes out",
+  "piece+section": "Which secret",
   "text+known_by": "What it says, and who knows it",
   "base_url+key+kind+id": "Address and key",
 };
@@ -228,7 +230,7 @@ export const isWish = ({ path }: Clash): boolean => path.includes("wishes");
 const UUID = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/;
 
 /** Never shown in words. */
-const UNSAID = new Set(["id", "no_retention", "wishes", "hints"]);
+const UNSAID = new Set(["section", "id", "no_retention", "wishes", "hints"]);
 
 /** A value as the page shows it. An empty text shows as "Empty". */
 export function valueText(value: unknown, names: Names, step?: Step): string {

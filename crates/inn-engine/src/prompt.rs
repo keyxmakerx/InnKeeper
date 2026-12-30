@@ -285,6 +285,11 @@ const BESIDE_ANSWER: &str = "[Write the narrator's next passage, as the narrator
 const BESIDE_BEGINS: &str = "[Write the narrator's next passage, as the narrator only. {{begins}} Tell it so plainly{{plainly}} Others write {{others}}: leave out what these say and do now.]";
 const BEGINS: &str = "[Go on with the story. {{begins}} Tell it first, as the narrator and not in anybody's words, so plainly{{plainly}}]";
 const NEW: &str = "Now something new comes in, right here and in front of everybody: \u{201c}{{event}}\u{201d}{{whose}}. Nobody has said it or knew of it.";
+/// In place of these for somebody's secret. Told only that something shows it, small models
+/// laid down a letter that nobody opened.
+const BESIDE_OUT: &str = "[Write the narrator's next passage, as the narrator only. {{begins}} Others write {{others}}: leave out what these say and do now.]";
+const OUT: &str = "[Go on with the story. {{begins}}]";
+const COMES_OUT: &str = "Right here a secret of {{whose}}'s comes out in front of everybody: \u{201c}{{event}}\u{201d}. Somebody from outside comes in and says it aloud, or it stands in something that everybody can read. Write down the very words that are said or read, with the name {{whose}} and all of the secret in them, so that nobody has to guess. Leave open what {{whose}} answers.";
 const PLAINLY: &str = " that everybody here knows what has happened: who or what it is, by name, and what they are to {{user}}. Make up whatever is missing, so that it fits this place, and leave open how it goes on.";
 /// "My sister" is the user's.
 const OWN_WORDS: [&str; 16] = [
@@ -1598,7 +1603,7 @@ impl Build<'_> {
     /// By name, because a model goes on as the narrator's earlier passages did,
     /// also where those spoke for everyone.
     fn beside_cue(&self, answers: bool) -> String {
-        if let Some(cue) = self.event_cue(BESIDE_BEGINS) {
+        if let Some(cue) = self.event_cue(BESIDE_BEGINS, BESIDE_OUT) {
             return cue;
         }
         let user = self.scene.persona.name.as_str();
@@ -1615,7 +1620,7 @@ impl Build<'_> {
             .replace("{{others}}", &others)
     }
 
-    fn event_cue(&self, cue: &str) -> Option<String> {
+    fn event_cue(&self, new: &str, out: &str) -> Option<String> {
         let event = self.scene.event_begins.as_deref()?;
         let is_mark = |c| QUOTE_MARKS.contains(&c) || c == '\u{201d}' || c == '\u{bb}';
         let event = plain_name(&self.shared(event)).replace(is_mark, "'");
@@ -1634,9 +1639,15 @@ impl Build<'_> {
         let everybody = everybody.chain(self.on_stage().map(Member::name));
         let others = plain_name(&listed(everybody, "and"));
         // The event last, because anything may stand in it.
+        let secret_of = self.scene.event_secret_of.as_deref().map(plain_name);
+        let (cue, begins) = match secret_of {
+            Some(_) => (out, COMES_OUT),
+            None => (new, NEW),
+        };
+        let whose = secret_of.unwrap_or(whose);
         let cue = cue
             .replace("{{plainly}}", PLAINLY)
-            .replace("{{begins}}", NEW)
+            .replace("{{begins}}", begins)
             .replace("{{whose}}", &whose)
             .replace("{{user}}", &user)
             .replace("{{others}}", &others);
@@ -2954,7 +2965,7 @@ impl Build<'_> {
                 "[{0} is next: write what {0} says and does now.]",
                 chosen.name()
             ),
-            (Aim::Reply, None) if let Some(cue) = self.event_cue(BEGINS) => cue,
+            (Aim::Reply, None) if let Some(cue) = self.event_cue(BEGINS, OUT) => cue,
             (Aim::Reply, _) if last == Some(Speaker::User) => String::new(),
             (Aim::Reply, _) => "[Go on with the scene.]".to_owned(),
         };

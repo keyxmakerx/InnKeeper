@@ -20,6 +20,7 @@ import { todayIn } from "../../chat/happens";
 import { stampedHere } from "../../chat/stamps";
 import { withOtherStarts, withStarts } from "../../chat/starts";
 import { acceptLore } from "../../memory/accept";
+import type { ShownMemory } from "../../../engine/types/ShownMemory";
 import { memoriesOf } from "../../memory/stored";
 import { Agreements, type Describe } from "../../together/agreed.svelte";
 import { type Content, Editing, type Entries, type Held } from "../editing.svelte";
@@ -140,10 +141,27 @@ export class StoryPage extends Editing {
     const isTogether = roleplay.elsewhere.length === 0;
     return todayIn({ roleplay, branch: isTogether ? stampedHere(roleplay, this.messages) : this.messages });
   });
+  /** The messages on screen. Undefined until they are read. */
+  get told(): readonly SavedMessage[] | undefined {
+    return this.messagesRead ? this.messages : undefined;
+  }
+
+  /** What is remembered at the newest message, as far as this page has needed it. */
+  get remembered(): readonly ShownMemory[] {
+    return this.here ? this.held(this.messages, this.here.same) : [];
+  }
+
   /** Reads the messages, once somebody plans an event or comes in. */
   readStory(): Promise<void> {
     return this.inTurn(async () => {
-      if (!this.messagesRead && !this.isClosed()) await this.readMessages();
+      if (this.messagesRead || this.isClosed()) return;
+      // Who knows a secret that came out.
+      if (this.story && this.lore.some(({ plan }) => plan?.reveals)) {
+        const held = await memoriesOf(this.data, this.story);
+        if (this.isClosed()) return;
+        this.held = held;
+      }
+      await this.readMessages();
     });
   }
 

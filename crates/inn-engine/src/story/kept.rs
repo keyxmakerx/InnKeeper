@@ -217,6 +217,10 @@ pub fn switch_off_requests(piece: &mut Piece) {
 
 /// For an event that leaves its story, whose length means nothing in another one.
 fn count_from_the_beginning<Id>(plan: &mut Option<Plan<Id>>) {
+    if let Some(plan) = plan {
+        // A file has no people in it whose secret could come out.
+        plan.reveals = None;
+    }
     for start in plan.iter_mut().flat_map(|plan| &mut plan.starts) {
         if let Start::Sometime { since, .. } = start {
             *since = 0;

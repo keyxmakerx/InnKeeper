@@ -91,6 +91,8 @@ export const WHOLE: readonly (readonly string[])[] = [
   ["text", "of"],
   // When an event comes some time.
   ["since", "from", "until"],
+  // Whose secret comes out, and which.
+  ["piece", "section"],
   // A line of the Ledger, and whether it is a secret.
   ["now", "secret"],
   // Whom the user plays is in no other group.

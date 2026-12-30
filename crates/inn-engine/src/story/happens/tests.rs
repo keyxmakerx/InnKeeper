@@ -30,6 +30,7 @@ fn event(n: u128, name: &str, starts: Vec<Start<Uuid>>) -> Piece {
                 unnoticed: false,
             }],
             again: Again::default(),
+            reveals: None,
         }),
         ..piece(n, name)
     }

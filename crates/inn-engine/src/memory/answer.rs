@@ -421,6 +421,7 @@ fn summary(
         forgotten: Vec::new(),
         follows: Vec::new(),
         stamps,
+        lasting: false,
     }
 }
 
@@ -759,6 +760,7 @@ impl Reader<'_> {
             forgotten: Vec::new(),
             follows: Vec::new(),
             stamps,
+            lasting: false,
         };
         self.store(target, change, new_id)
     }

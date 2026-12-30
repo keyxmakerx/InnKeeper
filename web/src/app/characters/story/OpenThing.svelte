@@ -6,6 +6,7 @@
   import type { Piece } from "../../../protocol/Piece";
   import type { RoleplayMember } from "../../../protocol/RoleplayMember";
   import type { Section } from "../../../protocol/Section";
+  import { type Secret, secretsIn } from "../../chat/happens";
   import Button from "../../../ui/Button.svelte";
   import Choice from "../../../ui/Choice.svelte";
   import "../../../ui/control.css";
@@ -92,7 +93,16 @@
     persona && (!story || story.personas.some((one) => one.id === id && one.kind === "persona")),
   );
   const plan = $derived(piece.plan && planValue(piece.plan));
-  const isPlanned = $derived(piece.plan !== null);
+  /** Its secrets that come out some time, or have. */
+  const secrets = $derived(inside?.told ? secretsIn(id, inside.lore, inside.told, inside.remembered) : []);
+  const hasSecrets = $derived(!!inside && secretsIn(id, inside.lore, [], []).length > 0);
+  function secretLine({ knows }: Secret): string {
+    if (!knows) return "This secret has not come out yet.";
+    if (knows === "everyone") return "Came out. Everyone knows.";
+    const who = knows.only.filter((one) => one !== id).flatMap((one) => page.piece(one)?.name || []);
+    return who.length ? `Came out. ${new Intl.ListFormat("en").format(who)} ${who.length > 1 ? "know" : "knows"} it now.` : "Came out.";
+  }
+  const isPlanned = $derived(piece.plan !== null || hasSecrets);
   $effect(() => {
     if (isPlanned) void inside?.readStory();
   });
@@ -204,6 +214,9 @@
       </PlanEditor>
     </div>
   {/if}
+  {#if inside && piece.plan?.reveals}
+    <p class="mut">It says what the secret of {inside.piece(piece.plan.reveals.piece)?.name ?? "somebody"} is by then. Change it there.</p>
+  {:else}
   <SectionEditor
     sections={piece.sections}
     adjust={assistant.adjust(() => {
@@ -232,9 +245,14 @@
         onchange={(shows) => setSection(at, { shows })}
       />
     {/snippet}
-    {#snippet below({ id: at })}<HowLong length={lengthOf(lengths, at)} inset />{/snippet}
+    {#snippet below({ id: at })}
+      <HowLong length={lengthOf(lengths, at)} inset />
+      {const secret = $derived(secrets.find(({ section }) => section === at))}
+      {#if secret}<p class="mut">{secretLine(secret)}</p>{/if}
+    {/snippet}
     {#snippet undo(at, name)}{@render back(at, name)}{/snippet}
   </SectionEditor>
+  {/if}
   {#if inside && !inside.isNew(id)}
     <p class="mut">Who may read a section counts for the whole story, also when you go back in it.</p>
   {/if}

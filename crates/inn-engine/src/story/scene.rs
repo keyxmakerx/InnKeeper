@@ -13,10 +13,10 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use super::about::{About, Open, about};
-use super::apart::as_seen;
+use super::apart::{as_seen, on_stage};
 use super::kinds::is_the_apps;
 use super::near::{Now, OLDER, that_fit};
-use super::own::ShortHere;
+use super::own::{ShortHere, has_no_secret};
 use super::shorter::in_short;
 use super::together::open_messages;
 use super::wishes::limits_in;
@@ -28,6 +28,7 @@ use crate::map::{DrawnWay, WayEnd};
 use crate::memory::recall::NEWEST;
 use crate::memory::text::words;
 use crate::players::{plain_piece, told_apart, without_macros};
+use crate::roleplay::listed;
 use crate::talk::is_told_no;
 use crate::text::{estimate_tokens, find_word};
 use crate::tuning::voices;
@@ -297,6 +298,7 @@ pub fn scene_for(story: &Story, voice: Audience) -> Option<Roleplay> {
         narrator_length: saved.narrator_voice.length,
         event_waits: false,
         event_begins: None,
+        event_secret_of: None,
         chosen: None,
         more_to_come: false,
         again: false,
@@ -322,9 +324,9 @@ pub fn scene_for(story: &Story, voice: Audience) -> Option<Roleplay> {
     scene.cast = cast;
     let waiting = waiting_event(story, &states, &scene).filter(|_| !is_told_no(&scene));
     scene.event_waits = waiting.is_some();
-    scene.event_begins = waiting
-        .filter(|_| voice == Audience::Narrator && asked_by.is_none())
-        .and_then(|event| telling.in_a_line(event));
+    let waiting = waiting.filter(|_| voice == Audience::Narrator && asked_by.is_none());
+    scene.event_begins = waiting.and_then(|event| telling.in_a_line(event));
+    scene.event_secret_of = waiting.and_then(|event| telling.secret_of(event));
     Some(scene)
 }
 
@@ -515,7 +517,10 @@ fn waiting_event(
     states: &HashMap<Uuid, EventState>,
     scene: &Roleplay,
 ) -> Option<Uuid> {
-    let running = |event| matches!(states.get(&event), Some(EventState::Running { .. }));
+    let pieces = || story.books.iter().flat_map(|from| &from.pieces);
+    let is_empty = |event| pieces().any(|one| one.id == event && has_no_secret(one));
+    let running =
+        |event| matches!(states.get(&event), Some(EventState::Running { .. })) && !is_empty(event);
     if !states.keys().any(|event| running(*event)) {
         return None;
     }
@@ -968,12 +973,27 @@ impl<'a> Telling<'a> {
         let mut readers = piece.sections.iter().map(|section| section.reader);
         let unsorted = piece.voice.is_some() && readers.all(|reader| reader == Reader::Character);
         let owner = self.owner(piece, book_of).map(called);
+        let brings_out = piece
+            .plan
+            .as_ref()
+            .is_some_and(|plan| plan.reveals.is_some());
         let parts: Vec<String> = sections
             .into_iter()
             .map(|section| {
+                let comes_out = self.comes_out(piece, section);
                 let secret = match (section.reader, &owner) {
                     _ if !self.knows_all() => String::new(),
                     (Reader::Everyone | Reader::Nobody, _) => String::new(),
+                    // It runs, so its secret is out. Who knows stands at the secret.
+                    _ if brings_out => String::new(),
+                    (Reader::Character, Some(owner))
+                        if let Some(Secret::Out(event)) = comes_out =>
+                    {
+                        match self.who_learned(event, piece.id) {
+                            Some(others) => format!(" (known to {owner}, {others})"),
+                            None => String::new(),
+                        }
+                    }
                     (Reader::Character, Some(_)) if unsorted => String::new(),
                     (Reader::Character, Some(owner)) => {
                         format!(" (among the characters, only {owner} knows this)")
@@ -992,6 +1012,10 @@ impl<'a> Telling<'a> {
                 let text = match self.how_it_shows(piece, section) {
                     Some((above, below)) => format!("{above}{text}\n{below}"),
                     None => text.to_owned(),
+                };
+                let text = match comes_out.and_then(|secret| self.how_it_is_kept(piece, secret)) {
+                    Some(below) => format!("{text}\n{below}"),
+                    None => text,
                 };
                 match format!("{title}{secret}").trim() {
                     "" => text,
@@ -1016,6 +1040,77 @@ impl<'a> Telling<'a> {
             Shows::Strong => (String::new(), SHOWS_STRONGLY),
         };
         Some((above, below.replace("{{char}}", called(piece))))
+    }
+
+    /// Whether an event brings this section out one day, or has done so.
+    fn comes_out(&self, piece: &Piece, section: &Section) -> Option<Secret> {
+        let events = self.story.books.iter().flat_map(|from| &from.pieces);
+        let mut events = events.filter(|event| {
+            let reveals = event.plan.as_ref().and_then(|plan| plan.reveals);
+            reveals.is_some_and(|one| one.piece == piece.id && one.section == section.id)
+        });
+        let event = events.next()?.id;
+        let is_out =
+            states(self.story).get(&event).copied().unwrap_or_default() != EventState::NotStarted;
+        Some(if is_out {
+            Secret::Out(event)
+        } else {
+            Secret::Kept
+        })
+    }
+
+    /// Whose secret it is that this event brings out.
+    fn secret_of(&self, event: Uuid) -> Option<String> {
+        let mut events = self.story.books.iter().flat_map(|from| &from.pieces);
+        let event = events.find(|one| one.id == event)?;
+        let whose = event.plan.as_ref()?.reveals?.piece;
+        let mut people = self.story.characters.iter();
+        Some(called(people.find(|one| one.id == whose)?).to_owned())
+    }
+
+    /// Everybody else who was there when it came out: who heard the message with which the
+    /// event began, and was still there for the next one that its owner heard. Whoever left
+    /// in between must not be taken for somebody who knows. None if nobody can say.
+    fn who_learned(&self, event: Uuid, whose: Uuid) -> Option<String> {
+        use inn_protocol::Present::Known;
+        let told = |message: &&SavedMessage| message.out_of_character.is_none();
+        let mut branch = self.story.branch.iter().filter(told);
+        let began = branch.rfind(|message| {
+            let mut events = message.events.iter();
+            events.any(|one| one.event == event && one.change == EventStep::Started)
+        })?;
+        let Known(heard) = &began.present else {
+            return None;
+        };
+        let after = self.story.branch.iter().filter(told);
+        let mut after = after.skip_while(|message| message.id != began.id).skip(1);
+        let still_there: Vec<Uuid> = match after.find_map(|message| match &message.present {
+            Known(there) if there.contains(&whose) => Some(there.clone()),
+            _ => None,
+        }) {
+            Some(there) => there,
+            None => on_stage(&self.story.roleplay).collect(),
+        };
+        let people = self.story.characters.iter().filter(|one| {
+            one.id != whose && heard.contains(&one.id) && still_there.contains(&one.id)
+        });
+        let names: Vec<&str> = people.map(called).collect();
+        (!names.is_empty()).then(|| listed(names.into_iter(), "and"))
+    }
+
+    /// As [`Self::how_it_shows`], only for an AI that writes for them.
+    fn how_it_is_kept(&self, piece: &Piece, secret: Secret) -> Option<String> {
+        if !self.is_own(piece) && self.voice != Audience::Narrator {
+            return None;
+        }
+        let text = match secret {
+            Secret::Kept => KEPT.to_owned(),
+            Secret::Out(event) => match self.who_learned(event, piece.id) {
+                Some(others) => CAME_OUT.replace("{{others}}", &others),
+                None => CAME_OUT_TO_SOME.to_owned(),
+            },
+        };
+        Some(text.replace("{{char}}", called(piece)))
     }
 
     /// Only names, unless the voice may know more.
@@ -1365,6 +1460,7 @@ impl<'a> Telling<'a> {
             // narrator's to tell.
             let no_narrator = self.story.roleplay.narrator.style == NarratorStyle::None;
             return match states.get(&piece.id) {
+                _ if has_no_secret(piece) => Err(WhyKept::NotRunning),
                 Some(EventState::Running { .. }) if self.knows_all() || no_narrator => {
                     Ok((usage, true))
                 }
@@ -1619,6 +1715,20 @@ fn open_sections(piece: &Piece) -> Vec<Open> {
         only.heading.clear();
     }
     open
+}
+
+/// Below a secret that an event will bring out. It would be no surprise if the replies had
+/// hinted at it. Without this a small model gave away 1 of 4 when asked straight out.
+const KEPT: &str = "Nobody here knows this, and {{char}} keeps it so: {{char}} plays along as who the others take them for, lies when it has to be, and lets nothing of it show, in no look, pause or thought that the reply tells. Asked about themselves, {{char}} tells what the others believe already.";
+const CAME_OUT: &str = "This has come out: {{others}} know it by now. With them {{char}} does not hide or deny it any more. Whoever was not there does not know it yet.";
+const CAME_OUT_TO_SOME: &str = "This has come out, and {{char}} does not deny it any more.";
+
+/// How it stands with a section that an event brings out.
+#[derive(Clone, Copy)]
+enum Secret {
+    Kept,
+    /// With the event that did it.
+    Out(Uuid),
 }
 
 /// Tried with small models. The first two belong together.

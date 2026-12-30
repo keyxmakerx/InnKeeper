@@ -477,6 +477,24 @@ pub struct Plan<Id> {
     pub lasts: Option<u32>,
     pub outcomes: Vec<Outcome<Id>>,
     pub again: Again,
+    /// A secret that comes out as it begins. Left out where there is none, so that
+    /// every other event stays as it was.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub reveals: Option<Reveals<Id>>,
+}
+
+/// A section that only somebody and the narrator read. When the event begins, everybody
+/// who is there learns it, and the section keeps its reader. The event begins by itself
+/// only while that somebody is in the scene.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct Reveals<Id> {
+    /// Whose secret it is.
+    pub piece: Id,
+    /// In a published item its place among the sections of that piece, from 0.
+    pub section: Id,
 }
 
 impl<Id> Default for Plan<Id> {
@@ -486,6 +504,7 @@ impl<Id> Default for Plan<Id> {
             lasts: None,
             outcomes: Vec::new(),
             again: Again::default(),
+            reveals: None,
         }
     }
 }

@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use inn_protocol::{Piece, Start};
+use inn_protocol::{Piece, Reveals, Start};
 use uuid::Uuid;
 
 use super::kept::Kept;
@@ -11,6 +11,7 @@ use super::kept::Kept;
 pub fn renew_ids(pieces: &mut [Piece], new_id: &mut dyn FnMut() -> Uuid) {
     let mut events: HashMap<Uuid, HashMap<Uuid, Uuid>> = HashMap::new();
     let mut ids = HashMap::new();
+    let mut parts = HashMap::new();
     for piece in &mut *pieces {
         let old = std::mem::replace(&mut piece.id, new_id());
         ids.insert(old, piece.id);
@@ -20,6 +21,7 @@ pub fn renew_ids(pieces: &mut [Piece], new_id: &mut dyn FnMut() -> Uuid) {
             sections.insert(old, section.id);
         }
         Kept::rename_parts(piece, &sections);
+        parts.insert(old, sections);
         if let Some(voice) = &mut piece.voice {
             for opening in &mut voice.openings {
                 opening.id = new_id();
@@ -42,6 +44,12 @@ pub fn renew_ids(pieces: &mut [Piece], new_id: &mut dyn FnMut() -> Uuid) {
         let Some(plan) = &mut piece.plan else {
             continue;
         };
+        plan.reveals = plan.reveals.and_then(|old| {
+            Some(Reveals {
+                piece: *ids.get(&old.piece)?,
+                section: *parts.get(&old.piece)?.get(&old.section)?,
+            })
+        });
         plan.starts.retain_mut(|start| {
             let Start::AfterEvent { event, outcome } = start else {
                 return true;
@@ -63,9 +71,9 @@ pub fn renew_ids(pieces: &mut [Piece], new_id: &mut dyn FnMut() -> Uuid) {
 
 #[cfg(test)]
 mod tests {
-    use inn_protocol::{Outcome, Plan};
+    use inn_protocol::{Outcome, Plan, Reader};
 
-    use super::super::testing::{counter, id, piece};
+    use super::super::testing::{counter, id, piece, section};
     use super::*;
 
     #[test]
@@ -95,10 +103,27 @@ mod tests {
             ],
             ..Plan::default()
         });
-        let mut pieces = [storm, calm];
+        let mut wren = piece(3, "Wren");
+        wren.sections = vec![section(31, "Secret", "She is the owl.", Reader::Character)];
+        let secret = |piece, section| {
+            Some(Reveals {
+                piece: id(piece),
+                section: id(section),
+            })
+        };
+        calm.plan.as_mut().unwrap().reveals = secret(3, 31);
+        storm.plan.as_mut().unwrap().reveals = secret(98, 31);
+        let mut pieces = [storm, calm, wren];
         renew_ids(&mut pieces, &mut counter());
 
-        let [storm, calm] = &pieces;
+        let [storm, calm, wren] = &pieces;
+        let reveals = calm.plan.as_ref().unwrap().reveals.unwrap();
+        assert_ne!(wren.sections[0].id, id(31));
+        assert_eq!(
+            (reveals.piece, reveals.section),
+            (wren.id, wren.sections[0].id)
+        );
+        assert_eq!(storm.plan.as_ref().unwrap().reveals, None);
         assert!(storm.id != id(1) && calm.id != id(2));
         assert_eq!(calm.links, [storm.id]);
         let outcome = storm.plan.as_ref().unwrap().outcomes[0].id;

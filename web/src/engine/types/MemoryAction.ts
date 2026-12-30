@@ -10,4 +10,12 @@ export type MemoryAction = { "type": "write", kind: MemoryKind, wording: Wording
 /**
  * Null for one the user wrote.
  */
-run: string | null, who: string, knows: boolean, } | { "type": "unheard", who: string, messages: Array<string>, } | { "type": "event", at: number, event: string, outcome: Outcome<string>, memory?: string | null, };
+run: string | null, who: string, knows: boolean, } | { "type": "unheard", who: string, messages: Array<string>, } | { "type": "event", at: number, event: string, outcome: Outcome<string>, memory?: string | null, 
+/**
+ * Whoever knows it is told it as long as there is any room.
+ */
+lasting?: boolean, 
+/**
+ * Of those who heard the message, only these know it. It never adds anybody.
+ */
+among?: Array<string> | null, };

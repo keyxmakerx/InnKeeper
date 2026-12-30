@@ -219,6 +219,7 @@ export const full = (): PublicStory => ({
               { id: 5, point: "The house stands", watched: false, fact: "It held", unnoticed: false },
             ],
             again: { after_pause: { messages: 9 } },
+            reveals: { piece: 1, section: 0 },
           },
         },
       ],

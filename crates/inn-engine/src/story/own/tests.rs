@@ -1283,3 +1283,52 @@ fn the_limits_of_a_deleted_persona_stay_and_its_wishes_go() {
         assert!(leave(&second.save, &original, 42).save.is_empty());
     }
 }
+
+#[test]
+fn an_event_that_brings_out_a_secret_says_what_that_is_now() {
+    let mut story = story();
+    let mut osric = piece(OSRIC, "Osric");
+    osric.sections = vec![section(
+        41,
+        "x",
+        "{{char}} is a duke. {{// Mine.}}",
+        Reader::Character,
+    )];
+    story.characters[2] = osric;
+    let event = &mut story.books[0].pieces[0];
+    event.name = "He is a baker".to_owned().into();
+    event.summary = "He is a baker.".to_owned().into();
+    event.sections = vec![section(61, "x", "He is a baker.", Reader::Narrator)];
+    event.plan = Some(Plan {
+        starts: Vec::new(),
+        lasts: None,
+        outcomes: Vec::new(),
+        again: Again::Never,
+        reveals: Some(Reveals {
+            piece: id(OSRIC),
+            section: id(41),
+        }),
+    });
+
+    let said = |story: &WithOwn| {
+        let here = pieces_here(story);
+        let event = &here.books[0].pieces[0];
+        assert!(!format!("{:?}", serde_json::to_string(event)).contains("baker"));
+        assert_eq!(event.name.expose(), "A secret");
+        let texts = event.sections.iter();
+        let texts = texts.map(|one| (one.reader, one.text.expose().clone()));
+        (!has_no_secret(event), texts.collect::<Vec<_>>())
+    };
+    let told = |text: &str| (true, vec![(Reader::Narrator, text.to_owned())]);
+    let nothing = (false, Vec::new());
+    assert_eq!(said(&story), told("Osric is a duke."));
+
+    story.characters[2].sections[0].text = "He is a spy.".to_owned().into();
+    assert_eq!(said(&story), told("He is a spy."));
+    story.characters[2].sections[0].reader = Reader::Nobody;
+    assert_eq!(said(&story), nothing);
+    story.characters[2].sections[0] = section(41, "x", " {{// Mine.}} ", Reader::Character);
+    assert_eq!(said(&story), nothing);
+    story.characters[2].sections.clear();
+    assert_eq!(said(&story), nothing);
+}

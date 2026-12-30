@@ -79,7 +79,7 @@ fn without_doubles<'v, 'a>(ranked: Vec<Ranked<'v, 'a>>) -> Vec<Ranked<'v, 'a>> {
         let (_, memory, version) = one;
         let counts = version.kind != Kind::Summary && !version.apart;
         let said = counts.then(|| Said::new(version));
-        let is_theirs = memory.pinned || memory.locked;
+        let is_theirs = memory.comes_first() || memory.locked;
         if let Some(said) = &said {
             let is_said = |(_, other): &(Ranked, Option<Said>)| {
                 other.as_ref().is_some_and(|other| said.is_in(other))
@@ -88,7 +88,7 @@ fn without_doubles<'v, 'a>(ranked: Vec<Ranked<'v, 'a>>) -> Vec<Ranked<'v, 'a>> {
                 continue;
             }
             let says = |((_, memory, _), other): &&mut (Ranked, Option<Said>)| {
-                let is_theirs = memory.pinned || memory.locked;
+                let is_theirs = memory.comes_first() || memory.locked;
                 !is_theirs && other.as_ref().is_some_and(|other| other.is_in(said))
             };
             if let Some(place) = kept.iter_mut().find(says) {
@@ -228,20 +228,20 @@ impl<'a> View<'a> {
         let mut ranked: Vec<_> = self
             .rank(moment, |memory| {
                 seen_by(memory, viewer)
-                    .filter(|_| memory.pinned || !replaced.contains(memory.id))
+                    .filter(|_| memory.comes_first() || !replaced.contains(memory.id))
                     .filter(|version| {
                         let repeats = version.kind == Kind::Summary
                             && moment
                                 .history_from
                                 .is_some_and(|from| version.start >= from);
                         // One the user wrote has no place in the story.
-                        memory.pinned || version.run.is_none() || !repeats
+                        memory.comes_first() || version.run.is_none() || !repeats
                     })
             })
             .into_iter()
-            .filter(|(score, memory, _)| *score > 0 || memory.pinned)
+            .filter(|(score, memory, _)| *score > 0 || memory.comes_first())
             .collect();
-        ranked.sort_by_key(|(_, memory, _)| !memory.pinned);
+        ranked.sort_by_key(|(_, memory, _)| (!memory.pinned, !memory.lasting));
         let ranked = without_doubles(ranked);
         let names = moment.pieces.iter();
         let names = names.flat_map(|piece| piece.other_names.iter().chain([&piece.name]));
@@ -263,12 +263,13 @@ impl<'a> View<'a> {
         let importance = by_id(moment.pieces);
         let mut minor = Vec::new();
         let is_joined: Vec<bool> = ranked.iter().map(|(.., v)| v.level > 0).collect();
+        let first: Vec<bool> = ranked.iter().map(|(_, m, _)| m.comes_first()).collect();
         let is_summary = ranked.iter().map(|(.., v)| v.kind == Kind::Summary);
         let is_summary: Vec<bool> = is_summary.collect();
         let mut chosen: Vec<Chosen> = ranked
             .into_iter()
             .map(|(_, memory, version)| {
-                let theirs = memory.pinned || memory.locked || version.kind == Kind::Summary;
+                let theirs = memory.comes_first() || memory.locked || version.kind == Kind::Summary;
                 minor.push(!theirs && matters(version, &importance) < Importance::Standard);
                 let mut text = line(memory, version, viewer, moment.pieces);
                 let part = (version.start, memory.id);
@@ -310,11 +311,11 @@ impl<'a> View<'a> {
         }
         let joined = is_joined.iter().position(|is_joined| *is_joined);
         let is_told = |fits: &[(usize, Chosen)]| fits.iter().any(|(at, _)| is_summary[*at]);
-        let mut fits = fit(&chosen, &costs, joined, 0, limits);
+        let mut fits = fit(&chosen, &costs, &first, joined, 0, limits);
         // In a small request the facts can leave no room for any summary. Then the first
         // sentences of a joined one say more of the story than the last of the facts.
         if joined.is_some() && !is_told(&fits) {
-            fits = fit(&chosen, &costs, joined, limits.tokens / 5, limits);
+            fits = fit(&chosen, &costs, &first, joined, limits.tokens / 5, limits);
         }
         // Again, because what it was compared with may have found no room.
         let places: Vec<_> = fits.iter().map(|(at, _)| &places[*at]).collect();
@@ -401,10 +402,11 @@ fn first_sentence(text: &str) -> String {
 }
 
 /// What there is room for, with its place in the list. `kept` is held back from the facts
-/// for the joined summary at `joined`.
+/// for the joined summary at `joined`. `first` says which come before others.
 fn fit(
     chosen: &[Chosen],
     costs: &[usize],
+    first: &[bool],
     joined: Option<usize>,
     mut kept: usize,
     limits: Limits,
@@ -413,10 +415,11 @@ fn fit(
     let mut fits = Vec::new();
     for (at, (chosen, cost)) in chosen.iter().zip(costs).enumerate() {
         let (mut chosen, mut cost) = (chosen.clone(), *cost);
+        let comes_first = first[at];
         // A pinned one that is larger than all the room must not vanish, and
         // must not push out everything else.
         let most = limits.tokens / 2;
-        if chosen.pinned && cost > limits.tokens {
+        if comes_first && cost > limits.tokens {
             chosen.text = shorten(&chosen.text, most.saturating_sub(2), limits.count);
             cost = (limits.count)(&chosen.text) + 2;
         }
@@ -429,7 +432,7 @@ fn fit(
                 cost = (limits.count)(&chosen.text) + 2;
             }
         }
-        let held = if chosen.pinned { 0 } else { kept };
+        let held = if comes_first { 0 } else { kept };
         if cost + held <= left {
             left -= cost;
             fits.push((at, chosen));

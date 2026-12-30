@@ -194,7 +194,7 @@ const clock = ({ hour, minute }: { hour: number; minute: number }) =>
   `${hour}:${String(minute).padStart(2, "0")}`;
 
 function plan(out: Lines, value: Plan<number>, nameOf: Names, outcomeOf: Names) {
-  const { starts, lasts, outcomes, again, ...rest } = value;
+  const { starts, lasts, outcomes, again, reveals, ...rest } = value;
   nothingElse(rest);
   for (const start of starts) {
     if ("after_messages" in start) out.setting("Starts after messages", start.after_messages.messages);
@@ -234,6 +234,12 @@ function plan(out: Lines, value: Plan<number>, nameOf: Names, outcomeOf: Names) 
     "Happens again",
     typeof again === "string" ? sentence(again) : `After ${again.after_pause.messages} messages`,
   );
+  if (reveals) {
+    // The secret itself is among the sections of whoever's it is.
+    const { piece, section, ...rest } = reveals;
+    nothingElse(rest);
+    out.words("Brings out a secret of", `${nameOf(piece)}, section ${section + 1}`, undefined, true);
+  }
 }
 
 function voice(out: Lines, value: PublicVoice) {
