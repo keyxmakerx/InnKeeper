@@ -1119,6 +1119,11 @@ answer is three lines, each a title and one sentence, read by fixed rules and sa
 What waits already goes along, so that nothing comes twice. It says how tame a story for
 every reader is, and nothing about any other level.
 
+When a story is sent to somebody or published, an event of this story alone that has not
+begun stays behind, and so does the section that it would bring out (`withoutWaiting`). The
+screen says how many, without a name. One in a lorebook goes along, also a covered one,
+and so does all that has begun.
+
 While it runs, its text goes to the narrator, or its line or name if nobody wrote
 one. If there is no narrator, whoever speaks gets the sections that they may read. Text for the narrator only then goes to
 nobody, here and everywhere else, and the screen warns about it. If all of its text is one

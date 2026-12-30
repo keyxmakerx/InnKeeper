@@ -185,16 +185,18 @@ export interface Secret {
 }
 
 /** Those among the sections of `piece` that events of the story bring out. Who knows is
- * what is remembered, because not everybody who heard the message was still there. */
+ * what is remembered, because not everybody who heard the message was still there. One that
+ * is to be a surprise is left out until then. */
 export function secretsIn(
   piece: string,
   events: readonly Piece[],
   branch: readonly SavedMessage[],
   memories: readonly ShownMemory[],
 ): Secret[] {
-  return events.flatMap(({ id, plan }) => {
+  return events.flatMap(({ id, plan, spoiler }) => {
     if (plan?.reveals?.piece !== piece) return [];
     const isOut = branch.some((one) => one.events.some(({ event, change }) => event === id && change === "started"));
+    if (spoiler && !isOut) return [];
     const versions = memories.flatMap((one) => one.versions).filter((one) => !one.undone && one.wording.pieces.includes(id));
     return [{ section: plan.reveals.section, ...(isOut && { knows: versions.at(-1)?.wording.known_by ?? { only: [] } }) }];
   });

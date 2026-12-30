@@ -20,6 +20,7 @@ import { cleanPicture } from "../../wasm/inn_wasm";
 import { MADE_BY } from "../characters/examples";
 import { redraw } from "../characters/pictures.svelte";
 import { changedHere } from "../chat/sources";
+import { withoutWaiting } from "../chat/waiting";
 import type { Data } from "../data";
 import { type LibraryApi, LibraryError } from "./api";
 import { twoAtATime } from "./copy";
@@ -33,7 +34,7 @@ export type Own =
   | { kind: "character"; content: Piece }
   | { kind: "lorebook"; content: ImportedBook }
   | { kind: "scene"; content: Scene }
-  | { kind: "story"; content: SavedRoleplay; here?: InStory }
+  | ({ kind: "story" } & OwnStory)
   | { kind: "map"; content: OwnMap };
 
 /** What the pieces of a story are in it, where it has something of its own. */
@@ -87,6 +88,8 @@ export function find({ kind, id }: Source, all: Holdings): Own | undefined {
 export interface OwnStory {
   content: SavedRoleplay;
   here?: InStory;
+  /** How many of its events stay behind, because they have not begun. */
+  waiting?: number;
 }
 
 /** Where its characters and lorebooks are. */
@@ -430,10 +433,11 @@ async function storyIn(
   data: Pick<Data, "get" | "list">,
   content: SavedRoleplay,
 ): Promise<OwnStory | undefined> {
-  const here = await changedHere(data, content, true);
-  if (!here) return { content };
+  const whole = await changedHere(data, content, true);
+  if (!whole) return { content };
   // The original could show what the person has hidden in the story.
-  if (here.unknown.length > 0) return undefined;
+  if (whole.unknown.length > 0) return undefined;
+  const here = withoutWaiting(whole, whole.own, whole.branch);
   // A book that is only in this story, or that was deleted, has no name. What the
   // person calls their story is not for others to see.
   const books = here.books.map(({ book, pieces }) => ({
@@ -443,5 +447,6 @@ async function storyIn(
   return {
     content: here.roleplay,
     here: { characters: [...new Set(here.pieces.values())], books },
+    waiting: here.waiting,
   };
 }

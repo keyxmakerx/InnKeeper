@@ -23,6 +23,7 @@
   import Shown from "../characters/Shown.svelte";
   import { saveAge } from "../chat/change";
   import { isCovered } from "../chat/groups";
+  import { thingsWaiting } from "../chat/waiting";
   import { ApiError } from "../data";
   import { address, type Shareable } from "../shell/address";
   import type { Inside } from "../shell/screens";
@@ -139,6 +140,7 @@
       }
       // Taking the name out finds the name, its parts and the nicknames on the page, not
       // others. So the ticket never says that the name stays behind, only what happens to it.
+      if (all.waiting) its.push({ text: thingsWaiting(all.waiting), on: false });
       if (me && !withoutName) its.push({ text: `The name you play, ${me}`, on: true });
       else if (me && places.length) {
         its.push({ text: `The name you play, in ${count(places.length, "place", "places")}`, on: true });
@@ -498,6 +500,11 @@
           {#if beginWith}
             <Notice title="Stays with you">
               What characters begin a new story with in the Ledger, and their outfits. The copy does not hold it.
+            </Notice>
+          {/if}
+          {#if all?.waiting}
+            <Notice title="{thingsWaiting(all.waiting)} {all.waiting === 1 ? 'stays' : 'stay'} with you">
+              What you wished for in this story, and secrets that would come out, until they have.
             </Notice>
           {/if}
           <Drafted {data} {unread} onread={packAgain} />

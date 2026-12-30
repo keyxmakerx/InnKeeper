@@ -183,7 +183,7 @@ export async function changedHere(
   data: Pick<Data, "get" | "list">,
   saved: SavedRoleplay,
   giving = false,
-): Promise<(Here & Pick<Sources, "unknown">) | undefined> {
+): Promise<(Here & Pick<Sources, "unknown" | "own"> & { branch: SavedMessage[] }) | undefined> {
   if ((await data.list("own", saved.id)).length === 0) return undefined;
   const items = await data.list<SavedMessage>("message", saved.id);
   const messages = items.flatMap((one) =>
@@ -193,7 +193,7 @@ export async function changedHere(
   const { messages: branch, whole } = tree.branch(saved.newest);
   const sources = await sourcesOf(data, saved);
   const unknown = [...sources.unknown, ...unplaced(sources.own, whole, branch)];
-  return { ...storyHere(saved, branch, sources, giving), unknown };
+  return { ...storyHere(saved, branch, sources, giving), unknown, own: sources.own, branch };
 }
 
 /** What a record holds. If it was altered or does not open, its name goes into
