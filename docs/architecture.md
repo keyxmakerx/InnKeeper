@@ -1099,8 +1099,11 @@ without a lorebook, so Keeper and other stories never find it. The chat doesn't 
 it begins.
 
 An event can also bring out a **secret** (`Plan.reveals`): a section of somebody that only
-they and the narrator read. As it begins, the text becomes something to remember, known
-to whoever heard that message and is still there after it. No AI is asked, and the section keeps its
+they and the narrator read. Once it has been told, the text becomes something to remember,
+known to whoever heard the message that told it and is still there after it. That is the
+first one after the event began that the narrator writes while it runs, or that whoever has
+the secret says, and that does not come right after a no or a stop (`secrets_told` in
+`scene.rs`). Until then nobody remembers it, and their page says that it has not come out. No AI is asked, and the section keeps its
 reader. The event has no words of its own: it says what stands in that section now, and its
 name is always "A secret" (`say_the_secret` in `own.rs`, for everybody who asks what is in a
 story). If the section is gone, empty or for no AI, the event doesn't begin, not by hand
@@ -1110,8 +1113,9 @@ until then it is in nobody's way. A rewind takes back what came out.
 Until then the engine writes below that section, for whoever plays them, that they keep it
 to themselves and tell what the others believe already. When it begins, the narrator's
 closing words ask for somebody or something from outside that says it aloud, and below the
-section stands who knows it now: whoever heard the message with which it began and was
-still there for the next one. Without a narrator only the character is told.
+section stands who knows it now: whoever heard the message that told it, or until then the one with
+which it began, and was still there for the next one. Right after a no or a stop it is kept
+as before. Without a narrator only the character is told.
 
 "Surprise me" lets an AI make up three such events. It is one request for each press, to the
 model that answers beside the story, because it reads the whole story with its secrets. The

@@ -165,13 +165,98 @@ fn level_note(story: &Story, minors: bool) -> Option<String> {
 /// of them.
 /// None if whom the user plays is missing.
 pub fn scene_for(story: &Story, voice: Audience) -> Option<Roleplay> {
+    let scene = scene_with(story, voice, &HashMap::new())?;
+    // How it stands with a secret depends on what was said, which only the scene can tell.
+    let secrets = secrets_begun(story, &scene);
+    if secrets.is_empty() {
+        return Some(scene);
+    }
+    scene_with(story, voice, &secrets)
+}
+
+/// The message that told each secret whose event has begun, or none while it waits to be
+/// told. See [`told_with`].
+pub fn secrets_told(story: &Story) -> HashMap<Uuid, Option<Uuid>> {
+    let Some(scene) = scene_with(story, Audience::Narrator, &HashMap::new()) else {
+        return HashMap::new();
+    };
+    let begun = secrets_begun(story, &scene).into_iter();
+    begun
+        .map(|(event, stands)| match stands {
+            Begun::ToldWith(message) => (event, Some(message)),
+            Begun::Waits | Begun::Refused => (event, None),
+        })
+        .collect()
+}
+
+/// How it stands with a secret whose event has begun.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Begun {
+    /// The next one who may tell it does.
+    Waits,
+    /// The same, but the person has just said no or stop, so not now.
+    Refused,
+    ToldWith(Uuid),
+}
+
+fn secrets_begun(story: &Story, scene: &Roleplay) -> HashMap<Uuid, Begun> {
+    let pieces = story.books.iter().flat_map(|from| &from.pieces);
+    let secrets = pieces.filter_map(|one| Some((one.id, one.plan.as_ref()?.reveals?.piece)));
+    let mut begun = HashMap::new();
+    for (event, whose) in secrets {
+        let started = |message: &SavedMessage| {
+            let mut events = message.events.iter();
+            events.any(|one| one.event == event && one.change == EventStep::Started)
+        };
+        let branch = &story.branch;
+        let told = |one: &SavedMessage| one.out_of_character.is_none();
+        let Some(at) = branch.iter().rposition(|one| told(one) && started(one)) else {
+            continue;
+        };
+        let stands = match told_with(&branch[at..], event, whose, scene) {
+            Some(message) => Begun::ToldWith(message),
+            None if is_told_no(scene) => Begun::Refused,
+            None => Begun::Waits,
+        };
+        begun.insert(event, stands);
+    }
+    begun
+}
+
+/// The first message after the one with which the event began that can have told the secret:
+/// the narrator's while the event runs, or one of whoever has the secret. Not one right after
+/// a no or a stop, which was only about that.
+fn told_with(since: &[SavedMessage], event: Uuid, whose: Uuid, scene: &Roleplay) -> Option<Uuid> {
+    let mut runs = true;
+    let (_, after) = since.split_first()?;
+    for message in after {
+        if message.out_of_character.is_some() {
+            continue;
+        }
+        let may_tell = match message.from {
+            inn_protocol::Speaker::Narrator => runs,
+            inn_protocol::Speaker::Character(id) => id == whose,
+            inn_protocol::Speaker::Persona(_) | inn_protocol::Speaker::Outside => false,
+        };
+        if may_tell && !message.hidden && !followed_a_no(scene, message.id) {
+            return Some(message.id);
+        }
+        let mut events = message.events.iter();
+        runs &=
+            !events.any(|one| one.event == event && matches!(one.change, EventStep::Ended { .. }));
+    }
+    None
+}
+
+fn scene_with(story: &Story, voice: Audience, secrets: &HashMap<Uuid, Begun>) -> Option<Roleplay> {
     let story = &*as_seen(story, voice);
     let story = &*in_short(story, voice);
     let story = &*in_whole(story);
     let story = &*with_plain_players(story);
     let saved = &story.roleplay;
     let find = |id: Uuid| story.characters.iter().find(|piece| piece.id == id);
-    let (telling, branch, asked_by) = Telling::begin(story, voice);
+    let (mut telling, branch, asked_by) = Telling::begin(story, voice);
+    telling.secrets.clone_from(secrets);
 
     let persona = telling.persona()?;
     // Nobody else is mentioned to a player.
@@ -699,6 +784,8 @@ pub(super) struct Telling<'a> {
     older: Vec<&'a str>,
     /// Another person has asked, and everybody reads the answer.
     for_a_player: bool,
+    /// Those that have begun to come out, by event.
+    secrets: HashMap<Uuid, Begun>,
 }
 
 fn is_place(piece: &Piece) -> bool {
@@ -853,6 +940,7 @@ impl<'a> Telling<'a> {
             for_a_player: asked_by.is_some(),
             newest: read.by_ref().take(NEWEST).collect(),
             older: read.take(OLDER).collect(),
+            secrets: HashMap::new(),
         };
         (telling, lines, asked_by)
     }
@@ -897,6 +985,7 @@ impl<'a> Telling<'a> {
             for_a_player: false,
             newest: texts.clone().take(NEWEST).collect(),
             older: texts.skip(NEWEST).collect(),
+            secrets: HashMap::new(),
         };
         (telling, open, gap)
     }
@@ -1082,8 +1171,10 @@ impl<'a> Telling<'a> {
             reveals.is_some_and(|one| one.piece == piece.id && one.section == section.id)
         });
         let event = events.next()?.id;
-        let is_out =
+        let has_begun =
             states(self.story).get(&event).copied().unwrap_or_default() != EventState::NotStarted;
+        // Whoever tells it now has to read that it is out.
+        let is_out = has_begun && self.secrets.get(&event) != Some(&Begun::Refused);
         Some(if is_out {
             Secret::Out(event)
         } else {
@@ -1101,16 +1192,19 @@ impl<'a> Telling<'a> {
         Some(called(people.find(|one| one.id == whose)?).to_owned())
     }
 
-    /// Everybody else who was there when it came out: who heard the message with which the
-    /// event began, and was still there for the next one that its owner heard. Whoever left
+    /// Everybody else who was there when it came out: who heard the message that told it, or
+    /// until then the one with which the event began, and was still there for the next one that its owner heard. Whoever left
     /// in between must not be taken for somebody who knows. None if nobody can say.
     fn who_learned(&self, event: Uuid, whose: Uuid) -> Option<String> {
         use inn_protocol::Present::Known;
         let told = |message: &&SavedMessage| message.out_of_character.is_none();
         let mut branch = self.story.branch.iter().filter(told);
-        let began = branch.rfind(|message| {
-            let mut events = message.events.iter();
-            events.any(|one| one.event == event && one.change == EventStep::Started)
+        let began = branch.rfind(|message| match self.secrets.get(&event) {
+            Some(Begun::ToldWith(with)) => message.id == *with,
+            _ => {
+                let mut events = message.events.iter();
+                events.any(|one| one.event == event && one.change == EventStep::Started)
+            }
         })?;
         let Known(heard) = &began.present else {
             return None;
