@@ -176,3 +176,12 @@ test("a tie that only its character knows, or to somebody hidden, is a secret in
   expect(secretOf(scene, "The flood, saw it come")).toBe(true);
   expect(secretOf({ body: { character: { ...own, links: [], ties: [tie] } }, kinds: [], books: [] }, "Tobias, sister")).toBe(false);
 });
+
+test("a tie without any words has a line of its own", () => {
+  const empty = { to: null, name: "", what: "", line: "", reader: "everyone" as const };
+  const scene = full();
+  if (typeof scene.body === "string" || !("scene" in scene.body)) throw new Error("a scene");
+  const own = { ...scene.body.scene.cast[0]!.piece, links: [], ties: [empty] };
+  const lines = partsOf({ body: { character: own }, kinds: [], books: [] }).flatMap((part) => part.lines);
+  expect(lines.filter(({ tie }) => tie).map(({ label, text }) => [label, text])).toEqual([["Somebody", "Empty"]]);
+});

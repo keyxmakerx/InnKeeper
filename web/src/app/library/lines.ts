@@ -297,7 +297,8 @@ function pieceLines(out: Lines, piece: PublicPiece, { nameOf, outcomeOf, inScene
   for (const { to, name: other, what, line, reader, ...rest } of ties) {
     nothingElse(rest);
     // Somebody in the item is called what they are called there.
-    const label = tieText({ name: to === null ? other : nameHere(nameOf(to), other), what });
+    // One without any words is shown too, so that it can neither hide nor stop the page.
+    const label = tieText({ name: to === null ? other : nameHere(nameOf(to), other), what }) || "Somebody";
     const secret = reader === "narrator" || (inScene && reader === "character") || (to !== null && isSpoiler(to));
     out.prose(label, line, readers[reader], secret, label);
     out.all.at(-1)!.tie = { name: other, what, isHere: to !== null };

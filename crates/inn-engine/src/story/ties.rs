@@ -48,23 +48,42 @@ pub fn home_of(piece: &Piece, homes: &[MapHome], pieces: &[&Piece]) -> Option<Ho
         MapPlace::Piece(id) => page(*id).map(|page| (Some(*id), page.name.expose().clone())),
         MapPlace::Loose(name) => Some((None, name.expose().clone())),
     });
-    let (place, name, tie) = match usual {
+    let closed = |tie: &&Tie| match tie.reader {
+        Reader::Everyone => 0,
+        Reader::Character => 1,
+        Reader::Narrator => 2,
+        Reader::Nobody => 3,
+    };
+    let (place, name, tie, reader) = match usual {
         Some((place, name)) => {
-            let same = |tie: &&Tie| match place {
-                Some(_) => tie.to == place,
+            // A tie by name alone means this place too, and so does one whose page is gone.
+            let same = |tie: &&Tie| match tie.to.and_then(page) {
+                Some(page) if place.is_some() => Some(page.id) == place,
+                Some(page) => MapPlace::loose(page.name.expose()) == MapPlace::loose(&name),
                 None => MapPlace::loose(tie.name.expose()) == MapPlace::loose(&name),
             };
-            (place, name.clone(), ties.find(same))
+            // If several say it, the one that fewest may know counts.
+            let tie = ties.clone().filter(same).min_by_key(|tie| 3 - closed(tie));
+            // Nobody has said who may know a place that only the map holds. Somebody whose
+            // home was a secret still has a secret one after a move.
+            let reader = tie.map_or_else(
+                || {
+                    let strictest = ties.max_by_key(closed).map(|tie| tie.reader);
+                    let secret = |reader: &Reader| *reader != Reader::Everyone;
+                    strictest.filter(secret).unwrap_or(Reader::Character)
+                },
+                |tie| tie.reader,
+            );
+            (place, name.clone(), tie, reader)
         }
         None => {
             let tie = ties.next()?;
             let page = tie.to.and_then(page);
             let name = page.map_or(&tie.name, |page| &page.name);
-            (page.map(|page| page.id), name.expose().clone(), Some(tie))
+            let place = page.map(|page| page.id);
+            (place, name.expose().clone(), Some(tie), tie.reader)
         }
     };
-    // Nobody has said who may know a place that only the map holds.
-    let reader = tie.map_or(Reader::Character, |tie| tie.reader);
     let spoiler = place.and_then(page).is_some_and(|page| page.spoiler);
     Some(Home {
         place,
@@ -192,6 +211,18 @@ mod tests {
         assert_eq!(reader(&vera, &inn), Reader::Nobody);
         vera.ties[0].reader = Reader::Everyone;
         assert_eq!(reader(&vera, &inn), Reader::Narrator);
+        inn.spoiler = false;
+        // Written by name alone, it is about the same place.
+        vera.ties = vec![lives(None, "the last light", Reader::Nobody)];
+        assert_eq!(reader(&vera, &inn), Reader::Nobody);
+        // Where two say it, the one that fewest may know counts.
+        vera.ties
+            .insert(0, lives(Some(1), "The Last Light", Reader::Everyone));
+        assert_eq!(reader(&vera, &inn), Reader::Nobody);
+        // A secret home stays one after a move.
+        vera.ties = vec![lives(None, "The mill", Reader::Narrator)];
+        assert_eq!(reader(&vera, &inn), Reader::Narrator);
+        vera.ties = vec![lives(Some(1), "The Last Light", Reader::Everyone)];
         // A place whose page is gone stays by its name.
         let gone = home_of(&vera, &[], &[]).unwrap();
         assert_eq!((gone.place, gone.name.as_str()), (None, "The Last Light"));
