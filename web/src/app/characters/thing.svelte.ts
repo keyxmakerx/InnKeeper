@@ -33,9 +33,10 @@ export class ThingPage extends Editing {
     const book = this.records.get(id);
     return book?.collection === "lorebook" ? (book.content as Book) : undefined;
   });
+  /** Not what only a tie leads to, which is in another lorebook. */
   readonly lore = $derived.by(() =>
-    [...this.records.values()].flatMap(({ collection, content }) =>
-      collection === "lore" ? [content as Piece] : [],
+    [...this.records.values()].flatMap(({ collection, parent, content }) =>
+      collection === "lore" && parent === this.book?.id ? [content as Piece] : [],
     ),
   );
 

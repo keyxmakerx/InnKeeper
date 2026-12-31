@@ -38,6 +38,7 @@
   import { isPerson, linkableOf, partOf, peopleIn, rowOf } from "../story/values";
   import WaysPart from "../story/WaysPart.svelte";
   import Covered from "../story/Covered.svelte";
+  import { Beyond } from "../beyond.svelte";
   import { Surprises } from "../story/surprises.svelte";
   import { Shelf } from "./shelf.svelte";
 
@@ -116,6 +117,17 @@
     [...page.cast.map(({ piece }) => piece), ...page.lore].map((piece) => ({ ...linkableOf(piece, page.kinds), name: surprises.nameOf(piece) })),
   );
 
+  /** Those of the scene first, and whomever the person plays. */
+  const around = $derived({
+    pieces: [...page.cast.map(({ piece }) => piece), ...page.lore, ...shelf.personas],
+    kinds: page.kinds,
+    pictures,
+    yours: shelf.personas.map(({ id }) => id),
+    covers: (id: string) => surprises.covers(id) || beyond.covers(id),
+  });
+  // svelte-ignore state_referenced_locally
+  const beyond = new Beyond(data, () => around.pieces);
+
   const groupOf = (group: string | null) => scene?.groups.find((one) => one.id === group)?.name ?? "";
 
   function add(part: "world" | "events" | "rules", kind: KindRef, name: string) {
@@ -188,6 +200,8 @@
       {piece}
       {line}
       {linkable}
+      {around}
+      mindmap={address.mindmap(id, piece.id)}
       importance={member && {
         value: member.importance ?? piece.importance,
         set: (importance) => page.editMember(piece.id, "importance", { importance }),
@@ -295,6 +309,7 @@
         {@render back("people", "the people")}
         <Button small icon="add" onclick={() => (open = page.addPerson("New person"))}>New character</Button>
         <Button small onclick={() => (bringing = true)}>From your collection</Button>
+        {#if people.length}<Button small icon="branch" href={address.mindmap(scene.id)}>Mind map</Button>{/if}
       {/snippet}
       {#if people.length === 0}
         <Empty

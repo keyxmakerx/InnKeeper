@@ -36,7 +36,8 @@
   import Made from "./Made.svelte";
   import { SharePictures } from "./pictures.svelte";
   import { why } from "./words";
-  import { tiesOf } from "../characters/ties";
+  import { behind } from "../characters/ties";
+  import TieTicks from "../characters/TieTicks.svelte";
 
   let { data, what, id }: Inside & { what: Shareable; id: string } = $props();
 
@@ -52,6 +53,7 @@
   // What goes along
 
   let books = $state<string[]>([]);
+  let ties = $state<string[]>([]);
   let messages = $state(false);
   let withoutName = $state(true);
   /** The note and the instructions. */
@@ -68,6 +70,7 @@
   const offered = $derived(all && all.what !== "lorebook" ? all.books : []);
   const chosen = $derived<Chosen>({
     books,
+    ties,
     messages,
     without_my_name: withoutName,
     note: notes,
@@ -239,6 +242,7 @@
   const allPieces = $derived(
     all ? [...[...all.pieces, ...all.cast].map(({ piece }) => piece), ...all.books.flatMap((one) => one.pieces)] : [],
   );
+  const known = $derived(all ? [...all.characters, ...all.personas.map(({ piece }) => piece), ...all.tied] : []);
   /** The titles of what stays behind. */
   const leftOut = $derived.by(() => {
     if (!shared) return [];
@@ -250,9 +254,15 @@
     const titles = sections.flatMap(({ id, title, of }) =>
       ids.has(id) ? [[title || "Untitled", of].filter(Boolean).join(", ")] : [],
     );
-    return [...titles, ...tiesOf(allPieces, shared.left_out)];
+    return [...titles, ...behind(allPieces, shared.left_out, known).map(({ label }) => label)];
   });
-  const tiesLeftOut = $derived(shared ? tiesOf(allPieces, shared.ties_left_out) : []);
+  const tiesLeftOut = $derived(shared ? behind(allPieces, shared.ties_left_out, known) : []);
+  /** To choose from, before the copy is made. */
+  const others = $derived.by(() => {
+    if (!all || !allPieces.some(({ ties }) => ties?.length)) return [];
+    const plain = put(all, { ...chosen, ties: [], messages: false, explicit: false });
+    return behind(allPieces, plain.ties_left_out, known);
+  });
   /** Someone in the copy has a starting page in the Ledger, which no copy takes along. */
   const beginWith = $derived(
     [...(all?.pieces ?? []), ...(all?.cast ?? [])].some(
@@ -420,6 +430,7 @@
                   bind:checked={withoutName}
                 />
               {/if}
+              {#if others.length}<TieTicks ties={others} bind:ticked={ties} />{/if}
             </div>
           </Panel>
         </div>
@@ -506,7 +517,7 @@
           {/if}
           {#if tiesLeftOut.length}
             <Notice title="These connections stay behind, because they lead to somebody who doesn’t come along">
-              <ul class="dots">{#each tiesLeftOut as one}<li><Shown text={one} /></li>{/each}</ul>
+              <ul class="dots">{#each tiesLeftOut as one (one.id)}<li><Shown text={one.label} /></li>{/each}</ul>
             </Notice>
           {/if}
           {#if beginWith}

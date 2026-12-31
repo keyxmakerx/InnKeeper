@@ -8,6 +8,7 @@ import LastStory from "../chat/LastStory.svelte";
 import type { Data } from "../data";
 import type { OpenVault } from "../vault";
 import Change from "../characters/collection/ChangeAny.svelte";
+import MindMap from "../characters/mindmap/MindMapPage.svelte";
 import Collection from "../characters/collection/Collection.svelte";
 import Somebody from "../characters/somebody/Somebody.svelte";
 import Likes from "../characters/likes/Likes.svelte";
@@ -61,6 +62,8 @@ interface Screens {
   write?: Component<Inside & { story: string; piece?: string }>;
   /** Where the places of a story lie. Fills the window and has its own way back. */
   map?: Component<Inside & { story: string; from?: "write"; map?: string | undefined }>;
+  /** Who belongs to whom. Fills the window and has its own way back. */
+  mindmap?: Component<Inside & { of: string; middle?: string; playing?: boolean }>;
   /** Every character, lorebook and scene of the person's own. */
   collection?: Component<Inside>;
   /** Changes a character, a persona, a lorebook or a scene outside of any story. */
@@ -114,6 +117,7 @@ export const screens: Screens = {
   followed: Followed,
   library: Library,
   map: MapOwn,
+  mindmap: MindMap,
   services: Services,
   share: Send,
   together: Invite,

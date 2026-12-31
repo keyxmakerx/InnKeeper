@@ -21,7 +21,7 @@
   import LosingActions from "../LosingActions.svelte";
   import { type Closed, closedFor, removeOriginal, StoriesClosed, whyNotRemoved } from "../removing";
   import Shown from "../Shown.svelte";
-  import { tieText } from "../ties";
+  import { behind } from "../ties";
   import { download, writeBook, without, writeCharacter, type Written } from "./files";
 
   type Props = {
@@ -38,6 +38,8 @@
     src?: string;
     /** Where it came from, if another one has the same name. */
     origin?: string;
+    /** Where whom their ties lead to is looked for. */
+    known?: readonly Piece[];
     uses: () => Promise<number>;
     /** Where it stands: among the templates, or with the stories it was made for. */
     stands?: { template: boolean; line: string; onmove: () => Promise<void> };
@@ -45,7 +47,7 @@
     whole?: boolean;
     onclose: () => void;
   };
-  let { data, piece, book, moreBooks, lore, persona, src, origin, uses, stands, whole = false, onclose }: Props = $props();
+  let { data, piece, book, moreBooks, lore, persona, src, origin, known = [], uses, stands, whole = false, onclose }: Props = $props();
 
   // Closed before it goes away, so that focus returns to where it was.
   let open = $state(true);
@@ -99,24 +101,20 @@
     return marked(its);
   });
 
+  const all = $derived([...(piece ? [piece] : []), ...(book?.pieces ?? [])]);
+  const ties = $derived(behind(all, all.flatMap(({ ties = [] }) => ties.map(({ id }) => id)), known));
   const titles = $derived(
-    new Map(
-      [...(piece ? [piece] : []), ...(book?.pieces ?? [])].flatMap((one) =>
-        [
-          ...one.sections.map(({ id, title }) => [id, title || "Untitled"] as const),
-          ...(one.ties ?? []).map((tie) => [tie.id, tieText(tie)] as const),
-        ].map(([id, title]) => [id, `${title}${one === piece ? "" : ` (${one.name})`}`]),
+    new Map([
+      ...all.flatMap((one) =>
+        one.sections.map(({ id, title }) => [id, `${title || "Untitled"}${one === piece ? "" : ` (${one.name})`}`] as const),
       ),
-    ),
+      ...ties.map(({ id, label }) => [id, label] as const),
+    ]),
   );
 
   /** All that a ticked tie gives away beside its name, by its id. */
   const saying = $derived(
-    new Map(
-      [...(piece ? [piece] : []), ...(book?.pieces ?? [])].flatMap(({ ties = [] }) =>
-        ties.map(({ id, line, reader }) => [id, [line, readerNames[reader]].filter(Boolean).join(" · ")] as const),
-      ),
-    ),
+    new Map(ties.map(({ id, line, reader, hidden }) => [id, hidden ? "Their page says what it is." : [line, readerNames[reader]].filter(Boolean).join(" · ")])),
   );
 
   const change = (list: string[], section: string, add: boolean) =>
@@ -294,6 +292,7 @@
     <p>
       {#if !piece}Its {book!.pieces.length} entries of lore are deleted too.{/if}
       This cannot be undone.
+      {#if known.some(({ ties = [] }) => ties.some(({ to }) => to !== null && [piece?.id, book?.book.id].includes(to)))}The connections of others keep the name.{/if}
     </p>
     {#if closed.length}<Losing stories={closed} {name} />{/if}
   {/if}

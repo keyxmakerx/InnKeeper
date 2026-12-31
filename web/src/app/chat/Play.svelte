@@ -61,6 +61,7 @@
   import { modelFor } from "./models";
   import { meanwhileOf } from "./personas";
   import PictureOfMessage from "./PictureOfMessage.svelte";
+  import Between from "./Between.svelte";
   import Personas from "./Personas.svelte";
   import { Pictures } from "./pictures.svelte";
   import { inOneLine, type Passing, placeInWords } from "./places.svelte";
@@ -213,6 +214,7 @@
     settings = true;
   }
   let keeping = $state(false);
+  let between = $state(false);
   let casting = $state(false);
   let looking = $state(false);
   let remembering = $state(false);
@@ -597,7 +599,7 @@
   $effect(() => {
     if (!under) return;
     untrack(() => aloud.stop());
-    talking = hereOpen = settings = keeping = casting = aloud.open = false;
+    talking = hereOpen = settings = keeping = between = casting = aloud.open = false;
     looking = remembering = nudging = false;
     leaving = choosing = deleting = pictured = touched = undefined;
   });
@@ -714,6 +716,7 @@
     {/if}
     <Button small icon="memory" aria-haspopup="dialog" onclick={() => fromHere(() => (remembering = true))}>What is remembered</Button>
     <Button small icon="sound" aria-haspopup="dialog" onclick={() => fromHere(() => (aloud.open = true))}>Voices</Button>
+    <Button small icon="branch" aria-haspopup="dialog" onclick={() => fromHere(() => (between = true))}>Who they are to each other</Button>
     {#if screens.write}<Button small icon="add" href={address.write(story.id)}>Somebody new</Button>{/if}
   </People>
 {/snippet}
@@ -1206,6 +1209,7 @@
   <Dialog title="What will be sent" wide bind:open={looking}>
     {#if looking}<NextRequest {playing} voices={voices()} />{/if}
   </Dialog>
+  <Between {data} {story} {pictures} here={[...new Set([...story.stage, ...(saved ? [saved.playing] : [])])]} bind:open={between} />
   <Personas
     {data}
     {playing}

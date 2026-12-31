@@ -26,7 +26,7 @@ import type { Data } from "../data";
 import { type LibraryApi, LibraryError } from "./api";
 import { twoAtATime } from "./copy";
 import { type Marked, marked } from "../characters/drafted";
-import { tiesOf } from "../characters/ties";
+import { type Behind, behind } from "../characters/ties";
 import { piecesOf } from "./lines";
 import type { Link, Source, Taken } from "./notes";
 import { withPlayer } from "./private";
@@ -60,6 +60,8 @@ export interface Holdings {
   stories: readonly OwnStory[];
   kinds: readonly Kind[];
   books: readonly ImportedBook[];
+  /** Only to say whom a tie leads to. None of them goes along. */
+  personas?: readonly Piece[];
 }
 
 export const sourceOf = ({ kind, content }: Own): Source =>
@@ -197,7 +199,7 @@ export interface Draft {
   /** Titles of sections, and ties, that stay behind, because no AI may read them. */
   leftOut: string[];
   /** Who the ties lead to that stay behind, because these are not in the item. */
-  tiesLeftOut: string[];
+  tiesLeftOut: Behind[];
   tagsLeftOut: string[];
   /** What of a map never gets into the library. */
   beside?: MapBeside | undefined;
@@ -271,6 +273,8 @@ export function draft(
   ticked: readonly string[],
   words: Link["words"],
   numbers?: Numbers,
+  /** Ties that go along by name, though whom they lead to does not. */
+  ties: readonly string[] = [],
 ): Draft {
   const texts = new Set<string>(own.kind === "map" ? own.content.pick.texts : []);
   const books =
@@ -287,7 +291,7 @@ export function draft(
   const made =
     own.kind === "map"
       ? preparedMap(own.content, all.kinds, numbers)
-      : { ...prepareItem(what(own), books, all.kinds, all.characters, numbers), beside: undefined };
+      : { ...prepareItem(what(own), books, all.kinds, all.characters, numbers, ties), beside: undefined };
   const { story, beside } = made;
   const { ages = {}, without = [], ...front } = words;
   Object.assign(frontOf(story), front);
@@ -311,12 +315,13 @@ export function draft(
     ...cast,
     ...books.flatMap(({ pieces }) => pieces),
   ];
+  const known = [...all.characters, ...(all.personas ?? []), ...all.books.flatMap(({ pieces }) => pieces)];
   return {
     story,
     pictures: made.pictures,
     numbers: made.numbers,
-    leftOut: [...sections.flatMap(({ id, title }) => (left.has(id) ? [title || "Untitled"] : [])), ...tiesOf(people, made.left_out)],
-    tiesLeftOut: tiesOf(people, made.ties_left_out),
+    leftOut: [...sections.flatMap(({ id, title }) => (left.has(id) ? [title || "Untitled"] : [])), ...behind(people, made.left_out, known).map(({ label }) => label)],
+    tiesLeftOut: behind(people, made.ties_left_out, known),
     tagsLeftOut: words.tags ? [] : made.tags_left_out,
     beside,
   };

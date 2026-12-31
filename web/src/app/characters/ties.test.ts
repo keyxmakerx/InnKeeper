@@ -7,7 +7,7 @@ import type { Piece } from "../../protocol/Piece";
 import { partsOf } from "../library/lines";
 import { without, writeCharacter } from "./collection/files";
 import { newThing } from "./thing.svelte";
-import { tiesOf } from "./ties";
+import { behind } from "./ties";
 
 const [TOBIAS, OTHER, GUEST] = [1, 2, 3].map((n) => `00000000-0000-4000-8000-00000000000${n}`) as [string, string, string];
 const tie = { to: null, what: "", line: "", reader: "everyone" as const };
@@ -27,7 +27,15 @@ beforeAll(() => {
 test("whoever does not come along is named to the person and to nobody else", () => {
   const made = prepareItem({ character: vera }, [], [], []);
   expect(JSON.stringify(made.story)).not.toContain("Tobias");
-  expect(tiesOf([vera], made.ties_left_out)).toEqual(["Vera: Tobias, brother"]);
+  const tobias = { ...vera, id: OTHER, name: "Tobias", ties: [] };
+  const says = (piece: Piece, known: Piece[]) => behind([piece], made.ties_left_out, known).map(({ label, line }) => [label, line]);
+  expect(says(vera, [tobias])).toEqual([["Vera: Tobias, brother", "Rows out for her."]]);
+  // Whoever can't be found may be a surprise.
+  expect(says(vera, [])).toEqual([["Vera: a connection to somebody who can’t be found", ""]]);
+  const flood = { ...tobias, kind: { built_in: "event" as const }, spoiler: true };
+  expect(says(vera, [flood])).toEqual([["Vera: a secret", ""]]);
+  const secret = { ...vera, ties: vera.ties!.map((one) => ({ ...one, reader: "narrator" as const })) };
+  expect(says(secret, [tobias])).toEqual([["Vera: a secret", ""]]);
   const ticked = prepareItem({ character: vera }, [], [], [], undefined, [TOBIAS]);
   expect(JSON.stringify(ticked.story)).toContain("Tobias");
   expect(ticked.ties_left_out).toEqual([]);
@@ -51,7 +59,7 @@ test("a tie for no AI is named wherever it stays behind, and a file can hold it"
   const hidden: Piece = { ...vera, ties: [{ ...tie, id: OTHER, name: "{{user}}", what: "her last hope", reader: "nobody" }] };
   const made = prepareItem({ character: hidden }, [], [], []);
   expect(JSON.stringify(made.story)).not.toContain("last hope");
-  expect(tiesOf([hidden], made.left_out)).toEqual(["Vera: {{user}}, her last hope"]);
+  expect(behind([hidden], made.left_out, []).map(({ label }) => label)).toEqual(["Vera: {{user}}, her last hope"]);
   expect(writeCharacter(hidden, undefined, []).leftOut).toEqual([OTHER]);
   expect(writeCharacter(hidden, undefined, [OTHER])).toMatchObject({ leftOut: [], onlyHere: [OTHER] });
 });
