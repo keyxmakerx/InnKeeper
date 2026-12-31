@@ -71,9 +71,13 @@ export function notesOn(draft: Draft, { asked, hasNamesake, hasOnlyOwn }: { aske
       again.length > 0 && `${NAME} wrote ${names(again)} again. Your own words stay. Throw them away to see what it wrote.`,
     ],
     [
+      "tied",
+      twins.some(({ what }) => what === "tie") && `No AI may read what already stands about ${names(twins.filter(({ what }) => what === "tie"))}. Keeping this adds another.`,
+    ],
+    [
       "twins",
-      twins.length > 0 &&
-        `There already is a section called ${[...new Set(twins.map((one) => (one.what === "trait" ? "“Personality”" : names([one]))))].join(", ")} that no AI may read. Keeping this adds another.`,
+      twins.some(({ what }) => what !== "tie") &&
+        `There already is a section called ${[...new Set(twins.filter(({ what }) => what !== "tie").map((one) => (one.what === "trait" ? "“Personality”" : names([one]))))].join(", ")} that no AI may read. Keeping this adds another.`,
     ],
     [
       "marked",

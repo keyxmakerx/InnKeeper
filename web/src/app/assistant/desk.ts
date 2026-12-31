@@ -13,13 +13,16 @@ import { LibraryError } from "../library/api";
 import { fold, hasAll, wordsIn } from "../search/words";
 import { LONGEST_LEVEL } from "../levels/levels.svelte";
 import { address, type Screen } from "../shell/address";
-import { type Field, pieceOf } from "./apply";
+import { type Field, pieceOf, standing } from "./apply";
 import { asksForEvents, isSpokenOf, asWanted, EVENTS, eventsIn, eventsOf, type Happening, strangersIn, wantsNoEvents } from "./events";
 import type { MapPlace } from "../../protocol/MapPlace";
 import type { MapPlaceOf } from "./formap";
 import { pageOf } from "./sights.svelte";
-import { collectionOf, isThrownAway, labelOf, type Draft, type Drafts, isNewKind, isSame, NEW_KINDS, type NewKind, type Wanted } from "./drafts.svelte";
+import { collectionOf, isThrownAway, labelOf, type Draft, type DraftedTie, type Drafts, isNewKind, isSame, NEW_KINDS, type NewKind, type Wanted } from "./drafts.svelte";
 import { isTopic, TOPICS } from "./help";
+import { isAboutTies, isTooYoung, tieText, tiesForAi, tiesIn } from "./tied";
+import { bondOf, sortByWord, suggested, WHOEVER_PLAYS } from "../characters/ties";
+import type { Reader } from "../../protocol/Reader";
 import { type Circle, circleOf, isPlace, type Member, type Place, type Told, toldOf } from "./circle";
 import { isOurs, isOurThing, toldOfPlace } from "../characters/examples/ours";
 import { isFromOthers } from "../characters/outside";
@@ -433,6 +436,28 @@ const BESIDE_PARTS = {
 };
 
 /** Only offered once a character is in play. */
+/** What the draft tools have only when the words are about it, or when several people are written
+ * at once. */
+export const TIE_PARTS = {
+  ties: {
+    type: "array",
+    description: "Family, friends, a home, as before the story. Most important first. People you write together get one to each other.",
+    items: {
+      type: "object",
+      properties: {
+        who: { type: "string", description: "Another person or a place, by ref or name. {{user}} is whom the person plays." },
+        what: { type: "string", description: "What that one is to this character, in a word or two: mother, boss. For a home: lives here." },
+        line: { type: "string", description: "One sentence with names: Osric owes Marta a boat." },
+        back: { type: "string", description: "The other way round, what this character is to that one: son, if that one is the mother." },
+        back_line: TEXT,
+        knows: { type: "string", enum: ["everyone", "character", "narrator"] },
+        remove: { type: "boolean" },
+      },
+      required: ["who"],
+    },
+  },
+};
+
 export const MORE_TOOL: ToolDefinition = tool(
   "more_of_them",
   "What a character or persona has beside their sections: outfits, how they begin each new story, how much they say, how important they are, and tags. A wish about one of these belongs here, and never in a section such as Appearance or Background. Read them first, and give only what changes. The person sees a draft and keeps or throws away each part.",
@@ -486,6 +511,13 @@ const withOutfits = (one: ToolDefinition): ToolDefinition => {
   if (one.name !== "draft") return one;
   const { properties, ...rest } = one.parameters as { properties: object };
   return { ...one, parameters: { ...rest, properties: { ...properties, ...BESIDE_PARTS } } } as ToolDefinition;
+};
+
+const withTies = (one: ToolDefinition): ToolDefinition => {
+  if (one.name !== "draft" && one.name !== MORE_TOOL.name) return one;
+  const { properties, ...rest } = one.parameters as { properties: object };
+  const description = one.name === "draft" ? one.description : one.description.replace("and tags.", "tags, and ties to others.");
+  return { ...one, description, parameters: { ...rest, properties: { ...properties, ...TIE_PARTS } } } as ToolDefinition;
 };
 
 const problem = (text: string) => ({ problem: text });
@@ -544,10 +576,23 @@ const LONGEST_PLACES = 3_000;
 export const whereItPlays = ({ sections }: Pick<SavedRoleplay | Scene, "sections">): string =>
   toldOfPlace({ sections }).slice(0, LONGEST_SCENE);
 
+/** The other side of a connection. */
+interface Side {
+  from: Draft;
+  back: { what: string; line: string };
+  knows?: Reader;
+}
+interface TiedBack extends Side {
+  to: Draft | Thing;
+}
+interface Untied extends Side {
+  name: string;
+}
+
 /** Something that a draft still needs. */
 export interface Gap {
   key: string;
-  what: "who" | "name" | "cast" | "part" | "age" | "events" | "known" | "outfit";
+  what: "who" | "name" | "cast" | "part" | "age" | "events" | "known" | "outfit" | "ties";
   /** Of the person who is missing, or else the ref of the draft. */
   name: string;
   part?: string;
@@ -589,6 +634,8 @@ export class Desk {
   makesNew = false;
   /** Drafted before the person wrote last. */
   private older: ReadonlySet<Draft> = new Set();
+  /** What somebody who is not written yet will say of somebody who is. */
+  private untied: Untied[] = [];
   /** The new people of the last answer that had some, for “a scene with them”. */
   private lastMade: readonly Draft[] = [];
   /** They asked for something new, and no draft was begun since. */
@@ -1259,8 +1306,17 @@ export class Desk {
         return names.length ? [{ key: `known ${one.ref}`, what: "known" as const, name: one.ref, title: names.map(inBrackets).join(", ") }] : [];
       }),
       ...this.undressed.map(({ ref, nameForAi }): Gap => ({ key: `outfit ${ref}`, what: "outfit", name: ref, title: inBrackets(nameForAi) })),
+      ...this.unknown.map(({ ref, nameForAi }): Gap => ({ key: `ties ${ref}`, what: "ties", name: ref, title: inBrackets(nameForAi) })),
       ...this.ageless.map((ref): Gap => ({ key: `age ${ref}`, what: "age", name: ref })),
     ];
+  }
+
+  /** People who were written together, while none of them says who another is to them. */
+  private get unknown(): Draft[] {
+    if (this.adds || !(this.speaksOfTies || (this.makesNew && wantsSeveral(this.words)))) return [];
+    const people = this.options.drafts.all.filter((one) => !this.older.has(one) && one.isNew && one.kind === "character" && !isThrownAway(one));
+    const isTied = people.some(({ fields }) => fields.some(({ what, to }) => what === "tie" && people.some(({ id }) => id === to)));
+    return people.length > 1 && !isTied ? people : [];
   }
 
   /** The new people, if the person asked for an outfit and nobody got one. Some models leave it
@@ -1406,7 +1462,12 @@ export class Desk {
       ...(this.options.voicings.source ? [VOICE_TOOL] : []),
       ...(this.mayLackAges ? [AGE_TOOL] : []),
       ...(this.asksOf.any ? [TELLS_TOOL] : []),
-    ];
+    ].map((one) => (this.speaksOfTies || (one.name === "draft" && this.makesNew && wantsSeveral(this.words)) ? withTies(one) : one));
+  }
+
+  /** The person wants to hear or change who belongs to whom. */
+  get speaksOfTies(): boolean {
+    return isAboutTies(this.words);
   }
 
   /** Whether a character is in play: on the open page, found, read or drafted. That
@@ -1427,11 +1488,11 @@ export class Desk {
   private moreOfThem(wanted: Record<string, unknown>, service: ServiceRef): Promise<object> | object {
     const { things, drafts } = this.options;
     const said = textIn(wanted.ref)?.trim() ?? "";
-    if (!besideIn(wanted).length) return notDrafted("Say what to change, each part with its text.");
+    if (!besideIn(wanted).length && !tiesIn(wanted.ties).length) return notDrafted("Say what to change, each part with its text.");
     const known = this.refs.has(said) || drafts.byRef(said) ? undefined : things.get(this.called(said) ?? "");
     const ref = known ? this.refOf(known) : (drafts.byRef(said) ?? drafts.named("character", said) ?? drafts.named("persona", said))?.ref ?? said;
-    const { outfits, starts, says, speaks_up, importance, tags } = wanted;
-    return this.draft({ ref, outfits, starts, says, speaks_up, importance, tags }, service);
+    const { outfits, starts, says, speaks_up, importance, tags, ties } = wanted;
+    return this.draft({ ref, outfits, starts, says, speaks_up, importance, tags, ties }, service);
   }
 
   // The map
@@ -1888,7 +1949,7 @@ export class Desk {
       if (this.isSpoiler(thing)) return problem("It is not there any more.");
     }
     const part = thing.collection === "chat" && this.partOf(thing, wanted);
-    const pages = part ? await part : await this.pagesOf(thing, service, !!home);
+    const pages = part ? await part : await this.pagesOf(thing, service, home);
     if (!pages) return problem(NOT_OPEN);
     if (letsIn && isPlace(place) && this.mayGoTo(place, service)) this.letIn(place, service);
     this.opened.add(id);
@@ -2169,7 +2230,9 @@ export class Desk {
     const isAwaited = drafts.all.some(({ awaited }) => awaited.some((one) => isSame(one, name)));
     const last = drafts.all.findLast((one) => one.kind === kind && one.fields.some(({ state }) => state !== "gone"));
     const key = `${kind} ${fold(name)}`;
-    if (!last || isAwaited || this.doubted.has(key)) return undefined;
+    // Marta's brother is not Marta.
+    const isTied = drafts.all.some(({ fields }) => fields.some(({ what, title }) => what === "tie" && isSame(title, name)));
+    if (!last || isAwaited || isTied || this.doubted.has(key)) return undefined;
     this.doubted.add(key);
     return last;
   }
@@ -2662,7 +2725,7 @@ export class Desk {
         this.take(thing);
         this.takeOwn(place, own);
         this.agesTold.add(this.placeOf(thing.id, place.id));
-        const [about = ""] = (await this.pagesOf(thing, service, !!home)) ?? [];
+        const [about = ""] = (await this.pagesOf(thing, service, home)) ?? [];
         people.push({ ...this.lineOf(thing), about: about.slice(0, LONGEST_ABOUT) });
       }
       return { ...(give.length ? notDrafted("Look at what is written about them, then give the ages again.") : {}), people };
@@ -2938,12 +3001,14 @@ export class Desk {
     // Not before it is written, or nobody could answer again after an answer that broke off.
     if (adds?.isWho && (fitting.opening || fitting.sections.length)) draft.knowsYou = true;
     // Nor would the list of drafts, by what is on it: a part shows only where it changes something.
-    const isBlind = isUnread && (!!fitting.beside?.length || !!fitting.traits?.some(({ off }) => off));
+    const { ties: tied, others, unfit: untied } = this.tiesOf(draft, wanted.ties, service, all.name);
+    const ties = !adds ? tied : adds.isWho || adds.only ? [] : tied.filter(({ to, title }) => !standing(now.content, { what: "tie", title, ...(to ? { to } : {}) } as Field) && !draft.fields.some((one) => one.what === "tie" && one.state !== "gone" && (to ? one.to === to : isSame(one.title, title))));
+    const isBlind = isUnread && (!!fitting.beside?.length || !!ties.length || !!fitting.traits?.some(({ off }) => off));
     const seen = isBlind ? { ...fitting, beside: [], traits: fitting.traits?.filter(({ off }) => !off) ?? [] } : fitting;
     let stands = {};
     const had = JSON.stringify(draft.fields);
-    const unfit = drafts.fill(draft, now.content, { ...seen, cast: adds?.isWho || adds?.only ? [] : cast }, known?.content);
-    const problems = [...unknown, ...(isBlind || (isUnread && unfit.length) ? [NOT_ALL_FITS] : unfit)];
+    const unfit = drafts.fill(draft, now.content, { ...seen, ties: isBlind ? [] : ties, cast: adds?.isWho || adds?.only ? [] : cast }, known?.content);
+    const problems = [...unknown, ...untied, ...(isBlind || (isUnread && unfit.length) ? [NOT_ALL_FITS] : unfit)];
     if (blind.length) {
       // It is told the text by the same way as when it reads, with every question that may take.
       const unseen = `You did not see ${blind.map((one) => `“${one}”`).join(" and ")} as it stands now, so it stays as it is.`;
@@ -3021,6 +3086,9 @@ export class Desk {
     if (this.nameless.includes(draft)) problems.push(`“${inBrackets(draft.title)}” is no name. Give them one with this ref that somebody would have.`);
     if (hasNoName(draft)) problems.push("It has no name yet. Give it one with this ref.");
     this.bringIntoScene(draft);
+    drafts.lead(draft);
+    const theirs = isBlind ? { problems: [], shown: [] } : await this.tieBack(draft, others, service);
+    problems.push(...theirs.problems);
     // The same whether or not the person has somebody of that name.
     const missing = drafts.peopleOf(draft).flatMap(({ name, draft }) => (draft ? [] : [name]));
     if (missing.length) {
@@ -3035,7 +3103,7 @@ export class Desk {
     }
     return {
       draft: draft.ref,
-      note: `The person sees it and decides about each part. Nothing is saved yet.${events.length ? ` ${COVERED}` : ""}${draft.only ? " It counts only in the open story, and the original stays." : ""}`,
+      note: `The person sees it and decides about each part. Nothing is saved yet.${events.length ? ` ${COVERED}` : ""}${theirs.shown.length ? ` The other side of the tie is drafted too: ${theirs.shown.map(({ ref, nameForAi }) => `${inBrackets(nameForAi)}, ${ref}`).join("; ")}.` : ""}${draft.only ? " It counts only in the open story, and the original stays." : ""}`,
       ...(problems.length ? { problems } : {}),
       ...stands,
     };
@@ -3049,6 +3117,85 @@ export class Desk {
         return thing && parts.size ? [`${[...parts].map((one) => `“${one}”`).join(" and ")} of ${this.refOf(thing)}`] : [];
       })
       .join(", ");
+  }
+
+  /**
+   * Whom the connections in an answer lead to. A name that it was never told of, or that leads to
+   * somebody it may not read, stays a name, and it hears nothing of that.
+   */
+  private tiesOf(draft: Draft, wanted: unknown, service: ServiceRef, called = draft.nameForAi): { ties: DraftedTie[]; others: TiedBack[]; unfit: string[] } {
+    const { things, drafts } = this.options;
+    const [ties, others, unfit]: [DraftedTie[], TiedBack[], string[]] = [[], [], []];
+    const all = tiesIn(wanted);
+    // What was said of them before they were written.
+    const waiting = this.untied.filter(({ name, from }) => from !== draft && draft.isNew && (isSame(name, called) || drafts.named(draft.kind!, name) === draft));
+    this.untied = this.untied.filter((one) => !waiting.includes(one) && drafts.all.includes(one.from));
+    for (const one of all) {
+      const isYou = isPlayer(one.who);
+      const drafted = isYou ? undefined : (drafts.byRef(one.who) ?? (["character", "persona", "place"] as const).map((kind) => drafts.named(kind, one.who)).find(Boolean));
+      const id = drafted?.id ?? (isYou ? undefined : (this.refs.get(one.who) ?? this.called(one.who)));
+      if (id === draft.id) continue;
+      if (isYou && bondOf(one.what, sortByWord(one.what)) === "place") {
+        unfit.push("A home needs the name of the place in who.");
+        continue;
+      }
+      const thing = id === undefined ? undefined : things.get(id);
+      const mayRead = !thing || (!this.isSpoiler(thing) && !this.isLeftAlone(thing) && this.mayGoTo(thing, service));
+      const collection = drafted?.collection ?? thing?.collection;
+      const isFound = id !== undefined && mayRead && (collection === "character" || collection === "persona" || collection === "lore");
+      if (!isFound && !isYou && /^\p{L}+-\d{1,3}$/u.test(one.who)) {
+        unfit.push(`No ref ${one.who} that a tie could lead to. Give a name, or search first.`);
+        continue;
+      }
+      const title = isYou ? WHOEVER_PLAYS : isFound ? (drafted?.nameForAi ?? thing!.name) : one.who;
+      const ages = [this.ageToldOf(draft, service), isFound ? this.ageToldOf(drafted ?? thing!, service) : null].map((age) => ({ age }));
+      if (!one.off && isTooYoung(one, ages)) {
+        unfit.push(`No tie of love to “${inBrackets(title)}”: one of the two is under 18.`);
+        continue;
+      }
+      ties.push({ title, text: tieText(one), ...(isFound ? { to: id! } : {}), ...(one.knows ? { reader: one.knows } : {}), ...(collection === "lore" && isFound ? { isLore: true } : {}), ...(one.off ? { off: true } : {}) });
+      if (one.off || isYou || collection === "lore") continue;
+      // The other side, where it is sure or the AI said it.
+      const word = suggested.people.find(({ what }) => isSame(what, one.what))?.back;
+      const back = one.back ?? (word && (one.knows ?? "everyone") === "everyone" ? { what: word, line: "" } : undefined);
+      if (!back) continue;
+      const said = { from: draft, back, ...(one.knows === "narrator" ? { knows: one.knows } : {}) };
+      if (isFound) others.push({ ...said, to: drafted ?? thing! });
+      else this.untied.push({ ...said, name: one.who });
+    }
+    for (const { from, back, knows } of waiting) {
+      if (from.id === draft.id || ties.some(({ to }) => to === from.id)) continue;
+      ties.push({ to: from.id, title: from.nameForAi, text: tieText(back), ...(knows ? { reader: knows } : {}) });
+    }
+    return { ties, others, unfit };
+  }
+
+  /** What the person wrote on a card is told to no AI, an age neither. */
+  private ageToldOf(one: Draft | Thing, service: ServiceRef): number | null {
+    const field = "fields" in one ? one.fields.find(({ what, own, state }) => what === "age" && !own && state !== "gone") : undefined;
+    if (field) return /^\d+$/.test(field.text) ? Number(field.text) : null;
+    const thing = this.options.things.get(one.id);
+    return thing && "age" in thing.content && this.mayGoTo(thing, service) ? thing.content.age : null;
+  }
+
+  /** Puts the other side of a connection onto a card of its own. Somebody who was there before
+   * is only changed when the person speaks of such things. */
+  private async tieBack(draft: Draft, others: readonly TiedBack[], service: ServiceRef): Promise<{ problems: string[]; shown: Draft[] }> {
+    const [problems, shown]: [string[], Draft[]] = [[], []];
+    for (const { to, back, knows } of others) {
+      const isNew = "fields" in to && to.isNew;
+      if (!isNew && !this.speaksOfTies) continue;
+      const thing = "fields" in to ? this.options.things.get(to.id) : to;
+      const other = "fields" in to ? to : await this.beginFor(to, await this.homeFor(to, service));
+      if (!other || other === draft) continue;
+      const there = other.fields.some((one) => one.what === "tie" && one.to === draft.id) ||
+        (thing && this.mayGoTo(thing, service) && "ties" in thing.content && thing.content.ties?.some((tie) => tie.to === draft.id && tie.reader !== "nobody"));
+      if (there) continue;
+      shown.push(other);
+      const result = await this.fill(other, { ties: [{ who: draft.ref, what: back.what, line: back.line, ...(knows ? { knows } : {}) }] }, service);
+      if ("problems" in result) problems.push(...(result.problems as string[]).map((one) => `${other.ref}: ${one}`));
+    }
+    return { problems, shown };
   }
 
   /** Small models give names. Only what they were told of counts, and not what has a ref
@@ -3150,7 +3297,23 @@ export class Desk {
     });
   }
 
-  private async pagesOf(thing: Thing, service: ServiceRef, isInStory = false): Promise<string[] | undefined> {
+  /** Nobody covered, and nobody whom this service may not read, is named by what somebody else
+   * says of them. */
+  private async tiesTold(piece: Piece, service: ServiceRef, home?: Thing): Promise<string[]> {
+    const { things } = this.options;
+    if (!piece.ties?.length) return [];
+    const story = home?.collection === "chat" ? await things.inStory(home.content) : undefined;
+    return tiesForAi(piece, (id) => {
+      const known = things.get(id);
+      // Somebody of the story counts as they are there. Others are not in it at all.
+      const isInIt = !!home && !!known && things.isUsedIn(known, home.id);
+      if (isInIt && !story) return undefined;
+      const [one] = this.named([id], service, isInIt ? story : undefined) as { ref: string; name: string }[];
+      return one && `${one.name} (${one.ref})`;
+    });
+  }
+
+  private async pagesOf(thing: Thing, service: ServiceRef, home?: Thing): Promise<string[] | undefined> {
     const { things } = this.options;
     const story = thing.collection === "chat" ? await things.inStory(thing.content) : undefined;
     if (thing.collection === "chat" && !story) return undefined;
@@ -3171,7 +3334,11 @@ export class Desk {
       for (const { title, text } of content.voice?.openings ?? []) {
         parts.push(`## Opening ${title}\n${text}`);
       }
-      if (isPerson(thing)) parts.push(...besideForAi(content, { isPersona: thing.collection === "persona", isInStory }));
+      if (isPerson(thing)) parts.push(...besideForAi(content, { isPersona: thing.collection === "persona", isInStory: !!home }));
+      if (isPerson(thing)) {
+        const ties = await this.tiesTold(content, service, home);
+        if (ties.length || this.speaksOfTies) parts.push(`## Connections\n${ties.join("\n") || "None yet."}`);
+      }
       const { any } = content.usage.words;
       if (any.length) parts.push(`## Trigger words\n${any.join(", ")}`);
     }

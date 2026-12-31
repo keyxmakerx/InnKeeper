@@ -2439,6 +2439,13 @@ same assistant with the open card in view.
     Offline the conversation then stays unseen, and nothing is deleted.
   - Opening it sends nothing. If two devices changed it, the newer one counts.
   - It is not in the backup file.
+- It drafts who belongs to whom, as one part of a card for each connection. Both pages
+  hold their own side, so the other one gets a card too. Somebody who was there before
+  gets one only if the person speaks of such things.
+  - A connection to somebody hidden, or whom the service may not read, is left out of
+    what the assistant reads, without a word. A name that leads to them stays a name.
+  - One that no AI may read is never told, and never written over.
+  - No word about love goes to anybody under 18. That is checked again when it is kept.
 - Steps and tokens per request are limited.
 - It works with models that cannot call tools, with fewer abilities.
 

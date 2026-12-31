@@ -1,0 +1,232 @@
+// @vitest-environment node
+import { afterEach, beforeEach, expect, test } from "vitest";
+import type { Piece } from "../../protocol/Piece";
+import type { Tie } from "../../protocol/Tie";
+import { newPiece } from "../../engine";
+import { newTie, WHOEVER_PLAYS } from "../characters/ties";
+import { emptyBook } from "../characters/records";
+import { loadVault } from "../data/testing";
+import type { Screen } from "../shell/address";
+import { type Draft, labelOf } from "./drafts.svelte";
+import { opener } from "./opener.svelte";
+import { type Move, PretendAi } from "./pretendAi";
+import { Talk } from "./talk.svelte";
+import { answerOf, EVENTS, modelsOf, person, section, Store, WHOLE } from "./testing";
+import { isAboutTies, isTooYoung, tieIn, tieText, tiesIn } from "./tied";
+
+loadVault();
+const HOME = "3f0c2f0e-8f5b-4c0e-9a51-0d6c3f0b7a11";
+let ai: PretendAi;
+let store: Store;
+let talk: Talk;
+let screen: Screen;
+beforeEach(async () => {
+  screen = { name: "start" };
+  ai = await PretendAi.start();
+  store = new Store();
+  talk = new Talk({ data: store.data, models: modelsOf([ai.choice(HOME)]), has: () => true, screen: () => screen, onsignedout: () => {} });
+});
+afterEach(() => {
+  talk.close();
+  ai.stop();
+  opener.entry = undefined;
+});
+
+const add = (name: string, more: Partial<Piece> = {}) => {
+  const piece = { ...person(name), age: 40, ...more };
+  store.put("character", piece);
+  return piece;
+};
+const say = async (words: string, ...moves: Move[]) => {
+  ai.moves = moves;
+  await talk.send(words);
+};
+const pieceOf = async (id: string) => ((await store.get(id)) as { content: Piece }).content;
+const tiesIn_ = async (id: string) => ((await pieceOf(id)).ties ?? []).map(({ to, name, what, line, reader }) => ({ to, name, what, line, reader }));
+const draftOf = (name: string): Draft => talk.drafts.all.findLast(({ title }) => title === name)!;
+const partsOf = (draft: Draft) => draft.fields.filter(({ what }) => what === "tie").map((one) => [labelOf(one), one.before, one.text]);
+const sent = () => JSON.stringify(ai.asked.map(({ messages }) => messages));
+const offers = () => JSON.stringify(ai.asked.at(-1)!.tools).includes('"back_line"');
+const read = (name: string): Move => ({ search: { words: name } });
+
+test("a brother stands on both pages once both cards are kept", async () => {
+  const [marta, tobias] = [add("Marta"), add("Tobias")];
+  await say(
+    "Make Tobias the brother of Marta",
+    { search: { words: "marta" }, "search#2": { words: "tobias" } },
+    { "read#1": { ref: "Marta" } },
+    { more_of_them: { ref: "Marta", ties: [{ who: "Tobias", what: "brother", line: "Tobias owes Marta a boat.", back: "sister", back_line: "Marta still waits for the boat." }] } },
+    "Here.",
+  );
+  expect(talk.problem).toBe("");
+  expect(answerOf(talk).drafts.map(({ title }) => title)).toEqual(["Marta", "Tobias"]);
+  expect(partsOf(draftOf("Marta"))).toEqual([["Connection: Tobias", "", "brother: Tobias owes Marta a boat."]]);
+  expect(partsOf(draftOf("Tobias"))).toEqual([["Connection: Marta", "", "sister: Marta still waits for the boat."]]);
+  await talk.drafts.keepAll(draftOf("Marta"));
+  expect(await tiesIn_(tobias.id)).toEqual([]);
+  await talk.drafts.keepAll(draftOf("Tobias"));
+  expect(await tiesIn_(marta.id)).toEqual([{ to: tobias.id, name: "Tobias", what: "brother", line: "Tobias owes Marta a boat.", reader: "everyone" }]);
+  expect(await tiesIn_(tobias.id)).toEqual([{ to: marta.id, name: "Marta", what: "sister", line: "Marta still waits for the boat.", reader: "everyone" }]);
+  const [field] = draftOf("Marta").fields;
+  await talk.drafts.undo(draftOf("Marta"), field!.id);
+  expect(await tiesIn_(marta.id)).toEqual([]);
+});
+
+const whole = (name: string, more: object = {}) => ({ kind: "character", name, age: 40, line: "Works at the harbour.", ...WHOLE, ...more });
+const fair = { kind: "scene", name: "The Fair", sections: [{ title: "Situation", text: "Snow falls on the stalls." }, ...EVENTS], cast: ["Mara Quill", "Tomas Reed"] };
+
+test("two people of a new scene are tied together, whoever is written first", async () => {
+  await say("Make a scene at a fair with two people", {
+    draft: fair,
+    "draft#2": whole("Mara Quill", { ties: [{ who: "Tomas Reed", what: "brother", line: "Tomas taught Mara to row.", back: "sister", back_line: "Mara rows better than Tomas." }, { who: "Old Jory", what: "uncle" }] }),
+    "draft#3": whole("Tomas Reed"),
+  });
+  expect(offers()).toBe(true);
+  expect(ai.asked).toHaveLength(1);
+  const [mara, tomas] = [draftOf("Mara Quill"), draftOf("Tomas Reed")];
+  expect(partsOf(tomas)).toEqual([["Connection: Mara Quill", "", "sister: Mara rows better than Tomas."]]);
+  // The name that the person gives them on the card is the one that is kept.
+  talk.drafts.change(tomas, tomas.fields.find(({ what }) => what === "name")!.id, "Tomas Lind");
+  await talk.drafts.keepAll(mara);
+  await talk.drafts.keepAll(tomas);
+  expect(await tiesIn_(mara.id)).toEqual([
+    { to: tomas.id, name: "Tomas Lind", what: "brother", line: "Tomas taught Mara to row.", reader: "everyone" },
+    { to: null, name: "Old Jory", what: "uncle", line: "", reader: "everyone" },
+  ]);
+  expect(await tiesIn_(tomas.id)).toMatchObject([{ to: mara.id, name: "Mara Quill" }]);
+});
+
+test("whom two new people are to each other is asked for once, with something else or if the person speaks of it", async () => {
+  const asked = () => ai.asked.filter(({ messages }) => String(messages.at(-1)!.content).includes("who the others are to them")).length;
+  const both = { draft: fair, "draft#2": whole("Mara Quill"), "draft#3": whole("Tomas Reed") };
+  await say("Make a scene at a fair with two people", both);
+  expect([ai.asked.length, asked()]).toEqual([1, 0]);
+  talk.startOver();
+  await say("Make a scene at a fair with two people who know each other", both, { draft: { ref: "draft-9", ties: [{ who: "Tomas Reed", what: "cousin", back: "cousin" }] } });
+  expect(asked()).toBe(1);
+  expect(partsOf(draftOf("Mara Quill"))).toEqual([["Connection: Tomas Reed", "", "cousin"]]);
+  expect(partsOf(draftOf("Tomas Reed"))).toEqual([["Connection: Mara Quill", "", "cousin"]]);
+});
+
+test("those that are kept at once stand in the order of the card", async () => {
+  add("Tobias");
+  const marta = add("Marta");
+  await say("Who belongs to Marta? Tobias is a friend, Bea an aunt", { search: { words: "marta" }, "search#2": { words: "tobias" } }, { read: { ref: "Marta" } }, { more_of_them: { ref: "Marta", ties: [{ who: "Tobias", what: "friend" }, { who: "Bea", what: "aunt" }] } }, "Here.");
+  const draft = draftOf("Marta");
+  await Promise.all(draft.fields.map(({ id }) => talk.drafts.keep(draft, id)));
+  expect((await tiesIn_(marta.id)).map(({ name }) => name)).toEqual(["Tobias", "Bea"]);
+});
+
+test("a connection that is kept as a name leads to them once they are written", async () => {
+  await say("Make Mara, whose brother is Tomas", { draft: whole("Mara", { ties: [{ who: "Tomas", what: "brother" }] }) }, "Here.");
+  const mara = draftOf("Mara");
+  await talk.drafts.keepAll(mara);
+  expect(await tiesIn_(mara.id)).toMatchObject([{ to: null, name: "Tomas" }]);
+  await say("Now make her brother Tomas too", { draft: whole("Tomas") }, "Here.");
+  await talk.drafts.settled();
+  const tomas = draftOf("Tomas");
+  expect(await tiesIn_(mara.id)).toMatchObject([{ to: tomas.id, name: "Tomas" }]);
+  // The app knows what a brother's sister or brother is.
+  expect(partsOf(tomas)).toEqual([["Connection: Mara", "", "sibling"]]);
+});
+
+test("nobody hidden is told by what somebody else says of them, and a tie for no AI is never spoken of", async () => {
+  const [gull, wolf] = [add("Gull", { spoiler: true }), add("Wolf")];
+  const ties: Tie[] = [
+    newTie(gull.id, "Gull", { what: "killer", line: "Gull sank the boat." }),
+    newTie(crypto.randomUUID(), "Nobody Known", { what: "ghost" }),
+    newTie(wolf.id, "Wolf", { what: "friend", line: "Wolf mends Marta's nets.", reader: "narrator" }),
+    newTie(null, "Aunt Bea", { what: "aunt" }),
+    newTie(null, "Lord Grey", { what: "blackmails Marta", reader: "nobody" }),
+    newTie(null, WHOEVER_PLAYS, { what: "old friend" }),
+  ];
+  const marta = add("Marta", { ties });
+  await say("Who is Marta related to?", read("marta"), { read: { ref: "Marta" } }, "An aunt.");
+  const text = sent();
+  expect(text).toContain("friend: Wolf mends Marta's nets. (only the narrator knows)");
+  expect(text).toContain("Aunt Bea, aunt");
+  expect(text).toContain("whoever the person plays, old friend");
+  for (const word of ["Gull", "killer", "Nobody Known", "ghost", "Lord Grey", "blackmails"]) expect(text).not.toContain(word);
+
+  // It hears the same whether a name leads to somebody hidden, to one for no AI, or nowhere.
+  const answers: string[] = [];
+  for (const who of ["Gull", "Lord Grey", "Somebody Else"]) {
+    const before = ai.results.length;
+    await say("Change the ties of Marta", { more_of_them: { ref: "Marta", ties: [{ who, what: "friend" }] } }, "Done.");
+    answers.push(JSON.stringify(ai.results.slice(before)));
+  }
+  expect(new Set(answers.map((one) => one.replace(/Gull|Lord Grey|Somebody Else/g, "X"))).size).toBe(1);
+  const draft = draftOf("Marta");
+  expect(draft.fields.map(({ title, before, to, twin }) => [title, before, to, twin])).toEqual([["Gull", "", undefined, undefined], ["Lord Grey", "", undefined, true], ["Somebody Else", "", undefined, undefined]]);
+  await talk.drafts.keepAll(draft);
+  expect((await pieceOf(marta.id)).ties!.slice(0, 6)).toEqual(ties);
+});
+
+test("no word about love where one of the two is under 18, also after a change on the card", async () => {
+  add("Marta");
+  add("Pip", { age: 15 });
+  await say("Make Pip and Marta married", { search: { words: "marta" }, "search#2": { words: "pip" } }, { read: { ref: "Marta" } }, { more_of_them: { ref: "Marta", ties: [{ who: "Pip", what: "husband", back: "wife" }] } }, "No.");
+  expect(answerOf(talk).drafts).toEqual([]);
+  await say("Then Pip is a neighbour of Marta", { more_of_them: { ref: "Marta", ties: [{ who: "Pip", what: "neighbour" }] } }, "Here.");
+  const draft = draftOf("Marta");
+  talk.drafts.change(draft, draft.fields[0]!.id, "lover");
+  await talk.drafts.keepAll(draft);
+  expect(draft.problem).toContain("under 18");
+  expect(draft.fields[0]!.state).toBeUndefined();
+});
+
+test("somebody who was there is changed only if the person speaks of such things", async () => {
+  add("Marta");
+  await say("Look for Marta", read("marta"), "There.");
+  await say("Add two more people: a cook and a baker", { draft: whole("Osric", { ties: [{ who: "Marta", what: "boss", back: "cook", back_line: "Osric cooks for Marta." }] }), "draft#2": whole("Bea") }, "Here.");
+  expect(answerOf(talk).drafts.map(({ title }) => title)).toEqual(["Osric", "Bea"]);
+  expect(partsOf(draftOf("Osric"))).toEqual([["Connection: Marta", "", "boss"]]);
+});
+
+test("a home brings its lore along, is taken out again, and comes back", async () => {
+  const book = { ...emptyBook(), name: "Harbour" };
+  const mill = { ...newPiece({ built_in: "place" }, []), name: "Old Mill" };
+  store.put("lorebook", book);
+  store.put("lore", mill, book.id);
+  const marta = add("Marta");
+  await say("Marta lives in the Old Mill", { search: { words: "mill" }, "search#2": { words: "marta" } }, { read: { ref: "Marta" } }, { more_of_them: { ref: "Marta", ties: [{ who: "Old Mill", what: "lives here" }] } }, "Here.");
+  await talk.drafts.keepAll(draftOf("Marta"));
+  expect(await pieceOf(marta.id)).toMatchObject({ links: [mill.id], ties: [{ to: mill.id, what: "lives here" }] });
+  const { id } = (await pieceOf(marta.id)).ties![0]!;
+  // Whoever is played is no place.
+  await say("Marta lives somewhere", { more_of_them: { ref: "Marta", ties: [{ who: "{{user}}", what: "lives here" }] } }, "Done.");
+  expect(JSON.stringify(ai.results.at(-1))).toContain("needs the name of the place");
+  await say("Marta has no home any more", { more_of_them: { ref: "Marta", ties: [{ who: "Old Mill", remove: true }] } }, "Here.");
+  const draft = draftOf("Marta");
+  const off = draft.fields.findLast(({ what }) => what === "tie")!;
+  expect(off.off).toBe(true);
+  await talk.drafts.keep(draft, off.id);
+  expect(await pieceOf(marta.id)).toMatchObject({ links: [], ties: [] });
+  await talk.drafts.undo(draft, off.id);
+  expect(await pieceOf(marta.id)).toMatchObject({ links: [mill.id], ties: [{ id, to: mill.id, what: "lives here" }] });
+});
+
+test("the tools know of ties only when the words are about it", async () => {
+  add("Marta", { sections: [section("Profile", "Rows.")] });
+  await say("Give Marta a red coat", read("marta"), "Done.");
+  expect(offers()).toBe(false);
+  await say("Who are her friends?", "Nobody.");
+  expect(offers()).toBe(true);
+});
+
+test("what a text says", () => {
+  for (const [text, tie] of [
+    ["brother: Owes her: a boat", { what: "brother", line: "Owes her: a boat" }],
+    ["brother", { what: "brother", line: "" }],
+    [`She ${"x".repeat(70)}`, { what: "", line: `She ${"x".repeat(70)}` }],
+  ] as const) {
+    expect(tieIn(text)).toEqual(tie);
+    expect(tieText(tie)).toBe(text);
+  }
+  expect([tieIn(""), tieIn("x".repeat(201)), tieIn(`a: ${"x".repeat(201)}`), tieIn(`${"x".repeat(61)}: a`)]).toEqual([undefined, undefined, undefined, undefined]);
+  expect(tiesIn([{ who: "Bea" }, { what: "aunt" }, "x", { who: "Bea", what: "aunt: old", knows: "nobody" }])).toEqual([{ who: "Bea", what: "aunt old", line: "" }]);
+  expect(tiesIn([{ who: "Old Mill", what: "home" }])).toEqual([{ who: "Old Mill", what: "lives here", line: "" }]);
+  expect(["make Tobias her brother", "who is related to whom", "where does she live? She lives in the mill"].map(isAboutTies)).toEqual([true, true, true]);
+  expect(["a red coat", "change the opening"].map(isAboutTies)).toEqual([false, false]);
+  expect([isTooYoung({ what: "crush", line: "" }, [{ age: 17 }]), isTooYoung({ what: "friend", line: "Bea is in love with Pip." }, [{ age: 17 }]), isTooYoung({ what: "sister", line: "" }, [{ age: 9 }]), isTooYoung({ what: "wife", line: "" }, [{ age: null }, { age: 40 }])]).toEqual([true, true, false, false]);
+});

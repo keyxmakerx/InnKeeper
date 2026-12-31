@@ -82,7 +82,7 @@ const MOST_CALLS = 6;
 /** So many missing parts make somebody who cannot be played. */
 const BARE = 2;
 /** All requests and answers for it together, in tokens. Then the person is asked. */
-const MOST_TOKENS = 60_000;
+const MOST_TOKENS = 62_000;
 /** What the conversation may take up, however much the model reads. */
 const MOST_ROOM = 16_000;
 /** Room for a scene and four whole people in one answer. */
@@ -1193,7 +1193,7 @@ export class Talk {
     let saidNoCard = false;
     /** What it wrote before it was told that nothing shows. */
     let spoken: string | undefined;
-    const comesLast = ({ what }: Gap) => what === "events" || what === "known" || what === "outfit";
+    const comesLast = ({ what }: Gap) => what === "events" || what === "known" || what === "outfit" || what === "ties";
     const isMissing = ({ what }: Gap) => what === "who" || what === "cast";
     /** What it may still be told to finish. Once, but small models draft one of the people of a
      * scene and stop, ask back who they are, or say that all is done. */
@@ -1205,7 +1205,9 @@ export class Talk {
       // First the people. Together with them, a small model does only one of the two, and one
       // that does not even write them is asked no more.
       const people = open.filter((one) => !comesLast(one));
-      return people.length || gaps.some(isMissing) ? people : open;
+      if (people.length || gaps.some(isMissing)) return people;
+      // Unless the person asked for it, that is worth no request of its own.
+      return desk.speaksOfTies || open.some(({ what }) => what !== "ties") ? open : [];
     };
     /** Steps that brought nothing new. */
     let circles = 0;
@@ -1589,8 +1591,10 @@ function finishWith(gaps: readonly Gap[], isAgain: boolean, asked: string, writt
   const stranger = known.length && `Only the narrator reads the events, and they bring in ${known.map(({ title }) => title).join(", ")}. If somebody in the scene knows them, draft that person's Profile again, whole, with that in it. If nobody does, draft nothing for it.`;
   const bare = gaps.filter(({ what }) => what === "outfit");
   const outfit = bare.length && `An outfit was asked for, and nobody has one under outfits yet. Whom it was meant for: ${bare.map(({ name, title }) => `${title}, ref ${name}`).join("; ")}. Draft only outfits with the ref of whoever fits.`;
+  const apart = gaps.filter(({ what }) => what === "ties");
+  const tied = apart.length && `Nobody says yet who the others are to them: ${apart.map(({ name, title }) => `${title}, ref ${name}`).join("; ")}. Draft only ties, with back, and one between two of them is enough. If they do not know each other, draft nothing for it.`;
   const how = isAgain && (people.length || scenes.length) ? ' Call the draft tool with kind "character" for the first of them now, and then for the next.' : "";
-  return `[The person asked: “${inBrackets([...asked].slice(0, MOST_ASKED).join(""))}”${written && `\n${written}`}\n${[who, name, cast, more, happens, stranger, outfit, age].filter(Boolean).join(" ")} Make up the rest and ask nothing.${how}]`;
+  return `[The person asked: “${inBrackets([...asked].slice(0, MOST_ASKED).join(""))}”${written && `\n${written}`}\n${[who, name, cast, more, happens, stranger, outfit, tied, age].filter(Boolean).join(" ")} Make up the rest and ask nothing.${how}]`;
 }
 
 const sizeOfTools = ({ tools }: Pick<Chat, "tools">): number =>
