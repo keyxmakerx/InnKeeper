@@ -70,7 +70,7 @@ import { cutsIn } from "./cuts";
 import { isAtHome, quiet } from "./athome";
 import { corrected } from "./corrected";
 import { type Look, StoryDirector } from "./director.svelte";
-import { addEvents, addHints, eventsOf, rememberEvents } from "./happens";
+import { addEvents, addHints, eventsOf, rememberEvents, rememberSecrets } from "./happens";
 import { StoredMaps } from "../map/stored";
 import { StoryLedger } from "./ledger.svelte";
 import { groupOf, groupThatHeard, isHeardIn, isPersona, moved, ownOf, peopleIn, withArrival, without } from "./groups";
@@ -2197,6 +2197,7 @@ export class Playing {
         this.places.tell(id, placeNow(), moves);
         this.wasCut(id, cut);
         void rememberEvents(this, id, story.find(id)?.events ?? []);
+        void rememberSecrets(this, id);
         // Whoever is where the scene goes hears what comes next.
         await this.places.follow(story.find(id)!);
       }

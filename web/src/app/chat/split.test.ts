@@ -1,6 +1,6 @@
 import type { Piece } from "../../protocol/Piece";
 import { wishFor } from "./encounters";
-import { addEvents, eventsIn, rememberEvents, waitsFor } from "./happens";
+import { addEvents, eventsIn, rememberSecrets, waitsFor } from "./happens";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
@@ -694,7 +694,7 @@ test("a secret comes out only in the group of the one whose it is", async () => 
   const narrate = async () => {
     const told = story.message({ from: "narrator", name: "", text: "A rider calls it out." });
     await story.trySave([told], (now) => ({ ...now, newest: told.id }));
-    await rememberEvents(playing, told.id, []);
+    await rememberSecrets(playing, told.id);
   };
 
   await playing.play(lena);

@@ -10,7 +10,7 @@ import { initSync } from "../../wasm/inn_wasm";
 import { Things } from "../assistant/things";
 import { comesSomeTime, isOnlyHere, nameFor, takeOut, titleOf, WHEN, whenOf, wishFor } from "./encounters";
 import Events from "./Events.svelte";
-import { addEvents, eventsIn, eventsOf, rememberEvents, secretOf, secretsIn, toldIn, waitsFor, whatHappened } from "./happens";
+import { addEvents, eventsIn, eventsOf, rememberEvents, rememberSecrets, secretOf, secretsIn, toldIn, waitsFor, whatHappened } from "./happens";
 import { moved } from "./groups";
 import { sceneOf, storyOf } from "./scene";
 import { playInn } from "./testing";
@@ -210,7 +210,7 @@ test("only a wish of this story can be taken out", async () => {
 async function add({ story, playing }: Inn, from: Speaker, text = "A rider calls out who he is.") {
   const message = story.message({ from, name: "", text });
   await story.trySave([message], (now) => ({ ...now, newest: message.id }));
-  await rememberEvents(playing, message.id, []);
+  await rememberSecrets(playing, message.id);
   return message.id;
 }
 const begin = ({ playing, story }: Inn, event: string) =>
@@ -245,12 +245,15 @@ test("a secret is known to nobody else before it comes out, and then to those wh
 
   const begun = () => story.branch.find(({ events }) => events.some((one) => one.event === event!.id && one.change === "started"));
   for (let n = 0; n < 45 && !begun(); n++) await say(inn, "Hm.");
-  // Not before it is told, which here Osric does.
+  // Not before the narrator tells it.
   expect(memories()).not.toContain(SECRET);
   expect(secretsOf(inn, piece)).toEqual([{ section }]);
   await add(inn, { character: who.Marta.character }, "Hm.");
   expect(memories()).not.toContain(SECRET);
-  await add(inn, { character: piece }, "Yes. I am he.");
+  await add(inn, { character: piece }, "Hm.");
+  expect(memories()).not.toContain(SECRET);
+  await say(inn, "Hm.");
+  expect(story.branch.filter(({ from }) => from === "narrator")).not.toHaveLength(0);
   await vi.waitFor(() => expect(memories()).toContain(SECRET));
   // The section keeps its reader. Who was there knows it as something to remember.
   expect([reads(who.Marta), reads(who.Pim)]).toEqual([false, false]);
@@ -326,11 +329,44 @@ test("a secret is remembered only with the message that tells it, and goes with 
   const telling = await add(inn, "narrator");
   expect(rememberedOf(inn, id)).toHaveLength(1);
   await add(inn, "narrator", "Rain falls on the roof.");
-  await rememberEvents(inn.playing, telling, []);
+  await rememberSecrets(inn.playing, telling);
   expect(rememberedOf(inn, id)).toHaveLength(1);
   await story.rewind(before);
   expect(rememberedOf(inn, id)).toHaveLength(0);
   expect(secretsOf(inn, who.Osric.character)[0]!.knows).toBeUndefined();
+});
+
+test("a secret that the person has deleted does not come back with its message", async () => {
+  const inn = await playInn();
+  const { story, who, playing } = inn;
+  await wishFor(story, SECRET, "soon", who.Osric.character);
+  const id = wishes(inn)[0]!.id;
+  expect(await begin(inn, id)).toBe(true);
+  const telling = await add(inn, "narrator");
+  const [known] = playing.memory.shown().filter(({ versions }) => versions.some(({ wording }) => wording.pieces.includes(id)));
+  await playing.memory.act({ type: "delete", memory: known!.id });
+  expect(rememberedOf(inn, id)).toHaveLength(0);
+  // Such as when the reply is written on, or the event is ended by hand.
+  await rememberEvents(playing, telling, []);
+  expect(await addEvents(playing, story.find(telling)!, [{ event: id, change: { ended: { outcome: null } } }])).toBe(true);
+  expect(rememberedOf(inn, id)).toHaveLength(0);
+});
+
+test("how an event ended does not stand in for the secret that came out with it", async () => {
+  const inn = await playInn();
+  const { story, who, playing } = inn;
+  await wishFor(story, SECRET, "soon", who.Osric.character);
+  const event = wishes(inn)[0]!;
+  const outcome = crypto.randomUUID();
+  const outcomes = [{ id: outcome, point: "The hall cheers", fact: "The hall cheered for him.", watched: false, unnoticed: false }];
+  await story.changeHere(event.id, (now) => ({ ...now, plan: { ...now.plan!, outcomes } }));
+  expect(await begin(inn, event.id)).toBe(true);
+  const changes = [{ event: event.id, change: { ended: { outcome } } }];
+  const told = { ...story.message({ from: "narrator", name: "", text: "A rider calls it out." }), events: changes };
+  await story.trySave([told], (now) => ({ ...now, newest: told.id }));
+  await rememberEvents(playing, told.id, changes);
+  await rememberSecrets(playing, told.id);
+  expect(rememberedOf(inn, event.id).map(({ wording }) => wording.text).sort()).toEqual([SECRET, "The hall cheered for him."]);
 });
 
 test("a secret that is known since its event began is not remembered twice", async () => {
@@ -451,4 +487,23 @@ test("a second try after a lost answer makes no second wish", async () => {
   expect(wishes(inn).map(whenOf)).toEqual(["later", "later"]);
   const { sections } = story.pieces.get(who.Osric.character)!;
   expect(sections.filter(({ text }) => text === SECRET)).toHaveLength(1);
+});
+
+test("a secret whose memory the person deleted or undid does not come back with another event", async () => {
+  for (const how of ["delete", "undo"]) {
+    const inn = await playInn();
+    const { story, who, playing } = inn;
+    await wishFor(story, SECRET, "soon", who.Osric.character);
+    await wishFor(story, "A cart loses its wheel outside.", "soon");
+    const secret = wishes(inn).find(({ plan }) => plan?.reveals)!.id;
+    const other = wishes(inn).find(({ id }) => id !== secret)!.id;
+    expect(await begin(inn, secret)).toBe(true);
+    await add(inn, "narrator");
+    expect(rememberedOf(inn, secret)).toHaveLength(1);
+    const one = playing.memory.shown().find(({ versions }) => versions.some(({ wording }) => wording.pieces.includes(secret)))!;
+    if (how === "delete") await playing.memory.act({ type: "delete", memory: one.id });
+    else await playing.memory.act({ type: "undo", memory: one.id, run: one.versions[0]!.run!, undone: true });
+    expect(await begin(inn, other)).toBe(true);
+    expect(rememberedOf(inn, secret)).toHaveLength(0);
+  }
 });

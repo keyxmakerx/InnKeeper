@@ -92,8 +92,7 @@ export function waitsFor({ saved, branch }: Story, { plan }: Piece): string | un
   return owner && !(saved && newest && stillThere(saved, newest).includes(owner)) ? owner : undefined;
 }
 
-/** Remembers how events ended with this message, and the secrets that it told: whoever is there
- * knows them from then on, and nobody else. Asks no AI. */
+/** Remembers how events ended with this message. Asks no AI. */
 export async function rememberEvents(
   { story, memory }: { story: Story; memory: StoryMemory },
   id: string,
@@ -107,6 +106,12 @@ export async function rememberEvents(
     const outcome = piece?.plan?.outcomes.find(({ id }) => id === change.ended.outcome);
     if (outcome && at() >= 0) await memory.act({ type: "event", at: at(), event, outcome });
   }
+}
+
+/** Remembers the secrets that this message told: whoever is there knows them from then on, and
+ * nobody else. Only once, when it is new. Later it would bring back what the person deleted. */
+export async function rememberSecrets({ story, memory }: { story: Story; memory: StoryMemory }, id: string): Promise<void> {
+  const at = () => story.branch.findIndex((message) => message.id === id);
   for (const piece of toldWith(story, id)) {
     const [outcome, message] = [secretOf(piece), story.find(id)];
     // An event begins once, but in an older story it may be known since then.
@@ -139,8 +144,9 @@ export function toldIn(moment: Parameters<typeof storyOf>[0]): Record<string, st
   }
 }
 
+/** What is remembered of the secret of this event, and not of how the event ended. */
 const versionsOf = (event: string, memories: readonly ShownMemory[]) =>
-  memories.flatMap(({ versions }) => versions).filter((one) => !one.undone && one.wording.pieces.includes(event));
+  memories.flatMap(({ lasting, versions }) => (lasting ? versions : [])).filter((one) => !one.undone && one.wording.pieces.includes(event));
 
 /** Adds changes to a message that is there already. False if they came too late: the
  * message was deleted or has other words, or the event has gone on since. */
