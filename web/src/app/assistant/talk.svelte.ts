@@ -37,7 +37,7 @@ import { type Thing, Things } from "./things";
 import { Voicings } from "./voicing.svelte";
 import type { Waiting } from "./waiting";
 import { isEmptied } from "./ownwords";
-import { inBrackets, isNobody, isPlainYes, offersToClear, wantsCleared, withoutLines } from "./words";
+import { inBrackets, isNobody, isPlainYes, offersToClear, saysDraft, wantsCleared, withoutLines } from "./words";
 import { LINE } from "./whole";
 
 /** One bubble on the screen. An answer is one or more: whatever comes later stands below
@@ -91,6 +91,10 @@ const ADD_NOW = "\n[Draft only what is new, with the ref. The app puts it beside
 const WHO_NOW = "\n[That is who {{user}} is. Draft the opening again with the ref so that it fits, and for a scene its Situation too. Change nothing else, and ask nothing.]";
 /** More of them would cost more than the change. */
 const MOST_WRITTEN = 2;
+/** Tools after which nothing of a draft shows. */
+const ONLY_READS = ["search", "read", "library", "explain", "open", "ages"];
+const NOT_SHOWN = "[Nothing shows: words alone make no card. Call the tool for it now, with all of the text. If there is nothing to draft or change, say so in one sentence.]";
+const NO_CARD = "Nothing was drafted. Ask once more, or pick another AI.";
 const ON_SCREEN = "It is on the screen.";
 /** In place of the end of an answer. What was drafted by then stands in `Desk.kept`. */
 const BROKE_OFF = "[This answer broke off here. What was drafted by then is on the screen.]";
@@ -862,6 +866,10 @@ export class Talk {
     const told = new Map<string, number>();
     /** Answers that ran out of room. */
     let cuts = 0;
+    /** It called something that puts a card or buttons there, or hears why not. */
+    let tried = false;
+    /** It was told that nothing shows. */
+    let asksAgain = false;
     const isOfEvents = ({ what }: Gap) => what === "events" || what === "known";
     const isMissing = ({ what }: Gap) => what === "who" || what === "cast";
     /** What it may still be told to finish. Once, but small models draft one of the people of a
@@ -948,8 +956,20 @@ export class Talk {
         if (!text.trim() && one.thought && reason === "length") throw new NotAnswered(ONLY_THOUGHT);
         if (!text.trim() || isToolAnswer(text)) throw new NotAnswered(NO_WORDS);
         // Some that have tools write a draft in their answer all the same.
+        const shown = this.answers.flatMap(({ drafts }) => drafts).length;
         if (this.plain || !drafted) await this.takeDrafts(text, desk, service);
+        tried ||= this.answers.flatMap(({ drafts }) => drafts).length > shown;
         signal.throwIfAborted();
+        // Others only say that they draft something, and the person looks for a card in vain.
+        if (!this.plain && !isCut && !tried && this.wantsDraft(text, desk)) {
+          if (asksAgain) this.problem = NO_CARD;
+          else {
+            asksAgain = true;
+            this.update((one) => ({ text: one.text.replace(text.trim(), () => "").trim() }));
+            now.push({ role: "assistant", content: text }, { role: "user", content: NOT_SHOWN });
+            continue;
+          }
+        }
         this.update((one) => (this.answers.some(({ drafts }) => drafts.length) ? { text: withoutCodes(one.text) } : {}));
         if (reason === "length") this.problem = "The AI stopped before it was done.";
         return [...now, { role: "assistant", content: text }];
@@ -969,6 +989,7 @@ export class Talk {
         if (!isAgain) isNew = true;
         done.add(what);
         drafted ||= call.name === "draft";
+        tried ||= !ONLY_READS.includes(call.name);
         // Answers to press belong to a question.
         isDrafted &&= call.name === "offer" ? !!text.trim() && calls.length > 1 : desk.isWhole(call, content);
         now.push({ role: "tool", content: (isAgain ? AGAIN : content) + (missing && at === calls.length - 1 ? `\n${missing}` : ""), tool_call_id: call.id });
@@ -994,6 +1015,14 @@ export class Talk {
         return [...now, { role: "assistant", content: ON_SCREEN }];
       }
     }
+  }
+
+  /** Whether the person waits for a card after this answer, which has none. */
+  private wantsDraft(text: string, desk: Desk): boolean {
+    const words = this.said.findLast(({ from }) => from === "person")?.text ?? "";
+    // It may ask something first.
+    if (text.trim().endsWith("?")) return false;
+    return desk.awaitsDraft || (!words.includes("?") && !desk.mayClear && saysDraft(text));
   }
 
   /** The last two answers were questions, and nothing is drafted. */

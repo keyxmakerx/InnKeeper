@@ -2189,6 +2189,13 @@ same assistant with the open card in view.
   themselves only if every AI service that reads it may read all that the
   assistant knew when it wrote them, and nobody else plays there. New lore gets a
   lorebook outside of the story for the same reason.
+- **Whoever is drafted in the same answer as a new scene is in that scene**, whether or
+  not the AI names them in its cast, unless the person's words say otherwise. So is
+  somebody asked for later "for the scene". If the answer has two new scenes, only the
+  AI can say which. The AI also guesses refs: a scene under the ref of a character is a
+  new scene and never written over them.
+- **An answer that only says it drafts something** puts no card on the screen. The app
+  asks the AI for the draft once more, and tells the person if none comes.
 - **Lore that is drafted with a new scene, or on a scene's page, belongs to that scene.**
   It goes into a lorebook that only this scene uses. If there is none, one is made under
   the scene's name when the first piece is kept, and the scene gets it once both are kept
