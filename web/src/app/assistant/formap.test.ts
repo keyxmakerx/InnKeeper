@@ -32,6 +32,7 @@ test.each([
   "What can I change on the map?",
   "Do I have a map?",
   "Make a mapmaker",
+  "Make me a thief with a map",
 ])("wants no map: %s", (words) => {
   expect(wantsMap(words)).toBe(false);
 });

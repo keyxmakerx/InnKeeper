@@ -17,11 +17,12 @@ const DRAWS = new RegExp(
 );
 /** “A scene in a castle, with a map.” */
 const BRINGS = /\b(?:with|and|plus|including)(?: also)? (?:a|its(?: own)?|the) maps?\b/iu;
+const SCENE = /\b(?:scenes?|scenarios?|stor(?:y|ies)|settings?)\b/iu;
 /** Whether the person wants a map drawn or changed. English only: in another language they can
  * ask for it on the map itself. */
 export function wantsMap(words: string): boolean {
   const rest = words.replace(NOT, " ");
-  return !wantsTelling(words) && (DRAWS.test(rest) || (wantsNew(words) && BRINGS.test(rest)));
+  return !wantsTelling(words) && (DRAWS.test(rest) || (wantsNew(words) && SCENE.test(rest) && BRINGS.test(rest)));
 }
 
 /** A scene or story that a map can be for. */

@@ -536,7 +536,7 @@ export class Handover {
         if (one.id !== "madeUp" && !all.some(({ text }) => text === one.text)) all.push({ ...one, id: `${event.id} ${one.id}` });
       }
     }
-    if (this.options.talk.mapFor(scene)) all.push({ id: "map", text: `Its map comes along. You can look at it, or throw it away, in ${NAME}’s window.` });
+    if (this.options.talk.mapFor(scene)) all.push({ id: "map", text: "Its map comes along.", ...(this.busy ? {} : { act: "Look at it" }) });
     const lore = this.options.talk.drafts.all.filter((one) => one.forScene === scene.id && one.kind !== "event" && !one.exists && !isThrownAway(one));
     if (lore.length) {
       all.push({ id: "lore", text: `${listed.format(lore.map(({ title }) => `“${title}”`))} ${lore.length > 1 ? "have cards of their own" : "has a card of its own"} in ${NAME}’s window. Keep ${lore.length > 1 ? "them" : "it"} there if you want ${lore.length > 1 ? "them" : "it"} in the story.` });
@@ -864,6 +864,13 @@ export class Handover {
     },
     onact: (of, note) => {
       const { talk } = this.options;
+      if (note === "map") {
+        const card = this.shown && talk.mapFor(this.shown);
+        if (!card || this.busy) return;
+        this.hide();
+        card.isWanted = true;
+        return;
+      }
       // What an event says stands beside the scene.
       const event = this.shown && this.events(this.shown).find(({ id }) => id !== of && note.startsWith(`${id} `));
       if (event) return this.presses.onact(event.id, note.slice(event.id.length + 1));

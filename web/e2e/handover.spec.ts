@@ -377,6 +377,13 @@ test("a map that was drawn with the scene is in the story that begins", async ({
   await expect(story(page)).toContainText("Its map comes along.");
   await looksRight(page);
   await picture(page, "with-map");
+  await story(page).getByRole("button", { name: "Look at it" }).click();
+  await expect(story(page)).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Map of The Quay" })).toBeInViewport();
+  await expect(page.getByRole("heading", { name: "Map of The Quay" })).toBeFocused();
+  await looksRight(page);
+  await picture(page, "map-in-talk");
+  await page.getByRole("button", { name: "Open the page" }).click();
   await story(page).getByRole("button", { name: "Begin", exact: true }).click();
   await expectBegun(page);
   await page.getByRole("link", { name: "Map", exact: true }).first().click();

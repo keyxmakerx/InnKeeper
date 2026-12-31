@@ -6,6 +6,9 @@ export const OTHERS_PLAY = "Others play in this story. Ask for its map on the ma
 
 /** A map that was drawn in the talk, for a scene or story whose page need not be open. */
 export class MapCard {
+  /** It comes into view, because the person pressed “Look at it” elsewhere. */
+  isWanted = $state(false);
+
   constructor(
     readonly map: OffPageMap,
     readonly name: string,

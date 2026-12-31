@@ -296,3 +296,11 @@ test("a place in the lorebook of somebody hidden is asked about too, without its
   expect([asked, ai.asked.length]).toEqual([2, 1]);
   expect(ticked()).not.toContain(true);
 });
+
+test("somebody with a map is drafted, and no map is drawn", async () => {
+  await say("Make me a thief with a map", { draft: ondra }, "Here is your thief.");
+  expect(talk.problem).toBe("");
+  expect(JSON.stringify(ai.asked[0])).not.toContain("The app draws the map itself");
+  expect(answerOf(talk).maps).toEqual([]);
+  expect(answerOf(talk).drafts.map(({ title }) => title)).toEqual(["Ondra"]);
+});
