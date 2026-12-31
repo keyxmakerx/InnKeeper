@@ -38,7 +38,7 @@ import { ASKS_NOTHING, asksFor, type AsksFor, goesOn, picks, LEVEL_NAMES, LEVELS
 import { traitIn } from "./traits";
 import { type Adds, onlyAdded } from "./more";
 import { lackingIn, meansOther, withoutPeople } from "./whole";
-import { givesNickname, goesOnClearing, inBrackets, isLeftAlone, isNamedIn, isNobody, nicknameIn, isPlayer, isRole, looksWide, noesIn, points, saysAll, wantsCleared, wantsNew, wantsSeveral, withoutNames } from "./words";
+import { exceptIn, givesNickname, goesOnClearing, inBrackets, isLeftAlone, isNamedIn, isNobody, nicknameIn, isPlayer, isRole, looksWide, noesIn, points, saysAll, wantsCleared, wantsNew, wantsSeveral, withoutNames } from "./words";
 import {
   kindForAi,
   lineForAi,
@@ -93,7 +93,7 @@ export interface DeskOptions {
   /** Every story and scene, with what each uses. */
   homes: () => Promise<Home[]>;
   /** The page makes the card. Undefined if nothing of it is there to delete. */
-  showClearing: (things: readonly Named[], careful: boolean, isGroup: boolean) => Promise<Clearing | undefined>;
+  showClearing: (things: readonly Named[], careful: boolean, isGroup: boolean, stays: readonly string[]) => Promise<Clearing | undefined>;
   showAnswers: (answers: readonly string[]) => unknown;
   /** The map that is open. */
   map: () => OpenMap | undefined;
@@ -604,21 +604,30 @@ export class Desk {
     if (asked.length > MOST_CLEARED) problems.push(`Only the first ${MOST_CLEARED} are on the card.`);
     const named = new Map(found.map((one): [string, Named] => [one.id, { id: one.id, kind: things.kindOf(one) }]));
     let isGroup = false;
+    let stays: readonly string[] = [];
     if (typeof group === "object" && group !== null && !(asked.length && isEverything(group as Record<string, unknown>))) {
       const inGroup = await this.groupOf(group as Record<string, unknown>, isHidden);
       if (typeof inGroup === "string") problems.push(inGroup);
       else {
         isGroup = true;
+        // Whoever stays does not go with a story that goes either.
+        const { except } = group as Record<string, unknown>;
+        // The app reads their words too: the AI may forget somebody, or not know of them.
+        const kept = exceptIn(this.wish);
+        stays = [...new Set([
+          ...(Array.isArray(except) ? except : []).flatMap((ref) => this.refs.get(String(ref)) ?? []),
+          ...things.list().flatMap(({ id, name }) => (isNamedIn(name, kept) ? [id] : [])),
+        ])];
         // Who asks for everything means what they keep in Yours too. The AI's word alone is not enough.
         const isAll = isEverything(group as Record<string, unknown>) && saysAll(this.wish);
         const isHome = ({ collection }: Thing) => collection === "chat" || collection === "scene";
         // Stories and scenes first, as they bring along what belongs to them.
         for (const one of [...inGroup.filter(isHome), ...inGroup.filter((one) => !isHome(one))]) {
-          if (!named.has(one.id)) named.set(one.id, { id: one.id, kind: things.kindOf(one), ...(!isAll && isTemplate(one, things) ? { apart: true } : {}) });
+          if (!named.has(one.id) && !stays.includes(one.id)) named.set(one.id, { id: one.id, kind: things.kindOf(one), ...(!isAll && isTemplate(one, things) ? { apart: true } : {}) });
         }
       }
     }
-    const card = await showClearing([...named.values()], this.outside, isGroup);
+    const card = await showClearing([...named.values()], this.outside, isGroup, stays);
     // The same whatever is in it: not how many, not which, and not that there was nothing.
     if (isGroup) {
       if (card) this.clearing = card;

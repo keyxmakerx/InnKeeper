@@ -42,6 +42,9 @@ export const wantsCleared = (words: string): boolean => {
 /** They said themselves that all there is should go. An AI can say so of a wish for less. */
 const SAYS_ALL = /\b(?:everything|all of (?:it|them|this|that)|(?:it|them|this|that) all|all (?:my|the) (?:stuff|things)|(?:whole|entire|my) (?:account|collection|library)|clean slate|from (?:scratch|zero)|start(?:ing)? (?:fresh|all over)|wip(?:e|ing)|nuk(?:e|ing))\b/iu;
 export const saysAll = (words: string): boolean => SAYS_ALL.test(words);
+const EXCEPT = /\b(?:except(?:ing)?(?: for)?|excluding|apart from|aside from|other than|but not|(?:all|every(?:thing|one|body)) but|keep|leave)\b([^.!?;\n]*)/giu;
+/** What the person wants to keep, in their own words: “everything except Vera”. */
+export const exceptIn = (words: string): string => [...words.matchAll(EXCEPT)].map(([, rest]) => rest).join("\n");
 const TAKES_BACK = /\b(?:no|nope|not|don['’]?t|never ?mind|stop|wait|hold on|keep|leave|instead|forget it|cancel|undo|changed my mind)\b/iu;
 const ALL_OF_IT = /\b(?:all|every(?:thing|one|body)|them|both|those|these|it)\b/iu;
 /** “Yes” or “everything I built”, after the person typed that they want something deleted. */

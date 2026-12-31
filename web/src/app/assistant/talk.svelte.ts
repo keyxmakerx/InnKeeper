@@ -518,8 +518,8 @@ export class Talk {
         this.show("drafts", [draft]);
       },
       homes: () => homesOf(data),
-      showClearing: async (things, careful, isGroup) => {
-        const card = await Clearing.of(data, things, careful, isGroup);
+      showClearing: async (things, careful, isGroup, stays) => {
+        const card = await Clearing.of(data, things, careful, isGroup, stays);
         if (!card || !isNow()) return undefined;
         this.show("clearings", [card]);
         return card;

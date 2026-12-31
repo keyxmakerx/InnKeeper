@@ -76,6 +76,7 @@
     {going}
     careful={card.careful}
     left={card.left}
+    stays={card.stays}
     ongone={(id) => card.went(id)}
     onclose={() => (going = undefined)}
     ondone={() => card.close()}

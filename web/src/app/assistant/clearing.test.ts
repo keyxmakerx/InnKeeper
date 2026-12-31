@@ -482,3 +482,32 @@ test("what is kept in Yours starts ticked only if the person said themselves tha
   expect(await isApart("Everything I built")).toBe(false);
   expect(await isApart("Delete Ivo")).toBe(true);
 });
+
+test("“everything except Vera” keeps her, also if she belongs to a story that goes", async () => {
+  const tides: Book = { ...emptyBook(), name: "Tides", for_story: true };
+  store.put("lorebook", tides);
+  const { voice } = person("Vera");
+  const vera = somebody("Vera", { for_story: true, voice: { ...voice!, books: [tides.id] } });
+  story("Fog", [vera, somebody("Ivo", { for_story: true })]);
+  ai.moves = [{ search: { words: "vera" } }, "Found."];
+  await talk.send("Find Vera");
+  const ref = refs().find((one) => one.startsWith("character"))!;
+  ai.moves = [{ clear_out: { group: { kind: "story", except: [ref] } } }, "Look."];
+  await talk.send("Delete all my stories and everybody except Vera");
+  const [shown] = answerOf(talk).clearings;
+  expect(shown!.stays).toEqual([vera.id]);
+  expect(shown!.along).toEqual(["Ivo"]);
+});
+
+test("the app keeps who is named as an exception, also if the AI says nothing of them", async () => {
+  const vera = somebody("Vera Lind", { for_story: true });
+  story("Fog", [vera]);
+  somebody("Ivo");
+  for (const words of ["Delete everything except Vera", "Delete everything but Vera", "Get rid of everything, but keep Vera please"]) {
+    const shown = await group(words, { kind: "everything" });
+    expect(shown!.stays, words).toEqual([vera.id]);
+    expect(namesOn(shown), words).toEqual(["Fog", "Ivo", "Robin"]);
+    expect(shown!.along, words).toEqual([]);
+  }
+  expect((await group("Delete everything, Vera too", { kind: "everything" }))!.stays).toEqual([]);
+});

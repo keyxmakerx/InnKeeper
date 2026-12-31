@@ -100,6 +100,8 @@ export class Clearing {
   along = $state.raw<readonly string[]>([]);
   /** The app looked it up. Then the card also says when there was nothing. */
   isGroup = false;
+  /** Those that the person wants to keep. They may belong to something on the card. */
+  stays: readonly string[] = [];
   /** How many more there were than a card holds. */
   left = 0;
   /** The person decided, or wrote something else. */
@@ -117,14 +119,18 @@ export class Clearing {
     readonly careful: boolean,
   ) {}
 
-  static async of(data: Data, things: readonly Named[], careful: boolean, isGroup = false): Promise<Clearing | undefined> {
+  static async of(data: Data, things: readonly Named[], careful: boolean, isGroup = false, stays: readonly string[] = []): Promise<Clearing | undefined> {
     const card = new Clearing(data, careful);
+    card.stays = stays;
     const homes = await homesOf(data);
     const rows = await Promise.all(things.slice(0, MOST).map(({ id, kind }) => rowOf(data, id, kind, homes)));
     card.rows = rows.flatMap((one, at) => (one ? [things[at]!.apart ? { ...one, apart: true } : one] : []));
     card.left = Math.max(0, things.length - MOST);
     if (card.rows.some(({ what }) => what === "scene" || what === "story")) {
-      card.along = (await planFor(data, card.rows.filter(({ apart }) => !apart))).along.map(({ name }) => name || "No name");
+      const { along } = await planFor(data, card.rows.filter(({ apart }) => !apart));
+      // A lorebook stays with somebody who stays.
+      const goes = along.filter(({ id, of }) => ![id, ...of].some((one) => stays.includes(one)));
+      card.along = goes.map(({ name }) => name || "No name");
     }
     card.isGroup = isGroup;
     return card.rows.length || isGroup ? card : undefined;
