@@ -68,6 +68,9 @@ export class OffPageMap implements OpenMap {
   get canChange(): boolean {
     return this.drafting.canChange;
   }
+  get isDrafted(): boolean {
+    return this.drafting.isDrafted;
+  }
   get unsure(): boolean {
     return this.drafting.unsure;
   }

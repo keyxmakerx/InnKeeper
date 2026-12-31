@@ -21,6 +21,8 @@ export interface OpenMap {
   /** Something that the person changed in this story does not open, so nobody knows
    * what must not be told. No AI hears of the map until it does. */
   readonly unsure: boolean;
+  /** An AI thought of some of the names, perhaps from something that it had read. */
+  readonly isDrafted?: boolean;
   /** The map in words. */
   tell(): string;
   /** Only the names on it, for a plan of the whole place. */

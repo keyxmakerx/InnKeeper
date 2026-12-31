@@ -42,6 +42,9 @@ export class MapDrafting implements OpenMap {
   get of(): string {
     return this.page.maps.story;
   }
+  get isDrafted(): boolean {
+    return this.page.maps.all.some(({ suggested }) => suggested.length > 0);
+  }
   get canChange(): boolean {
     return this.page.maps.canChange && !!this.page.maps.settings?.on;
   }
