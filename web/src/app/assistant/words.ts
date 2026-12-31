@@ -48,6 +48,8 @@ const SAYS_MANY = /\b(?:both|all|every|each|these|those|them|scenes|stories|char
 const SAYS_WHICH = /\b(?:old|older|oldest|new|newer|newest|first|last|second|other|wrong|one of)\b(?!\s+(?:\p{L}+\s+){0,2}(?:ones|scenes|stories|characters|copies|duplicates|lorebooks)\b)/iu;
 export const saysMany = (words: string): boolean => SAYS_MANY.test(words) && !SAYS_WHICH.test(words);
 const SAYS_HOME = /\b(?:scenes?|stor(?:y|ies)|chats?|roleplays?|rps?)\b/iu;
+/** “My new scene”: one of them is meant, whatever the AI made of it. */
+export const saysOneHome = (words: string): boolean => /\b(?:scene|story|chat|roleplay|rp)\b/iu.test(words) && !saysMany(words) && !saysAll(words);
 /** They speak of a scene or story at all. */
 export const saysHome = (words: string): boolean => SAYS_HOME.test(words);
 const EXCEPT = /\b(?:except(?:ing)?(?: for)?|excluding|apart from|aside from|other than|but not|(?:all|every(?:thing|one|body)) but|keep|leave)\b([^.!?;\n]*)/giu;

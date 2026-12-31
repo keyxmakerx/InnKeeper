@@ -40,7 +40,8 @@ import { type Adds, onlyAdded } from "./more";
 import { lackingIn, meansOther, withoutPeople } from "./whole";
 import { exceptIn, givesNickname, goesOnClearing, inBrackets, isLeftAlone, isNamedIn, isNobody, nicknameIn, isPlayer, isRole, looksWide, noesIn, points, saysAll,
   saysHome,
-  saysMany, wantsCleared, wantsNew, wantsSeveral, withoutNames } from "./words";
+  saysMany,
+  saysOneHome, wantsCleared, wantsNew, wantsSeveral, withoutNames } from "./words";
 import {
   kindForAi,
   lineForAi,
@@ -623,9 +624,11 @@ export class Desk {
         // Who asks for everything means what they keep in Yours too. The AI's word alone is not enough.
         const isAll = isEverything(group as Record<string, unknown>) && saysAll(this.wish);
         const isHome = ({ collection }: Thing) => collection === "chat" || collection === "scene";
+        // They wrote “my new scene”, and the AI asks for all scenes.
+        const isOne = saysOneHome(this.wish) && inGroup.filter(isHome).length > 1;
         // Stories and scenes first, as they bring along what belongs to them.
         for (const one of [...inGroup.filter(isHome), ...inGroup.filter((one) => !isHome(one))]) {
-          if (!named.has(one.id) && !stays.includes(one.id)) named.set(one.id, { id: one.id, kind: things.kindOf(one), ...(!isAll && isTemplate(one, things) ? { apart: true } : {}) });
+          if (!named.has(one.id) && !stays.includes(one.id)) named.set(one.id, { id: one.id, kind: things.kindOf(one), ...(!isAll && isTemplate(one, things) ? { apart: true } : {}), ...(isOne && isHome(one) ? { unsure: true } : {}) });
         }
       }
     }

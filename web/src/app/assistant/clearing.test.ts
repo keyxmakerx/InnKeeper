@@ -571,4 +571,14 @@ test("nothing starts ticked that could be mistaken for another", async () => {
   expect(await ticked("Delete Vera", "Vera", "The Mill")).toEqual(["Vera"]);
   expect(await ticked("Delete both scenes called The Quay", "The Quay")).toEqual(["The Quay", "The Quay"]);
   expect(await ticked("Delete Tom and The Mill", "Tom", "The Mill")).toEqual(["The Mill", "Tom"]);
+
+  // An AI that makes a group of it.
+  for (const [words, many] of [["Delete my new scene", 0], ["Delete all my scenes", 3]] as const) {
+    talk.startOver();
+    ai.moves = [{ clear_out: { group: { kind: "scene" } } }, "Look."];
+    await talk.send(words);
+    const { rows } = answerOf(talk).clearings[0]!;
+    expect(rows).toHaveLength(3);
+    expect(rows.filter(({ unsure }) => !unsure), words).toHaveLength(many);
+  }
 });
