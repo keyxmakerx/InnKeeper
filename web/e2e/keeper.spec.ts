@@ -1239,6 +1239,60 @@ test("after text by others nothing is ticked for deleting, until the person tick
   await expect(remove).toBeEnabled();
 });
 
+test("of two scenes with one name neither is ticked, and whoever is deleted leaves the one that stays", async ({ page }) => {
+  await page.setViewportSize(sizes.phone);
+  await enter(page);
+  const made = await page.evaluate(async () => {
+    type Scene = { id: string; name: string; cast: { piece: string }[] };
+    type Item = { id: string; content: Scene };
+    const { data } = window as unknown as { data: { list: (what: string) => Promise<Item[]>; save: (item: object) => Promise<string> } };
+    const [scene] = await data.list("scene");
+    const people = await data.list("character");
+    const { cast } = scene!.content;
+    const id = crypto.randomUUID();
+    const other = { ...scene!.content, id, cast: cast.slice(0, 1) };
+    await data.save({ id, collection: "scene", content: other });
+    const nameOf = (one: { piece: string }) => people.find(({ id }) => id === one.piece)!.content.name;
+    return { id, scene: other.name, person: nameOf(cast[0]!), others: cast.length - 1 };
+  });
+  expect(made.others).toBeGreaterThan(0);
+  await button(page, "Ask Keeper").click();
+  ai.moves = [{ search: { words: made.scene, kind: "scene" } }, "There are two."];
+  await ask(page, `Delete my old scene ${made.scene}`);
+  await expect(panel(page)).toContainText("There are two.");
+  const [ref] = JSON.stringify(ai.asked.at(-1)).match(/scene-\d+/)!;
+  ai.moves = [{ clear_out: { refs: [ref] } }, "Here it is."];
+  await ask(page, "Delete the old one");
+  await expect(panel(page)).toContainText("Which of these do you mean?");
+  await panel(page).getByRole("button", { name: "Look and choose" }).click();
+  const review = page.getByRole("dialog", { name: /^Delete/ });
+  await expect(review).toContainText("Which one do you mean?");
+  const boxes = review.getByRole("checkbox", { name: made.scene });
+  await expect(boxes).toHaveCount(2);
+  for (const box of await boxes.all()) await expect(box).not.toBeChecked();
+  await expect(review).toContainText(`Scene, with ${made.person}, `);
+  await expect(review.getByRole("button", { name: "Tick all" })).toHaveCount(0);
+  await expect(review.getByRole("button", { name: /^Delete/ })).toBeDisabled();
+  await expectAccessible(page);
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/delete-twins.png` });
+  await review.getByRole("button", { name: "Keep them" }).click();
+  await panel(page).getByRole("button", { name: "Close" }).click();
+
+  // Somebody deleted by hand: the window names the scenes that lose them, and then they are gone from there.
+  await page.goto("/#/collection");
+  await page.getByRole("searchbox").fill(made.person);
+  await page.getByRole("list", { name: "Characters", exact: true }).getByRole("button", { name: made.person }).click();
+  await button(page, "Share, save or delete").click();
+  await button(page, "Delete").click();
+  await expect(page.getByRole("dialog")).toContainText("2 scenes lose it");
+  await expect(page.getByRole("dialog")).toContainText(`(with ${made.person})`);
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/delete-one.png` });
+  await button(page, "Delete for good").click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.goto(`/#/collection/${made.id}/change`);
+  await expect(page.locator('[data-part="people"]')).toContainText("Nobody is in it yet.");
+});
+
 test("after Keeper read text by others, only the changes that are ticked are kept", async ({ page }) => {
   await enter(page);
   await button(page, "Ask Keeper").click();

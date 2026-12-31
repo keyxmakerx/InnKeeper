@@ -2182,7 +2182,11 @@ same assistant with the open card in view.
   person looks through all of it to the end. Everything starts ticked there, except
   templates that a group swept up, and nothing at all once text by somebody else was
   read. Then one press ticks all of it, except those templates and whatever the
-  person asked to keep. At the press that deletes, all of it is read again, and
+  person asked to keep. An AI that names single things may take the wrong one, so
+  whatever has the same name is listed beside it, and neither is ticked unless the
+  person's own words speak of several (`withNamesakes` in `desk.ts`). The same goes for
+  a scene or story that they did not name. A scene says who is in it, and that
+  another one with its name stays. Whoever is deleted leaves the scenes that stay. At the press that deletes, all of it is read again, and
   whatever changed stays. The AI then
   hears which refs are gone.
 - **It can adjust one section at a time.** The request names the section, and

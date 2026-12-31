@@ -38,7 +38,7 @@ import { ASKS_NOTHING, asksFor, type AsksFor, goesOn, picks, LEVEL_NAMES, LEVELS
 import { traitIn } from "./traits";
 import { type Adds, onlyAdded } from "./more";
 import { lackingIn, meansOther, withoutPeople } from "./whole";
-import { exceptIn, givesNickname, goesOnClearing, howMany, inBrackets, isForScene, isLeftAlone, isNamedIn, isNobody, nicknameIn, isPlayer, isRole, looksWide, meansThem, noesIn, points, saysAll, staysOutOfScene, wantsCleared, wantsNew, wantsSeveral, withoutNames } from "./words";
+import { exceptIn, givesNickname, goesOnClearing, howMany, inBrackets, isForScene, isLeftAlone, isNamedIn, isNobody, isPlayer, isRole, looksWide, meansThem, nicknameIn, noesIn, points, saysAll, saysHome, saysMany, saysOneHome, staysOutOfScene, wantsCleared, wantsNew, wantsSeveral, withoutNames } from "./words";
 import {
   kindForAi,
   lineForAi,
@@ -277,7 +277,7 @@ export const TOOLS: readonly ToolDefinition[] = [
 /** Only offered after the person typed that they want something deleted. */
 export const CLEAR_TOOL: ToolDefinition = tool(
   "clear_out",
-  "Shows the person a card on which they can delete things of theirs. You delete nothing: they look through it and press. Show it at once and ask nothing first, also if they only ask whether you can. Never say that you cannot delete: say that the card is there. For single things give refs, so search before. For many, or for everything, give a group and no refs, and the app finds them. What belongs to a story or scene comes along by itself.",
+  "Shows the person a card on which they can delete things of theirs. You delete nothing: they look through it and press. Show it at once and ask nothing first, also if they only ask whether you can. Never say that you cannot delete: say that the card is there. For single things give refs, so search before. A story or scene goes only if they say so: whoever is deleted just leaves it, and it stays. If two have one name, `with` says who is in which. For many, or for everything, give a group and no refs, and the app finds them. What belongs to a story or scene comes along by itself.",
   {
     refs: { type: "array", items: TEXT, description: "Of what they want to delete, and of nothing else." },
     group: {
@@ -604,7 +604,7 @@ export class Desk {
       return [];
     });
     if (asked.length > MOST_CLEARED) problems.push(`Only the first ${MOST_CLEARED} are on the card.`);
-    const named = new Map(found.map((one): [string, Named] => [one.id, { id: one.id, kind: things.kindOf(one) }]));
+    const named = new Map(this.withNamesakes(found, isHidden).map((one): [string, Named] => [one.id, one]));
     let isGroup = false;
     let stays: readonly string[] = [];
     if (typeof group === "object" && group !== null && !(asked.length && isEverything(group as Record<string, unknown>))) {
@@ -623,9 +623,11 @@ export class Desk {
         // Who asks for everything means what they keep in Yours too. The AI's word alone is not enough.
         const isAll = isEverything(group as Record<string, unknown>) && saysAll(this.wish);
         const isHome = ({ collection }: Thing) => collection === "chat" || collection === "scene";
+        // They wrote “my new scene”, and the AI asks for all scenes.
+        const isOne = saysOneHome(this.wish) && inGroup.filter(isHome).length > 1;
         // Stories and scenes first, as they bring along what belongs to them.
         for (const one of [...inGroup.filter(isHome), ...inGroup.filter((one) => !isHome(one))]) {
-          if (!named.has(one.id) && !stays.includes(one.id)) named.set(one.id, { id: one.id, kind: things.kindOf(one), ...(!isAll && isTemplate(one, things) ? { apart: true } : {}) });
+          if (!named.has(one.id) && !stays.includes(one.id)) named.set(one.id, { id: one.id, kind: things.kindOf(one), ...(!isAll && isTemplate(one, things) ? { apart: true } : {}), ...(isOne && isHome(one) ? { unsure: true } : {}) });
         }
       }
     }
@@ -638,6 +640,30 @@ export class Desk {
     if (!card) return { problem: ["No card was shown.", ...problems].join(" ") };
     this.clearing = card;
     return { note: "The person sees the card and decides. Nothing is deleted yet.", ...(problems.length ? { problems } : {}) };
+  }
+
+  /**
+   * The AI names single things, and may take the wrong one, or two where one is meant. So
+   * the card also holds whatever else has the same name, and nothing starts ticked that
+   * could be mistaken for another, unless the person's own words speak of several.
+   */
+  private withNamesakes(found: readonly Thing[], isHidden: (thing: Thing) => boolean): Named[] {
+    const { things } = this.options;
+    if (saysMany(this.wish)) return found.map((one) => ({ id: one.id, kind: things.kindOf(one) }));
+    const isHome = ({ collection }: Thing) => collection === "chat" || collection === "scene";
+    const isTwin = (one: Thing, other: Thing) => one.id !== other.id && one.collection === other.collection && plain(one.name.trim()) === plain(other.name.trim());
+    const mayShow = (one: Thing) => !isHidden(one) && !this.isSpoiler(one) && !things.isShared(one);
+    const names = new Map<string, Named>();
+    for (const one of found) {
+      const twins = one.collection === "lore" ? [] : things.list().filter((other) => isTwin(one, other) && mayShow(other));
+      const isMeant = !isHome(one) || isNamedIn(one.name, this.wish);
+      const hasOthers = found.some((other) => other.id !== one.id && other.collection === one.collection);
+      // Somebody should go, and the AI adds a scene that nobody spoke of.
+      const isAdded = !saysHome(this.wish) && found.some((other) => !isHome(other));
+      const unsure = twins.length > 0 || (!isMeant && (hasOthers || isAdded));
+      for (const it of [one, ...twins]) names.set(it.id, { id: it.id, kind: things.kindOf(it), ...(unsure ? { unsure } : {}) });
+    }
+    return [...names.values()];
   }
 
   /** What a group stands for. The app looks it up, and the AI is told none of the names. */
@@ -1324,7 +1350,7 @@ export class Desk {
     const [only] = told;
     if (told.length === 1 && this.isPlain(only!)) return { found: [await this.read({ ref: this.refOf(only!) }, service)], ...near };
     return {
-      found: told.map((thing) => this.lineOf(thing)),
+      found: told.map((thing) => (strange.includes(thing) ? this.lineOf(thing) : this.withPeople(thing, service, isHidden))),
       ...(free.length > told.length ? { more: free.length - told.length } : {}),
       ...near,
     };
@@ -2436,6 +2462,17 @@ export class Desk {
       ...(line ? { line } : {}),
       ...(this.options.drafts.isCovered(thing) ? { covered: COVERED } : {}),
     };
+  }
+
+  /** Two scenes can have one name. Who is in them tells which one somebody wants deleted.
+   * Nobody who is hidden here, and of a scene that the person was asked about only the name,
+   * because the question said no more. */
+  private withPeople(thing: Thing, service: ServiceRef, isHidden: (thing: Thing) => boolean): object {
+    const line = this.lineOf(thing);
+    if (!this.clears || thing.collection !== "scene") return line;
+    const cast = thing.content.cast.flatMap(({ piece }) => this.options.things.get(piece) ?? []);
+    const people = this.named(cast.filter((one) => !isHidden(one)).map(({ id }) => id), service) as { name: string }[];
+    return people.length ? { ...line, with: people.map(({ name }) => name) } : line;
   }
 
   /** Text of this thing goes to the AI from here on. */
