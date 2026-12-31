@@ -2,10 +2,12 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { openScene } from "../../engine";
 import { openRoleplay } from "../../engine/saved";
+import type { Book } from "../../protocol/Book";
 import type { Piece } from "../../protocol/Piece";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import { clear } from "../characters/clearing";
 import { newPersona } from "../characters/personas";
+import { emptyBook } from "../characters/records";
 import { besideCast } from "../chat/begin";
 import { loadVault } from "../data/testing";
 import type { Screen } from "../shell/address";
@@ -76,8 +78,8 @@ async function remove(shown: Clearing, out: readonly { id: string }[] = []): Pro
 const there = async (one: { id: string }) => !!(await store.get(one.id));
 
 test("the words that ask for something to be deleted", () => {
-  for (const yes of ["Delete these four", "get rid of the copies", "Please remove the duplicates", "Can you clean up my characters?", "erase Vera"]) expect(wantsCleared(yes), yes).toBe(true);
-  for (const no of ["Don't delete Vera", "Remove the beard from Ivo", "Make me somebody new", "Ja, bitte", "Yes"]) expect(wantsCleared(no), no).toBe(false);
+  for (const yes of ["Delete these four", "get rid of the copies", "Please remove the duplicates", "Can you clean up my characters?", "erase Vera", "remove Ivo", "Remove my characters", "wipe my account clean", "clear everything", "get rid of it all", "I want to start from scratch", "I want a clean slate", "How do I do that? Just delete Vera", "I want you to delete everything I built", "Remove all copies from my collection", "Remove Ivo from my characters"]) expect(wantsCleared(yes), yes).toBe(true);
+  for (const no of ["Don't delete Vera", "Remove the beard from Ivo", "How do I delete a story?", "Where can I erase my scenes?", "Remove Ivo's beard", "Remove Ivo’s scar", "Make the story start with a storm", "Clear skies over the harbour", "Remove Ivo from The Quay", "Write a scene where they start fresh in a new town", "Let's start from scratch with Vera's backstory", "Wipe the smile off his face", "Make me somebody new", "Ja, bitte", "Yes"]) expect(wantsCleared(no), no).toBe(false);
 });
 
 test("the tool is there only after the person typed it, and ends with what they write next", async () => {
@@ -412,4 +414,100 @@ test("a group that is not understood never becomes a larger one", async () => {
     await talk.send("Delete Ivo");
     expect(namesOn(answerOf(talk).clearings[0])).toEqual(["Ivo"]);
   }
+});
+
+test("“delete everything I built” opens one list with all of it, and no instruction says that it cannot", async () => {
+  const vera = somebody("Vera", { for_story: true });
+  const [quay, fog, ivo] = [scene("The Quay", [vera]), story("Fog", [vera]), somebody("Ivo")];
+  const tides: Book = { ...emptyBook(), name: "Tides" };
+  store.put("lorebook", tides);
+  for (const kind of ["everything", "any"]) {
+    ai.moves = [{ clear_out: { group: { kind } } }, "Look at the card."];
+    await talk.send("I want you to delete everything I built");
+    expect(hasTool()).toBe(true);
+    const system = String(ai.asked.at(-1)!.messages[0]!.content);
+    expect(system).toContain("clear_out");
+    expect(system).not.toMatch(/cannot[^.]*\bdelete\b/i);
+    const all = (await answerOf(talk).clearings[0]!.toLookThrough())!;
+    expect(all.map(({ name }) => name).sort()).toEqual(["Fog", "Ivo", "Robin", "The Quay", "Tides", "Vera"]);
+    // Also what is kept in Yours starts ticked, and stories and scenes lead the list.
+    expect(all.some(({ apart }) => apart)).toBe(false);
+    expect(all.slice(0, 2).map(({ id }) => id).sort()).toEqual([quay.id, fog.id].sort());
+  }
+  expect(await there(ivo)).toBe(true);
+});
+
+test("more than one list holds says how many are missing, stories first", async () => {
+  for (let nth = 0; nth < 205; nth++) somebody(`Guest ${nth}`, { for_story: true });
+  scene("The Quay", []);
+  const shown = await group("Delete everything", { kind: "everything" });
+  expect(shown!.rows).toHaveLength(200);
+  expect(shown!.left).toBe(6);
+  expect(shown!.rows[0]!.name).toBe("The Quay");
+});
+
+test("a short answer goes on with deleting only if the person asked for that just before", async () => {
+  somebody("Vera");
+  const after = async (...all: string[]) => {
+    for (const words of all) {
+      ai.moves = ["Shall I delete them?"];
+      await talk.send(words);
+    }
+    return hasTool();
+  };
+  expect(await after("Can you delete stuff?", "Everything I built")).toBe(true);
+  expect(await after("Delete some of them", "No, keep them")).toBe(false);
+  expect(await after("Delete some of them", "Thanks")).toBe(false);
+  expect(await after("Delete some of them", "I changed my mind about it")).toBe(false);
+  // A yes to what only the AI brought up opens nothing.
+  expect(await after("Who is Vera?", "Yes")).toBe(false);
+  expect(await after("Delete some of them", "Who is Vera? ".repeat(40))).toBe(false);
+  // Once there was a card, the next message begins anew.
+  await group("Delete everything", { kind: "everything" });
+  expect(await after("Yes")).toBe(false);
+});
+
+test("what is kept in Yours starts ticked only if the person said themselves that all of it goes", async () => {
+  somebody("Vera");
+  somebody("Ivo", { for_story: true });
+  const isApart = async (words: string) => {
+    const shown = await group(words, { kind: "everything" });
+    return (await shown!.toLookThrough())!.find(({ name }) => name === "Vera")!.apart ?? false;
+  };
+  expect(await isApart("Delete Ivo")).toBe(true);
+  expect(await isApart("Delete everything")).toBe(false);
+  // It counts over both messages, and ends with the next wish.
+  ai.moves = ["What exactly?"];
+  await talk.send("Can you delete stuff?");
+  expect(await isApart("Everything I built")).toBe(false);
+  expect(await isApart("Delete Ivo")).toBe(true);
+});
+
+test("“everything except Vera” keeps her, also if she belongs to a story that goes", async () => {
+  const tides: Book = { ...emptyBook(), name: "Tides", for_story: true };
+  store.put("lorebook", tides);
+  const { voice } = person("Vera");
+  const vera = somebody("Vera", { for_story: true, voice: { ...voice!, books: [tides.id] } });
+  story("Fog", [vera, somebody("Ivo", { for_story: true })]);
+  ai.moves = [{ search: { words: "vera" } }, "Found."];
+  await talk.send("Find Vera");
+  const ref = refs().find((one) => one.startsWith("character"))!;
+  ai.moves = [{ clear_out: { group: { kind: "story", except: [ref] } } }, "Look."];
+  await talk.send("Delete all my stories and everybody except Vera");
+  const [shown] = answerOf(talk).clearings;
+  expect(shown!.stays).toEqual([vera.id]);
+  expect(shown!.along).toEqual(["Ivo"]);
+});
+
+test("the app keeps who is named as an exception, also if the AI says nothing of them", async () => {
+  const vera = somebody("Vera Lind", { for_story: true });
+  story("Fog", [vera]);
+  somebody("Ivo");
+  for (const words of ["Delete everything except Vera", "Delete everything but Vera", "Get rid of everything, but keep Vera please"]) {
+    const shown = await group(words, { kind: "everything" });
+    expect(shown!.stays, words).toEqual([vera.id]);
+    expect(namesOn(shown), words).toEqual(["Fog", "Ivo", "Robin"]);
+    expect(shown!.along, words).toEqual([]);
+  }
+  expect((await group("Delete everything, Vera too", { kind: "everything" }))!.stays).toEqual([]);
 });

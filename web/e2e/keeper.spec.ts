@@ -1171,6 +1171,26 @@ test("what Keeper puts on a map comes into sight on a phone and stays there, and
   await expect.poll(async () => (await written()).length).toBe(4);
 });
 
+test("who should stay does not go with their story either", async ({ page }) => {
+  await enter(page);
+  await button(page, "Ask Keeper").click();
+  ai.moves = [{ clear_out: { group: { kind: "everything" } } }, "Here it is."];
+  await ask(page, "Delete everything except Marta");
+  await panel(page).getByRole("button", { name: /^Delete/ }).click();
+  const review = page.getByRole("dialog", { name: /^Delete/ });
+  await expect(review.getByRole("checkbox", { name: "Snowed In at the Lantern" }).first()).toBeChecked();
+  await expect(review.getByRole("checkbox", { name: "Osric Vane" })).toBeChecked();
+  await expect(review.getByRole("checkbox", { name: "Marta Quill" })).not.toBeChecked();
+  await review.getByText("This cannot be undone.").scrollIntoViewIfNeeded();
+  await review.getByRole("button", { name: /^Delete/ }).click();
+  await expect(review).toHaveCount(0);
+  await panel(page).getByRole("button", { name: "Close" }).click();
+  await page.goto("#/collection");
+  await page.getByRole("radio", { name: "In your stories (1)" }).check();
+  await expect(page.locator("main")).toContainText("Marta Quill");
+  await expect(page.locator("main")).not.toContainText("Osric Vane");
+});
+
 test("after text by others nothing is ticked for deleting, until the person ticks it", async ({ page }) => {
   await page.setViewportSize(sizes.phone);
   await enter(page);
