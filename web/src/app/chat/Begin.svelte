@@ -24,11 +24,12 @@
   import { isSecret } from "../assistant/words";
   import type { Data } from "../data";
   import { address } from "../shell/address";
-  import { beginFrom, draftsOf, copyPicture, openingText, saveAge, toldTo, YOUR_NAME } from "./begin";
+  import { beginFrom, openingText, saveAge, toldTo, YOUR_NAME } from "./begin";
   import StoryNote from "../../ui/StoryNote.svelte";
   import { wholeText } from "../characters/whole";
   import Excerpt from "./Excerpt.svelte";
   import { Pictures } from "./pictures.svelte";
+  import { saveBegun } from "./save-begun";
   import { askedOther } from "./asked.svelte";
   import { newSeed } from "./scene";
   import WhoMayReadDialog from "./WhoMayRead.svelte";
@@ -151,16 +152,8 @@
       const readers = closed ? [] : await asks.ask(() => whoReads(made.roleplay, models));
       if (!readers) return;
       made.roleplay = { ...made.roleplay, readers };
-      await data.saveAll(draftsOf(made));
+      await saveBegun(data, from, made);
       if (saysAges(level, people)) askedOther.add(made.roleplay);
-      // The story begins with the scene's picture. It is worth a short wait, not a long one.
-      if (from.picture) {
-        const wait = new AbortController();
-        const waited = new Promise((resolve) => setTimeout(resolve, 4000));
-        await Promise.race([copyPicture(data, from.picture, made.roleplay, wait.signal), waited]);
-        // From here on the story's own page saves it.
-        wait.abort();
-      }
       // Whoever has left meanwhile stays where they are. The story is in their list.
       if (!closed) location.hash = address.play(made.roleplay.id);
     } catch {

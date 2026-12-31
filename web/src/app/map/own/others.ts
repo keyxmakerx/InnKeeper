@@ -2,6 +2,7 @@ import { firstMap } from "../../../engine/map";
 import { openMap, SavedError } from "../../../engine/saved";
 import type { MapOwnThing } from "../../../protocol/MapOwnThing";
 import type { SavedRoleplay } from "../../../protocol/SavedRoleplay";
+import type { Scene } from "../../../protocol/Scene";
 import type { StoryMap } from "../../../protocol/StoryMap";
 import type { Data } from "../../data";
 import { freshName } from "./making";
@@ -21,9 +22,10 @@ const alike = ({ name, made }: MapOwnThing) =>
 
 /** All of them, by story. One that does not open is left out. */
 export async function madeElsewhere(data: Data, here: string): Promise<Theirs[]> {
-  const stories = (await data.list<SavedRoleplay>("chat")).flatMap((item) =>
-    item.state === "open" && item.id !== here ? [{ id: item.id, name: item.content.name }] : [],
-  );
+  const all = await Promise.all([data.list<SavedRoleplay>("chat"), data.list<Scene>("scene")]);
+  const stories = all
+    .flat()
+    .flatMap((item) => (item.state === "open" && item.id !== here ? [{ id: item.id, name: item.content.name }] : []));
   const found = await Promise.all(
     stories.map(async ({ id, name }) => {
       const item = await data.get<StoryMap>(firstMap(id));

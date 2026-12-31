@@ -63,7 +63,7 @@ async function withYes(asking: Promise<unknown>): Promise<void> {
 async function isCareful(story: SavedRoleplay): Promise<boolean> {
   let careful: boolean | undefined;
   onMap.map = {
-    story: story.id,
+    of: story.id,
     canChange: true,
     unsure: false,
     tell: () => "",

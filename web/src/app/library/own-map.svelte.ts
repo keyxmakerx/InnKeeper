@@ -8,12 +8,13 @@ import type { PublicStory } from "../../protocol/PublicStory";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { StoryMap } from "../../protocol/StoryMap";
 import type { Data } from "../data";
+import type { Story } from "../chat/story.svelte";
 import { MapPage } from "../map/page.svelte";
 
 /** The maps of one of the user's stories, with the hidden places too, for taking
     one out of it or putting one in. Changes nothing. */
 export class OwnMaps {
-  private readonly page: MapPage;
+  private readonly page: MapPage<Story>;
 
   constructor(
     data: Data,

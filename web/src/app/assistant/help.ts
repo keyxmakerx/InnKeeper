@@ -88,6 +88,7 @@ export const TOPIC_OF: Readonly<Record<Screen["name"], Topic>> = {
   play: "playing",
   write: "stories",
   map: "map",
+  sceneMap: "map",
   together: "together",
   joined: "together",
   seat: "together",

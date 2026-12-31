@@ -916,7 +916,7 @@
     {#if ongo && place.id !== self?.place}<Button look="main" small icon="door" onclick={() => ongo(place)}>Go there</Button>{/if}
     {#if place.map && onopen}<Button small icon="map" onclick={() => onopen(place)}>Open its map</Button>
     {:else if onmake && !place.loose}<Button small icon="map" onclick={() => onmake(place)}>Make a map of it</Button>{/if}
-    {#if place.loose && onkeep}<Button small icon="add" onclick={() => onkeep(place)}>Make it a place of this story</Button>
+    {#if place.loose && onkeep}<Button small icon="add" onclick={() => onkeep(place)}>Make it a place of this {unplayed ? "scene" : "story"}</Button>
     {:else if !place.loose && onwrite}<Button small icon="quill" onclick={() => onwrite(place)}>{place.text ? "Change the text" : "Write about it"}</Button>{/if}
   </div>
 {/snippet}
