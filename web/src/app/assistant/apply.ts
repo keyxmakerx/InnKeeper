@@ -14,6 +14,7 @@ import type { Reader } from "../../protocol/Reader";
 import type { Shows } from "../../protocol/Shows";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Scene } from "../../protocol/Scene";
+import { asStored, type Beside, besideNow, isBeside, withBeside } from "./beside";
 import type { Kept, Undo } from "./correct";
 import { type Level, LONGEST_NOTE, noteWith } from "./ownwords";
 import type { ThingKind } from "./things";
@@ -42,8 +43,8 @@ export interface Aging {
 /** One part of a draft: one text, which is kept, changed or thrown away. */
 export interface Field {
   id: string;
-  what: "name" | "line" | "age" | "words" | "examples" | "section" | "opening" | "cast" | "trait" | "moods" | "ledger" | "memory" | "voice" | "level" | "note" | "nicknames";
-  /** Of a section or an opening. The name of a trait. */
+  what: "name" | "line" | "age" | "words" | "examples" | "section" | "opening" | "cast" | "trait" | "moods" | "ledger" | "memory" | "voice" | "level" | "note" | "nicknames" | Beside;
+  /** Of a section or an opening. The name of a trait, an outfit or a starting line. */
   title: string;
   /** The section or opening that gets this text. Without one it is new. */
   target?: string;
@@ -66,9 +67,12 @@ export interface Field {
   aging?: Aging;
   /** Who will know a new memory, by name. */
   known?: string;
-  /** A trait that is taken off. */
+  /** A starting line that only they and the narrator know. */
+  isSecret?: boolean;
+  /** A trait that is taken off, or an outfit or starting line that goes. */
   off?: boolean;
-  /** The section that it is taken from, so that it comes back there and nowhere else. */
+  /** The section that it is taken from, so that it comes back there and nowhere else. Of an
+   * outfit the id that it had. */
   home?: string;
   /** Who joins the cast. `text` has their names. */
   people?: readonly string[];
@@ -104,7 +108,8 @@ export class NotApplied extends Error {
       | "other_voices"
       | "has_age"
       | "text_too_long"
-      | "too_many_nicknames",
+      | "too_many_nicknames"
+      | `not_as_${Beside}`,
     /** The part as it has to be now. */
     readonly now?: Partial<Field>,
   ) {
@@ -129,6 +134,7 @@ const switchWords = (on: boolean) => (on ? "On" : "Off");
 /** What stands now where this part goes. Undefined if there is no such place. */
 export function standing(content: Content, { what, target, title }: Field): string | undefined {
   const piece = pieceOf(content);
+  if (isBeside(what)) return piece && besideNow(piece, { what, title });
   switch (what) {
     case "name":
       return content.name;
@@ -179,6 +185,7 @@ function isThere(content: Content, { what, target, id, text }: Field): boolean {
 /** Takes a kept part out again, unless it has changed since. */
 export function takeBack(content: Content, field: Field): Content {
   const { what, target, id, people = [] } = field;
+  if (isBeside(what)) return put(content, { ...field, off: false }, field.off ? "" : (asStored({ what, title: field.title }, field.text) ?? field.text), field.before);
   if (what === "cast" && "cast" in content) {
     const scene = content as Scene;
     return {
@@ -222,6 +229,11 @@ function put(content: Content, field: Field, from: string, to: string): Content 
   if (now === undefined) throw new NotApplied(target ? "gone" : "does_not_fit");
   if (now !== from) throw new NotApplied("changed");
   const piece = pieceOf(content);
+  if (isBeside(what)) {
+    const next = withBeside(piece!, { ...field, what }, field.off ? "" : to);
+    if (!next) throw new NotApplied(`not_as_${what}`);
+    return next;
+  }
   switch (what) {
     case "name":
       return { ...content, name: to };

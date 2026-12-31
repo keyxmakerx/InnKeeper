@@ -339,7 +339,7 @@ export class Handover {
       return [
         part(id, labelOf(one), state === "gone" ? "" : text, {
           ...(reader ? { reader: readerNames[reader] } : {}),
-          ...(["name", "line", "age", "nicknames"].includes(what) ? { isShort: true } : {}),
+          ...(["name", "line", "age", "nicknames", "says", "speaks_up", "importance", "tags"].includes(what) ? { isShort: true } : {}),
           ...(["name", "line", "age"].includes(what) ? { isAbove: true } : {}),
           ...(what === "section" && covers(title, reader) ? { isCovered: true } : {}),
         }),

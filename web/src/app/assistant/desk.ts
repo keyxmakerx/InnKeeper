@@ -4,6 +4,7 @@ import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { ServiceRef } from "../../protocol/ServiceRef";
 import type { ToolCall } from "../../protocol/ToolCall";
 import type { ToolDefinition } from "../../protocol/ToolDefinition";
+import { importances } from "../../ui/importance";
 import { sameService } from "../ai";
 import { traitLines } from "../characters/whole";
 import { LibraryError } from "../library/api";
@@ -36,6 +37,7 @@ import type { Voicings } from "./voicing.svelte";
 import { givenAway, leftOver, isForAll, isSameTitle, sayYou, tellSecrets, tidy, usualSections } from "./tidy";
 import { ASKS_NOTHING, asksFor, type AsksFor, goesOn, picks, LEVEL_NAMES, LEVELS, LONGEST_NOTE } from "./ownwords";
 import { traitIn } from "./traits";
+import { besideForAi, besideIn, isAboutBeside } from "./beside";
 import { type Adds, onlyAdded } from "./more";
 import { lackingIn, meansOther, withoutPeople } from "./whole";
 import { exceptIn, givesNickname, goesOnClearing, howMany, inBrackets, isForScene, isLeftAlone, isNamedIn, isNobody, isPlayer, isRole, looksWide, meansThem, nicknameIn, noesIn, points, saysAll, saysHome, saysMany, saysOneHome, staysOutOfScene, wantsCleared, wantsNew, wantsSeveral, withoutNames } from "./words";
@@ -389,6 +391,47 @@ export const AGE_TOOL: ToolDefinition = tool(
   [],
 );
 
+const BESIDE_PARTS = {
+  outfits: {
+    type: "array",
+    description: "Clothes under a name, to put on in any story.",
+    items: {
+      type: "object",
+      properties: { name: TEXT, wears: { type: "string", description: "All of it, such as grey cloak, boots (open), gloves (off)." }, remove: { type: "boolean" } },
+      required: ["name"],
+    },
+  },
+  starts: {
+    type: "array",
+    description: "What is true of them when a story begins.",
+    items: {
+      type: "object",
+      properties: {
+        line: { type: "string", description: "wears, doing, feeling (a mood in a word or two), carries, wound, or any other name." },
+        now: { type: "string", description: "In a few words. After wears all their clothes, such as grey cloak, wet boots, belt knife (hidden, secret)." },
+        secret: { type: "boolean", description: "Only they and the narrator know it." },
+        remove: { type: "boolean" },
+      },
+      required: ["line"],
+    },
+  },
+};
+
+/** Only offered once a character is in play. */
+export const MORE_TOOL: ToolDefinition = tool(
+  "more_of_them",
+  "What a character or persona has beside their sections: outfits, how they begin each new story, how much they say, how important they are, and tags. A wish about one of these belongs here, and never in a section such as Appearance or Background. Read them first, and give only what changes. The person sees a draft and keeps or throws away each part.",
+  {
+    ref: { type: "string", description: "Of the character or persona, or of your draft of one." },
+    ...BESIDE_PARTS,
+    says: { type: "string", enum: ["few_words", "usual", "talkative"] },
+    speaks_up: { type: "integer", description: "How often they speak up unasked, 0 to 100." },
+    importance: { type: "string", enum: [...importances] },
+    tags: { type: "array", items: TEXT, description: "All of them, also those that stay." },
+  },
+  ["ref"],
+);
+
 /** Only offered when the person's own words ask about such a text. */
 export const TELLS_TOOL: ToolDefinition = tool(
   "own_words",
@@ -406,6 +449,14 @@ const withNicknames = (one: ToolDefinition): ToolDefinition => {
   if (one.name !== "draft") return one;
   const { properties, ...rest } = one.parameters as { properties: object };
   return { ...one, parameters: { ...rest, properties: { ...properties, nicknames: { type: "array", items: TEXT, description: NICKNAMES } } } } as ToolDefinition;
+};
+
+/** Somebody new has these from the start if the person's words speak of them. Their draft is the
+ * whole answer, so nothing would come after it. */
+const withOutfits = (one: ToolDefinition): ToolDefinition => {
+  if (one.name !== "draft") return one;
+  const { properties, ...rest } = one.parameters as { properties: object };
+  return { ...one, parameters: { ...rest, properties: { ...properties, ...BESIDE_PARTS } } } as ToolDefinition;
 };
 
 const problem = (text: string) => ({ problem: text });
@@ -1208,6 +1259,8 @@ export class Desk {
         return this.map(wanted, service);
       case "correct":
         return this.correct(wanted, service);
+      case "more_of_them":
+        return this.moreOfThem(wanted, service);
       case "voice":
         return this.voice(wanted, service);
       case "ages":
@@ -1230,14 +1283,41 @@ export class Desk {
   get tools(): readonly ToolDefinition[] {
     const story = this.home !== undefined && this.options.things.get(this.home);
     return [
-      ...TOOLS.filter(({ name }) => !this.makesNew || this.clears || !LOOKING.includes(name)).map((one) => (this.givesNickname ? withNicknames(one) : one)),
+      ...TOOLS.filter(({ name }) => !this.makesNew || this.clears || !LOOKING.includes(name)).map((one) => (this.givesNickname ? withNicknames(one) : one))
+        .map((one) => (isAboutBeside(this.words) && (this.makesNew || !this.hasSomebody) ? withOutfits(one) : one)),
       ...(this.clears ? [CLEAR_TOOL] : []),
       ...(this.options.map()?.canChange ? [MAP_TOOL] : []),
       ...(story ? [CORRECT_TOOL] : []),
+      ...(this.hasSomebody ? [MORE_TOOL] : []),
       ...(this.options.voicings.source ? [VOICE_TOOL] : []),
       ...(this.mayLackAges ? [AGE_TOOL] : []),
       ...(this.asksOf.any ? [TELLS_TOOL] : []),
     ];
+  }
+
+  /** Whether a character is in play: on the open page, found, read or drafted. That
+   * the person wrote a name is not enough: the tool would tell that they have somebody of it. */
+  private get hasSomebody(): boolean {
+    const { things, drafts } = this.options;
+    const isOne = (thing: Thing | undefined) => !!thing && !this.isSpoiler(thing) && isPerson(thing);
+    return (
+      // Also where everybody is hidden, or it would tell that.
+      !!this.placeOn(this.screen) ||
+      drafts.all.some(({ collection }) => collection === "character" || collection === "persona") ||
+      [...this.sources.values()].some(isOne) ||
+      [...this.inFront].some((id) => isOne(things.get(id)))
+    );
+  }
+
+  /** Drafts what stands beside the texts of somebody. The rules are those of every draft. */
+  private moreOfThem(wanted: Record<string, unknown>, service: ServiceRef): Promise<object> | object {
+    const { things, drafts } = this.options;
+    const said = textIn(wanted.ref)?.trim() ?? "";
+    if (!besideIn(wanted).length) return notDrafted("Say what to change, each part with its text.");
+    const known = this.refs.has(said) || drafts.byRef(said) ? undefined : things.get(this.called(said) ?? "");
+    const ref = known ? this.refOf(known) : (drafts.byRef(said) ?? drafts.named("character", said) ?? drafts.named("persona", said))?.ref ?? said;
+    const { outfits, starts, says, speaks_up, importance, tags } = wanted;
+    return this.draft({ ref, outfits, starts, says, speaks_up, importance, tags }, service);
   }
 
   // The map
@@ -1468,7 +1548,7 @@ export class Desk {
       if (this.isSpoiler(thing)) return problem("It is not there any more.");
     }
     const part = thing.collection === "chat" && this.partOf(thing, wanted);
-    const pages = part ? await part : await this.pagesOf(thing, service);
+    const pages = part ? await part : await this.pagesOf(thing, service, !!home);
     if (!pages) return problem(NOT_OPEN);
     if (letsIn && isPlace(place) && this.mayGoTo(place, service)) this.letIn(place, service);
     this.opened.add(id);
@@ -2073,7 +2153,7 @@ export class Desk {
         this.take(thing);
         this.takeOwn(place, own);
         this.agesTold.add(this.placeOf(thing.id, place.id));
-        const [about = ""] = (await this.pagesOf(thing, service)) ?? [];
+        const [about = ""] = (await this.pagesOf(thing, service, !!home)) ?? [];
         people.push({ ...this.lineOf(thing), about: about.slice(0, LONGEST_ABOUT) });
       }
       return { ...(give.length ? notDrafted("Look at what is written about them, then give the ages again.") : {}), people };
@@ -2325,8 +2405,11 @@ export class Desk {
     const fitting = adds ? onlyAdded(texts, draft, now.content, adds) : texts;
     // Not before it is written, or nobody could answer again after an answer that broke off.
     if (adds?.isWho && (fitting.opening || fitting.sections.length)) draft.knowsYou = true;
-    const unfit = drafts.fill(draft, now.content, { ...fitting, cast: adds?.isWho ? [] : cast }, known?.content);
-    const problems = [...unknown, ...(isUnread && unfit.length ? [NOT_ALL_FITS] : unfit)];
+    // Nor would the list of drafts, by what is on it: a part shows only where it changes something.
+    const isBlind = isUnread && (!!fitting.beside?.length || !!fitting.traits?.some(({ off }) => off));
+    const seen = isBlind ? { ...fitting, beside: [], traits: fitting.traits?.filter(({ off }) => !off) ?? [] } : fitting;
+    const unfit = drafts.fill(draft, now.content, { ...seen, cast: adds?.isWho ? [] : cast }, known?.content);
+    const problems = [...unknown, ...(isBlind || (isUnread && unfit.length) ? [NOT_ALL_FITS] : unfit)];
     if (names.some(({ how }) => !how)) problems.push("Give only nicknames that the person wrote themselves.");
     if (names.some(({ how }) => how === "hidden")) problems.push("Everybody hears a nickname. A secret or false name belongs in “Secrets”.");
     const happening = this.happens(draft, events, service);
@@ -2504,7 +2587,7 @@ export class Desk {
     });
   }
 
-  private async pagesOf(thing: Thing, service: ServiceRef): Promise<string[] | undefined> {
+  private async pagesOf(thing: Thing, service: ServiceRef, isInStory = false): Promise<string[] | undefined> {
     const { things } = this.options;
     const story = thing.collection === "chat" ? await things.inStory(thing.content) : undefined;
     if (thing.collection === "chat" && !story) return undefined;
@@ -2525,6 +2608,7 @@ export class Desk {
       for (const { title, text } of content.voice?.openings ?? []) {
         parts.push(`## Opening ${title}\n${text}`);
       }
+      if (isPerson(thing)) parts.push(...besideForAi(content, { isPersona: thing.collection === "persona", isInStory }));
       const { any } = content.usage.words;
       if (any.length) parts.push(`## Trigger words\n${any.join(", ")}`);
     }
@@ -2674,6 +2758,7 @@ export function wantedIn(wanted: Record<string, unknown>): Wanted {
     sections: list(wanted.sections).flatMap(titled),
     opening: titled(wanted.opening)[0],
     traits: list(wanted.traits).flatMap((one) => (typeof one === "string" ? [traitIn(one)] : [])),
+    beside: besideIn(wanted),
   };
 }
 

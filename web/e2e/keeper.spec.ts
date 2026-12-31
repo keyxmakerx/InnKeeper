@@ -430,6 +430,43 @@ for (const size of ["computer", "phone"] as const) {
     await expect(page.locator("main")).toContainText("Ida Vance");
   });
 
+  test(`outfits and a beginning are drafted beside what stands there, and kept, on a ${size}`, async ({ page }) => {
+    await page.setViewportSize(sizes[size]);
+    await enter(page);
+    await page.evaluate(() => (location.hash = "#/collection"));
+    await button(page, "Ask Keeper").click();
+    ai.moves = [
+      { draft: { kind: "character", name: "Ida Vance", age: 34, line: "Mends clocks by the canal.", ...whole, outfits: [{ name: "Rainy nights", wears: "oilskin coat" }] } },
+    ];
+    await ask(page, "Make me somebody who mends clocks, with an outfit for rainy nights");
+    await expect(panel(page).getByRole("region", { name: "Draft: Ida Vance" })).toContainText("Outfit: Rainy nights");
+    ai.moves = [
+      { more_of_them: { ref: "draft-1", outfits: [{ name: "Rainy nights", wears: "oilskin coat, tall boots (open)" }], starts: [{ line: "wears", now: "wool jumper, wet boots" }, { line: "carries", now: "a brass key" }], says: "few_words" } },
+      "Here she is.",
+    ];
+    await ask(page, "Give her tall boots with it, and a brass key when she starts");
+    const card = panel(page).getByRole("region", { name: "Draft: Ida Vance" });
+    await expect(card).toContainText("oilskin coat, tall boots (open)");
+    await expect(card).toContainText("Begins: Carries");
+    await expectAccessible(page);
+    if (process.env.PICTURES) {
+      await card.getByText("Outfit: Rainy nights").scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `${process.env.PICTURES}/beside-card-${size}.png` });
+    }
+    await card.getByRole("button", { name: "Keep all", exact: true }).click();
+    await card.getByRole("link", { name: "Open it" }).click();
+    const starts = page.getByRole("article", { name: /begins a story$/ });
+    await expect(starts).toContainText("wet boots");
+    await expect(starts).toContainText("a brass key");
+    // The other usual lines wait there to be filled in.
+    await expect(starts.getByText("Nothing yet")).toHaveCount(3);
+    await expect(page.locator("main")).toContainText("Rainy nights");
+    if (process.env.PICTURES) {
+      await page.getByRole("heading", { name: "Outfits" }).evaluate((one) => one.scrollIntoView());
+      await page.screenshot({ path: `${process.env.PICTURES}/beside-page-${size}.png` });
+    }
+  });
+
   test(`a Personality that was a hint says so when Keeper writes it again, on a ${size}`, async ({ page }) => {
     await page.setViewportSize(sizes[size]);
     await enter(page);
