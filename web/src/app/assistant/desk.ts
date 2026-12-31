@@ -20,7 +20,7 @@ import type { MapPlaceOf } from "./formap";
 import { pageOf } from "./sights.svelte";
 import { collectionOf, isThrownAway, labelOf, type Draft, type DraftedTie, type Drafts, isNewKind, isSame, NEW_KINDS, type NewKind, type Wanted } from "./drafts.svelte";
 import { isTopic, TOPICS } from "./help";
-import { agesOf } from "./played";
+import { playedWith } from "./played";
 import { isAboutTies, isTooYoung, tieText, tiesForAi, tiesIn } from "./tied";
 import { bondOf, sortByWord, suggested, WHOEVER_PLAYS } from "../characters/ties";
 import type { Reader } from "../../protocol/Reader";
@@ -635,6 +635,9 @@ export class Desk {
   makesNew = false;
   /** Drafted before the person wrote last. */
   private older: ReadonlySet<Draft> = new Set();
+  /** Who is hidden here, looked up before something is drafted: a card that is still being
+   * written jumps if anything waits in between. */
+  private isHidden = (thing: Thing): boolean => this.isSpoiler(thing);
   /** What somebody who is not written yet will say of somebody who is. */
   private untied: Untied[] = [];
   /** The new people of the last answer that had some, for “a scene with them”. */
@@ -2123,6 +2126,7 @@ export class Desk {
     // What was kept a moment ago may still be on its way.
     await drafts.settled();
     await things.ready();
+    this.isHidden = await this.hiddenHere();
     const page = this.pageFor(wanted);
     if (page) return this.fill(page, wanted, service);
     const ref = typeof wanted.ref === "string" ? wanted.ref : "";
@@ -2930,6 +2934,7 @@ export class Desk {
     const { drafts } = this.options;
     if (!isNewKind(kind)) return false;
     await this.options.things.ready();
+    this.isHidden = await this.hiddenHere();
     const page = this.pageFor(wanted);
     if (page) return "draft" in (await this.fill(page, wanted, service));
     const name = tidy(wantedIn(wanted)).name?.trim();
@@ -3002,7 +3007,10 @@ export class Desk {
     // Not before it is written, or nobody could answer again after an answer that broke off.
     if (adds?.isWho && (fitting.opening || fitting.sections.length)) draft.knowsYou = true;
     // Nor would the list of drafts, by what is on it: a part shows only where it changes something.
-    const { ties: tied, others, unfit: untied } = await this.tiesOf(draft, wanted.ties, service, all.name, all.age);
+    const home = draft.only && things.get(draft.only.id);
+    const story = home?.collection === "chat" ? await things.inStory(home.content) : undefined;
+    const played = tiesIn(wanted.ties).some(({ who }) => isPlayer(who)) ? this.agesPlayed(draft, service) : [];
+    const { ties: tied, others, unfit: untied } = this.tiesOf(draft, wanted.ties, service, all.name, all.age, story, played);
     const ties = !adds ? tied : adds.isWho || adds.only ? [] : tied.filter(({ to, title }) => !standing(now.content, { what: "tie", title, ...(to ? { to } : {}) } as Field) && !draft.fields.some((one) => one.what === "tie" && one.state !== "gone" && (to ? one.to === to : isSame(one.title, title))));
     const isBlind = isUnread && (!!fitting.beside?.length || (!adds?.isWho && !adds?.only && !!tied.length) || !!fitting.traits?.some(({ off }) => off));
     const seen = isBlind ? { ...fitting, beside: [], traits: fitting.traits?.filter(({ off }) => !off) ?? [] } : fitting;
@@ -3124,21 +3132,14 @@ export class Desk {
    * Whom the connections in an answer lead to. A name that it was never told of, or that leads to
    * somebody it may not read, stays a name, and it hears nothing of that.
    */
-  private async tiesOf(draft: Draft, wanted: unknown, service: ServiceRef, called = draft.nameForAi, aged?: string): Promise<{ ties: DraftedTie[]; others: TiedBack[]; unfit: string[] }> {
+  private tiesOf(draft: Draft, wanted: unknown, service: ServiceRef, called = draft.nameForAi, aged?: string, story?: InStory, played: readonly (number | null)[] = []): { ties: DraftedTie[]; others: TiedBack[]; unfit: string[] } {
     const { things, drafts } = this.options;
-    const isHidden = await this.hiddenHere();
+    const { isHidden } = this;
     // The age can come with the same answer.
     const ownAge = aged !== undefined && /^\d+$/.test(aged.trim()) ? Number(aged) : this.ageToldOf(draft, service);
     const [ties, others, unfit]: [DraftedTie[], TiedBack[], string[]] = [[], [], []];
     const all = tiesIn(wanted);
-    // Of whom it may not read it hears nothing. The press on Keep looks at everybody.
-    const played = all.some(({ who }) => isPlayer(who))
-      ? (await agesOf(things, drafts, draft)).flatMap(({ id }) => {
-          const thing = things.get(id);
-          const one = drafts.all.find((other) => other.id === id) ?? thing;
-          return one && !(thing && (isHidden(thing) || this.isLeftAlone(thing))) ? [this.ageToldOf(one, service)] : [];
-        })
-      : [];
+    const ageHere = (one?: object): number | null => (one && "age" in one ? (one as Pick<Piece, "age">).age : null);
     // What was said of them before they were written.
     const waiting = this.untied.filter(({ name, from }) => from !== draft && draft.isNew && (isSame(name, called) || drafts.named(draft.kind!, name) === draft));
     this.untied = this.untied.filter((one) => !waiting.includes(one) && drafts.all.includes(one.from));
@@ -3151,16 +3152,20 @@ export class Desk {
         unfit.push("A home needs the name of the place in who.");
         continue;
       }
-      const thing = id === undefined ? undefined : things.get(id);
-      const mayRead = !thing || (!isHidden(thing) && !this.isLeftAlone(thing) && this.mayGoTo(thing, service));
+      const known = id === undefined ? undefined : things.get(id);
+      // Whoever is in the story counts as they are there, also in what they are called.
+      const isHere = !!known && !!draft.only && known.collection !== "lorebook" && things.isUsedIn(known, draft.only.id);
+      const piece = isHere ? story?.piece(known.id) : undefined;
+      const thing = isHere ? piece && ({ ...known, name: piece.name, content: piece } as Thing) : known;
+      const mayRead = !known || (!!thing && !isHidden(known) && [known, thing].every((one) => !this.isSpoiler(one) && !this.isLeftAlone(one)) && this.mayGoTo(thing, service));
       const collection = drafted?.collection ?? thing?.collection;
       const isFound = id !== undefined && mayRead && (collection === "character" || collection === "persona" || collection === "lore");
       if (!isFound && !isYou && /^\p{L}+-\d{1,3}$/u.test(one.who)) {
         unfit.push(`No ref ${one.who} that a tie could lead to. Give a name, or search first.`);
         continue;
       }
-      const title = isYou ? WHOEVER_PLAYS : isFound ? (drafted?.nameForAi ?? thing!.name) : one.who;
-      const ages = [ownAge, ...(isFound ? [this.ageToldOf(drafted ?? thing!, service)] : isYou ? played : [])].map((age) => ({ age }));
+      const title = isYou ? WHOEVER_PLAYS : isFound ? ((drafted?.isNew ? undefined : thing?.name) ?? drafted?.nameForAi ?? thing!.name) : one.who;
+      const ages = [ownAge, ...(isFound ? [this.ageToldOf(drafted ?? thing!, service), ageHere(piece)] : isYou ? played : []), ageHere(draft.only && draft.start)].map((age) => ({ age }));
       if (!one.off && isTooYoung(one, ages)) {
         unfit.push(`No tie of love to “${inBrackets(one.who)}”: one of the two is under 18.`);
         continue;
@@ -3181,6 +3186,16 @@ export class Desk {
       ties.push({ to: from.id, title: from.nameForAi, text: tieText(back), ...(knows ? { reader: knows } : {}) });
     }
     return { ties, others, unfit };
+  }
+
+  /** Of whom it may not read it hears nothing. The press on Keep looks at everybody. */
+  private agesPlayed(draft: Draft, service: ServiceRef): (number | null)[] {
+    const { things, drafts } = this.options;
+    return playedWith(things, drafts, draft).ids.flatMap((id) => {
+      const thing = things.get(id);
+      const one = drafts.all.find((other) => other.id === id) ?? thing;
+      return one && !(thing && (this.isHidden(thing) || this.isLeftAlone(thing))) ? [this.ageToldOf(one, service)] : [];
+    });
   }
 
   /** What the person wrote on a card is told to no AI, an age neither. */

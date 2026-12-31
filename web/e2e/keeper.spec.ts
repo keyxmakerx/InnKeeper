@@ -695,7 +695,7 @@ for (const size of ["computer", "phone"] as const) {
       { title: "Event 1: The bell", text: "The bell rings, and nobody is near the rope." },
       { title: "Event 2: The boat", text: "An empty boat drifts in with a lamp that still burns." },
     ];
-    const [wren, tolly, hesper] = names.map((name) => ({ kind: "character", name, age: 40, line: "Works on the quay.", ...whole }));
+    const [wren, tolly, hesper] = names.map((name) => ({ kind: "character", name, age: 40, line: "Works on the quay.", ...whole, ties: [{ who: "{{user}}", what: "neighbour" }] }));
     let end = () => {};
     ai.beforeEnd = () => new Promise((resolve) => (end = resolve));
     ai.moves = [{ draft: { kind: "scene", name: "The Quay", sections, cast: names }, "draft#2": wren!, "draft#3": tolly!, "draft#4": hesper! }];

@@ -72,6 +72,8 @@ export interface Field {
   isSecret?: boolean;
   /** Whom or what a connection leads to. Without it, it is a name alone. */
   to?: string;
+  /** Somebody new whom it will lead to once they are kept. Until then it is saved as a name. */
+  waitsFor?: string;
   /** Lore that goes with them because of it. */
   links?: boolean;
   /** What whoever it leads to is called now. Only while it is being saved. */

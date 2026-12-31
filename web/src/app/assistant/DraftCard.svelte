@@ -74,12 +74,12 @@
       const { id, reader, known, before, text, state, voicing, off, what, aging, own } = one;
       return {
         id,
-        name: what === "tie" && one.to ? labelOf({ what, title: talk.drafts.all.find(({ id }) => id === one.to)?.title || one.title }) : labelOf(one),
+        name: what === "tie" && (one.to || one.waitsFor) ? labelOf({ what, title: talk.drafts.all.find(({ id }) => id === (one.to ?? one.waitsFor))?.title || one.title }) : labelOf(one),
         text,
         ...(before ? { before } : {}),
         ...(reader ? { reader: readerNames[reader] } : {}),
         ...(known ? { known } : {}),
-        ...(what === "tie" && !one.to && one.title !== WHOEVER_PLAYS ? { hint: "They have no page, so only the name stands there" } : {}),
+        ...(what === "tie" && !one.to && !one.waitsFor && one.title !== WHOEVER_PLAYS ? { hint: "They have no page, so only the name stands there" } : {}),
         ...(aging?.isGuess && !own ? { hint: "Nothing says how old they are, this is a guess" } : {}),
         ...(state ? { state } : {}),
         ...(voicing || off || what === "moods" ? { fixed: true } : {}),

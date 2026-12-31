@@ -7,6 +7,7 @@ import { newTie, WHOEVER_PLAYS } from "../characters/ties";
 import { openRoleplay } from "../../engine/saved";
 import { newPersona } from "../characters/personas";
 import { emptyBook } from "../characters/records";
+import { Story } from "../chat/story.svelte";
 import { loadVault } from "../data/testing";
 import type { Screen } from "../shell/address";
 import { type Draft, labelOf } from "./drafts.svelte";
@@ -127,9 +128,64 @@ test("a connection that is kept as a name leads to them once they are written", 
   await say("Now make her brother Tomas too", { draft: whole("Tomas") }, "Here.");
   await talk.drafts.settled();
   const tomas = draftOf("Tomas");
+  // Until he is kept it would lead to nobody.
+  expect(await tiesIn_(mara.id)).toMatchObject([{ to: null, name: "Tomas" }]);
+  await talk.drafts.keepAll(tomas);
+  await talk.drafts.settled();
   expect(await tiesIn_(mara.id)).toMatchObject([{ to: tomas.id, name: "Tomas" }]);
   // The app knows what a brother's sister or brother is.
   expect(partsOf(tomas)).toEqual([["Connection: Mara", "", "sibling"]]);
+});
+
+test("a connection to somebody new who is never kept stays a name", async () => {
+  await say("Make a scene at a fair with two people", { draft: fair, "draft#2": whole("Mara Quill", { ties: [{ who: "Tomas Reed", what: "brother", back: "sister" }] }), "draft#3": whole("Tomas Reed") });
+  const [mara, tomas] = [draftOf("Mara Quill"), draftOf("Tomas Reed")];
+  // What the person calls him on the card is not told by it.
+  talk.drafts.change(tomas, tomas.fields.find(({ what }) => what === "name")!.id, "Tomas Lind");
+  await talk.drafts.keepAll(mara);
+  expect(await tiesIn_(mara.id)).toMatchObject([{ to: null, name: "Tomas Reed" }]);
+  await say("Thanks", "You are welcome.");
+  expect(sent()).not.toContain("Lind");
+  for (const { id } of tomas.fields) talk.drafts.throwAway(tomas, id);
+  await talk.drafts.settled();
+  expect(await tiesIn_(mara.id)).toMatchObject([{ to: null, name: "Tomas Reed" }]);
+  await talk.drafts.undo(mara, mara.fields.find(({ what }) => what === "tie")!.id);
+  expect(await tiesIn_(mara.id)).toEqual([]);
+});
+
+test("a kept word about love does not lead to somebody who turns out to be under 18", async () => {
+  await say("Make Mara, whose husband is Pip", { draft: whole("Mara", { ties: [{ who: "Pip", what: "husband" }] }) }, "Here.");
+  await talk.drafts.keepAll(draftOf("Mara"));
+  await say("Now make Pip too", { draft: whole("Pip") }, "Here.");
+  const pip = draftOf("Pip");
+  // The person changes the age on the card, after the AI wrote it.
+  talk.drafts.change(pip, pip.fields.find(({ what }) => what === "age")!.id, "15");
+  await talk.drafts.keepAll(pip);
+  await talk.drafts.settled();
+  expect(await tiesIn_(draftOf("Mara").id)).toMatchObject([{ to: null, name: "Pip" }]);
+});
+
+test("in a story they are called and as old as they are there", async () => {
+  const [marta, ravel, pip] = [add("Marta"), add("Lord Ravel"), add("Pip")];
+  const persona = newPersona("Robin", "");
+  store.put("persona", persona);
+  const saved = openRoleplay(JSON.stringify({ id: crypto.randomUUID(), name: "Fog", personas: [{ id: persona.id, kind: "persona" }], playing: persona.id, narrator: { style: "voices_everyone" }, seed: 1, readers: [{ own: HOME }], cast: [marta, ravel, pip].map(({ id }) => ({ piece: id, place: "stage" })) }));
+  store.put("chat", saved);
+  const open = new Story(store.data, saved.id);
+  await open.open();
+  await open.changeHere(ravel.id, (now) => ({ ...now, name: "Grey Stranger" }));
+  await open.changeHere(pip.id, (now) => ({ ...now, age: 15 }));
+  open.close();
+  screen = { name: "write", story: saved.id };
+  await say("Make Grey Stranger a friend of Marta, and Pip her husband", { read: { ref: "story-1" } }, { read: { ref: "story-2" } }, read("marta"), read("grey stranger"), read("pip"),
+    { more_of_them: { ref: "Marta", ties: [{ who: "character-3", what: "friend" }] } }, { more_of_them: { ref: "Marta", ties: [{ who: "Pip", what: "husband" }] } }, "Here.");
+  expect(partsOf(draftOf("Marta"))).toEqual([["Connection: Grey Stranger", "", "friend"]]);
+  expect(JSON.stringify(ai.results)).toContain("under 18");
+  expect(sent()).not.toContain("Ravel");
+  await talk.drafts.keepAll(draftOf("Marta"));
+  const own = JSON.stringify(await store.list("own", saved.id));
+  expect(own).toContain('"name":"Grey Stranger","what":"friend"');
+  expect(own).not.toContain('"name":"Lord Ravel","what"');
 });
 
 test("nobody hidden is told by what somebody else says of them, and a tie for no AI is never spoken of", async () => {

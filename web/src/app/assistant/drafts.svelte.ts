@@ -824,44 +824,62 @@ export class Drafts {
     const all = new Map<string, { field: Field; ages: readonly Omit<Age, "id">[] }>();
     for (const part of parts) {
       if (part.what !== "tie") continue;
-      if (!part.to) {
+      const to = part.to ?? part.waitsFor;
+      if (!to) {
         all.set(part.id, { field: part, ages: part.title === WHOEVER_PLAYS ? await this.agesOf(draft) : [] });
         continue;
       }
-      const other = this.all.find((one) => one.id === part.to && !one.only) ?? this.all.find(({ id }) => id === part.to);
-      if (other?.isNew && !other.exists && isThrownAway(other)) {
-        // Nobody will be there, so the name stands alone.
-        const { to: _, ...alone } = part;
-        this.set(draft, part.id, ({ to: _, ...one }) => one);
-        all.set(part.id, { field: alone, ages: [{ age: ageOn(other) }] });
+      const other = this.all.find((one) => one.id === to && !one.only) ?? this.all.find(({ id }) => id === to);
+      if (other?.isNew && !other.exists) {
+        // They may never be kept, and then it would lead nowhere. So for now the name stands alone.
+        const alone = ({ to: _, links: __, waitsFor: ___, ...one }: Field): Field => ({ ...one, ...(isThrownAway(other) ? {} : { waitsFor: other.id }) });
+        this.set(draft, part.id, alone);
+        all.set(part.id, { field: alone(part), ages: [{ age: ageOn(other) }] });
         continue;
       }
-      const item = !(other?.isNew && !other.exists) ? await this.data.get(part.to).catch(() => undefined) : undefined;
+      const item = await this.data.get(to).catch(() => undefined);
       const there = (item?.state === "open" ? item.content : other?.start) as Partial<Piece> | undefined;
-      const called = other?.isNew && !other.exists ? other.title : there?.name;
-      all.set(part.id, { field: { ...part, ...(called ? { called } : {}) }, ages: [{ age: other ? ageOn(other) : null }, { age: there?.age ?? null }, ...(await this.agesOf(draft, part.to))] });
+      // In a story they can have another name.
+      const called = (draft.only && (await this.nameIn(draft.only.id, to))) || there?.name;
+      all.set(part.id, { field: { ...part, ...(called ? { called } : {}) }, ages: [{ age: other ? ageOn(other) : null }, { age: there?.age ?? null }, ...(await this.agesOf(draft, to))] });
     }
     return all;
   }
 
-  /** Somebody has a page now, so the connections that had only their name lead there. */
+  private async nameIn(id: string, piece: string): Promise<string | undefined> {
+    const story = new Story(this.data, id);
+    try {
+      await story.open();
+      if (story.state !== "open" || story.unsure) throw new NotApplied("gone");
+      return story.pieceHere(piece)?.name;
+    } finally {
+      story.close();
+    }
+  }
+
+  /** The connections that had only their name lead to somebody new. Those that are saved already
+   * do so once the person has kept them, or they would lead to nobody. */
   lead(one: Draft): void {
     if (!one.isNew || one.kind === null || !["character", "persona", "place"].includes(one.kind!)) return;
     for (const draft of this.all) {
       if (draft === one) continue;
-      for (const { id, what, to, title, text, state, off, home } of draft.fields) {
-        if (what !== "tie" || to || off || title === WHOEVER_PLAYS || this.named(one.kind!, title) !== one) continue;
+      for (const { id, what, to, title, state, off, home, waitsFor } of draft.fields) {
+        if (what !== "tie" || to || off || title === WHOEVER_PLAYS || (waitsFor ? waitsFor !== one.id : this.named(one.kind!, title) !== one)) continue;
+        if (state === "kept" && !one.exists) continue;
         const isLore = one.collection === "lore";
-        // What was kept under a name alone stays with the name, if it is not for them.
-        const says = state === "kept" ? tieIn(text) : undefined;
-        if (says && isTooYoung(says, [{ age: ageOn(one) }])) continue;
-        this.set(draft, id, (field) => ({ ...field, to: one.id, ...(isLore ? { links: true } : {}) }));
-        if (state !== "kept") continue;
+        const leads = () => this.set(draft, id, ({ waitsFor: _, ...field }) => ({ ...field, to: one.id, ...(isLore ? { links: true } : {}) }));
+        if (state !== "kept") {
+          leads();
+          continue;
+        }
         const change = (now: Content): Content => {
           const piece = pieceOf(now);
-          if (!piece) return now;
+          const tie = piece?.ties?.find((tie) => tie.id === (home ?? id) && tie.to === null);
+          // What was kept under a name alone stays with the name, if it is not for them.
+          if (!piece || !tie || isTooYoung(tie, [piece, { age: ageOn(one) }])) return now;
+          leads();
           const links = isLore && !piece.links.includes(one.id) ? [...piece.links, one.id] : piece.links;
-          return { ...piece, links, ties: (piece.ties ?? []).map((tie) => (tie.id === (home ?? id) && tie.to === null ? { ...tie, to: one.id } : tie)) };
+          return { ...piece, links, ties: piece.ties!.map((it) => (it === tie ? { ...it, to: one.id, name: it.name === title ? one.title : it.name } : it)) };
         };
         void this.inQueue(draft, async () => {
           if (draft.only) await this.changeIn(draft.only.id, draft.id, change);
@@ -902,6 +920,7 @@ export class Drafts {
       }
       return keep(content, tie?.field ?? part);
     }, now), undefined, async () => void (ties = await this.whoIsMeant(draft, parts)));
+    if (draft.isNew && draft.exists) this.lead(draft);
     // They come with the scene, as its card says. After a stranger's text each needs a look.
     if (isFirst && draft.exists) for (const one of this.eventsOn(draft)) if (!one.careful && !draft.careful) await this.keepAll(one);
   }
