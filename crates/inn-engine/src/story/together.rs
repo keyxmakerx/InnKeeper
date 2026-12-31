@@ -483,6 +483,7 @@ pub fn cast_of(
         drafted_from_private: _,
         drafted_from_outside: _,
         for_story: _,
+        left_empty: _,
         // Not even that there are any.
         limits: _,
         wishes: _,
@@ -805,6 +806,7 @@ pub fn persona_to_send(piece: &Piece, picture: Option<Uuid>) -> PlayerPersona {
         drafted_from_private: _,
         drafted_from_outside: _,
         for_story: _,
+        left_empty: _,
         // Not even that there are any.
         limits: _,
         wishes: _,

@@ -1350,6 +1350,7 @@ mod tests {
             piece.drafted_from_private = true;
             piece.drafted_from_outside = true;
             piece.for_story = true;
+            piece.left_empty = vec![EmptyPart::Age];
         }
         for (plain, marked) in [
             (make(&plain, all), make(&marked, all)),
@@ -1357,7 +1358,12 @@ mod tests {
         ] {
             let marked = serde_json::to_string(&marked).unwrap();
             assert_eq!(serde_json::to_string(&plain).unwrap(), marked);
-            for mark in ["drafted_from_private", "drafted_from_outside", "for_story"] {
+            for mark in [
+                "drafted_from_private",
+                "drafted_from_outside",
+                "for_story",
+                "left_empty",
+            ] {
                 assert!(!marked.contains(mark));
             }
         }

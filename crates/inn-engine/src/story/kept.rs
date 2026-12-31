@@ -254,6 +254,7 @@ fn bare(piece: &Piece) -> Piece {
         drafted_from_private: _,
         drafted_from_outside: _,
         for_story: _,
+        left_empty: _,
         plan,
         // What a player wishes and does not want is nobody else's, and no file brings
         // any in.
@@ -292,6 +293,7 @@ fn bare(piece: &Piece) -> Piece {
         drafted_from_private: false,
         drafted_from_outside: false,
         for_story: false,
+        left_empty: Vec::new(),
         plan,
         limits: Vec::new(),
         wishes: Vec::new(),

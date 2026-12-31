@@ -97,6 +97,11 @@ pub struct Piece {
     /// this, and no AI is told.
     #[serde(default)]
     pub for_story: bool,
+    /// Parts that the user wants to stay empty, so that the assistant does not offer to
+    /// fill them again. It goes as [`Piece::for_story`] goes, and leaves as little.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<EmptyPart>>", optional)]
+    pub left_empty: Vec<EmptyPart>,
     /// Present on events.
     #[serde(default)]
     pub plan: Option<Plan<Uuid>>,
@@ -113,6 +118,21 @@ pub struct Piece {
     #[serde(default)]
     #[ts(type = "Record<string, unknown>")]
     pub kept: Private<Map<String, Value>>,
+}
+
+/// A part of a character that can be empty.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum EmptyPart {
+    Line,
+    Age,
+    Profile,
+    Personality,
+    Appearance,
+    Background,
+    WayOfTalking,
+    Examples,
 }
 
 /// Something that a player would like to happen without having asked for it.

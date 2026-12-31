@@ -2331,6 +2331,11 @@ same assistant with the open card in view.
     several, the model hears nothing of them;
   - a wish for a map that means the story takes along the newest messages and what is
     remembered, without what is covered;
+  - what is empty on a page is found by plain code, and no model is asked until the
+    person presses "Fill in". Whoever is hidden from the person is not named there, a
+    section that no AI may read counts as filled, and only what is empty can change.
+    "Not now" stands as `left_empty` on the original. No model is told of it, and it
+    leaves with no share, publication, copy or file;
   - a draft shows every changed field in full, with invisible characters
     revealed. A long one is a list of titles, first words and readers that opens,
     with one press for all of it. After reading library text nothing is folded, and

@@ -467,6 +467,47 @@ for (const size of ["computer", "phone"] as const) {
     }
   });
 
+  test(`what is empty on a page is said, filled in on a press, or left empty for good, on a ${size}`, async ({ page }) => {
+    await page.setViewportSize(sizes[size]);
+    await enter(page);
+    await page.evaluate(() => (location.hash = "#/collection"));
+    await button(page, "Ask Keeper").click();
+    ai.moves = [{ draft: { kind: "character", name: "Ida Vance", age: 34, line: "Mends clocks by the canal.", ...whole } }];
+    await ask(page, "Make me somebody who mends clocks");
+    const card = panel(page).getByRole("region", { name: "Draft: Ida Vance" });
+    await card.getByRole("button", { name: "Open all" }).click();
+    for (const part of ["Personality", "Appearance"]) await card.getByRole("button", { name: `Throw away ${part}` }).click();
+    await card.getByRole("button", { name: "Keep the rest" }).click();
+    await card.getByRole("link", { name: "Open it" }).click();
+    if (size === "phone") await button(page, "Ask Keeper").click();
+    const line = panel(page).getByRole("group", { name: "What is still empty" });
+    // They just said no to these.
+    await expect(panel(page).getByText("What is missing here?")).toBeVisible();
+    await expect(line).toHaveCount(0);
+    await panel(page).getByRole("button", { name: "Start over" }).click();
+    await expect(line).toContainText("Ida Vance has no Personality and no Appearance yet.");
+    await expectAccessible(page);
+    if (process.env.PICTURES) {
+      await line.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `${process.env.PICTURES}/missing-line-${size}.png` });
+    }
+    const before = ai.asked.length;
+    ai.moves = [{ draft: { ref: "character-1", line: "Not asked for.", sections: [{ title: "Appearance", text: "Oil under her nails and a loupe on a string." }] } }];
+    await line.getByRole("button", { name: "Fill in" }).click();
+    await expect(card).toContainText("a loupe on a string");
+    await expect(card).not.toContainText("Not asked for");
+    expect(ai.asked.length - before).toBe(1);
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/missing-card-${size}.png` });
+    await card.getByRole("button", { name: /^Keep/ }).first().click();
+    await expect(line).toContainText("Ida Vance has no Personality yet.");
+    await line.getByRole("button", { name: "Not now" }).click();
+    await expect(line).toHaveCount(0);
+    await panel(page).getByRole("button", { name: "Start over" }).click();
+    await expect(panel(page).getByText("What is missing here?")).toBeVisible();
+    await page.waitForTimeout(500);
+    await expect(line).toHaveCount(0);
+  });
+
   test(`a Personality that was a hint says so when Keeper writes it again, on a ${size}`, async ({ page }) => {
     await page.setViewportSize(sizes[size]);
     await enter(page);

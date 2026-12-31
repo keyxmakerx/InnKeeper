@@ -229,6 +229,7 @@ impl<'a> Ranked<'a> {
         // These stand only on the original, so that they are the same in every story.
         // Of one that was deleted a story still knows the limits.
         piece.for_story = original.is_some_and(|one| one.for_story);
+        piece.left_empty = original.map_or_else(Vec::new, |one| one.left_empty.clone());
         piece.wishes = original.map_or_else(Vec::new, |one| one.wishes.clone());
         piece.limits = match original {
             Some(original) => original.limits.clone(),
@@ -783,6 +784,7 @@ fn fit(before: &OwnBefore, new: Vec<OwnPiece>, below: bool) -> Result<OwnWrites,
         if let OwnContent::Piece(piece) = &mut save[at].now {
             piece.wishes = Vec::new();
             piece.for_story = false;
+            piece.left_empty = Vec::new();
             if !below {
                 let known = before.own.iter().find(|one| one.id == id);
                 piece.limits = known.map_or_else(Vec::new, limits_kept);
@@ -1270,13 +1272,14 @@ pub fn keep_originals(
 
 /// Tells one state of a piece from another. What is empty does not count, so that a
 /// field that is added later changes nothing. Where its picture is does not count
-/// either, nor do limits, wishes and whether it was made for a story, because they are
-/// the same in every story.
+/// either, nor do limits, wishes, what stays empty and whether it was made for a story,
+/// because they are the same in every story.
 pub fn print_of(piece: &Piece) -> String {
     let mut piece = piece.clone();
     piece.limits = Vec::new();
     piece.wishes = Vec::new();
     piece.for_story = false;
+    piece.left_empty = Vec::new();
     let mut value = serde_json::to_value(piece).unwrap_or_default();
     strip(&mut value);
     print_of_text(&value.to_string())

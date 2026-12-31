@@ -224,6 +224,16 @@
    "drafted_from_private": true,
    "drafted_from_outside": true,
    "for_story": true,
+   "left_empty": [
+    "line",
+    "age",
+    "profile",
+    "personality",
+    "appearance",
+    "background",
+    "way_of_talking",
+    "examples"
+   ],
    "plan": null,
    "limits": [],
    "wishes": [],

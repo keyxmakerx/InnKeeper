@@ -4,6 +4,7 @@ import type { CatalogueEntry } from "../../protocol/CatalogueEntry";
 import type { ChatMessage } from "../../protocol/ChatMessage";
 import type { FinishReason } from "../../protocol/FinishReason";
 import type { ModelRef } from "../../protocol/ModelRef";
+import type { Piece } from "../../protocol/Piece";
 import type { ServiceRef } from "../../protocol/ServiceRef";
 import type { ToolCall } from "../../protocol/ToolCall";
 import { accepts, AiError, type Chat, contextOf, explain, lasts, readerOf, stream } from "../ai";
@@ -28,6 +29,7 @@ import { apartFrom, loreApart } from "./joining";
 import { forgetKept, isGone, type KeptTalk, lately, readKept } from "./kept";
 import { surpriseName } from "../chat/encounters";
 import { AGES, placeOf } from "./links";
+import type { Missing } from "./missing";
 import type { Idea } from "./more";
 import { NAME } from "./name";
 import { DRAW_PLACE, onMap, type Proposed } from "./onmap.svelte";
@@ -89,12 +91,15 @@ const WHO_I_AM = "\n[“I”, “me” and “my” are {{user}}. Their Profile 
 /** Small models ask how, instead of doing it. */
 const CHANGE_NOW = "\n[If this changes a draft, draft that now with its ref, only what is different. Ask nothing first.]";
 const ADD_NOW = "\n[Draft only what is new, with the ref. The app puts it beside what is there, so do not write that again. Ask nothing.]";
+const FILL = "Fill in what is missing.";
+const FILL_NOW = "\n[Under each page above stands what is missing there. Draft each page with its ref, and only those parts, all in one call for each. They fit what stands there and contradict none of it. Give an age only if the page says one, or ask for it in one sentence. Ask nothing else.]";
 const WHO_NOW = "\n[That is who {{user}} is. Draft the opening again with the ref so that it fits, and for a scene its Situation too. Change nothing else, and ask nothing.]";
 /** More of them would cost more than the change. */
 const MOST_WRITTEN = 2;
 /** Tools after which nothing of a draft shows. */
 const ONLY_READS = ["search", "read", "library", "explain", "open", "ages"];
 const NOT_SHOWN = "[Nothing shows: words alone make no card. Call the tool for it now, with all of the text. If there is nothing to draft or change, say so in one sentence.]";
+const NOTHING_TO_FILL = "Nothing was asked, because the AI may not read it or nothing is missing any more.";
 const NO_CARD = "Nothing was drafted. Ask once more, or pick another AI.";
 const ON_SCREEN = "It is on the screen.";
 /** In place of the end of an answer. What was drafted by then stands in `Desk.kept`. */
@@ -580,6 +585,7 @@ export class Talk {
     this.messages = [];
     this.problem = "";
     this.hasRest = false;
+    this.isFull = false;
     this.drafts.clear();
     this.desk = this.newDesk();
   }
@@ -645,6 +651,40 @@ export class Talk {
     }
   }
 
+  /** Who has empty parts on the open page. No AI is asked for that. */
+  async lacking(screen = this.options.screen()): Promise<Missing[]> {
+    await this.drafts.settled();
+    return this.closed ? [] : this.desk.lacking(screen);
+  }
+  /** The person said “Not now” in this conversation. */
+  isFull = $state(false);
+
+  /** The person wants those parts drafted. */
+  async fillIn(all: readonly Missing[]): Promise<void> {
+    if (this.busy) return;
+    const { desk } = this;
+    desk.adds = { only: new Map(all.map(({ id, gaps }) => [id, gaps.map(({ part }) => part)])) };
+    try {
+      await this.send(FILL, undefined, true);
+    } finally {
+      desk.adds = undefined;
+    }
+  }
+
+  /** They stay empty on purpose, in every story, so it stands on the original. */
+  async leaveEmpty(all: readonly Missing[]): Promise<void> {
+    this.isFull = true;
+    const { data } = this.options;
+    for (const { id, gaps } of all) {
+      const item = await data.get<Piece>(id);
+      // Of somebody who is only in the story any more there is nothing to write on.
+      if (item?.state !== "open" || item.collection !== "character") continue;
+      const { collection, parent, content } = item;
+      const left_empty = [...new Set([...(content.left_empty ?? []), ...gaps.map(({ part }) => part)])];
+      await data.save({ id, collection, parent, content: { ...content, left_empty } });
+    }
+  }
+
   /** The rest of an answer that broke off. */
   async goOn(): Promise<void> {
     if (this.busy || !this.hasRest) return;
@@ -665,17 +705,20 @@ export class Talk {
       // Its rules are long, so an AI without tools gets them only from the map.
       const map = this.plain && onMap.map?.canChange ? ", the person can ask for changes of it in the line “Say what to change” on the map, not here" : "";
       const kept = await desk.kept(choice.ref.service);
-      const isChange = !desk.awaitsDraft && !this.goesOn && this.mayChange(words);
+      const isChange = !desk.awaitsDraft && !this.goesOn && !desk.adds?.only && this.mayChange(words);
       const written = this.writtenOf(ref?.split(", ") ?? (isChange ? this.lastDrafted : []));
+      const pages = desk.adds?.only ? await desk.readToFill(readerOf(choice.target)) : [];
+      signal.throwIfAborted();
+      if (desk.adds?.only && !pages.length) throw new NotAnswered(desk.waits ? WAITS : NOTHING_TO_FILL);
       const how = () => {
         if (this.goesOn) return `\n${REST_ONLY}\n${finishWith(desk.gaps, false, desk.asked, "")}`;
         if (desk.awaitsDraft) return `${DRAFT_FIRST}${/\b(?:my|me|I)\b/.test(words.replace(FOR_ME, "")) ? WHO_I_AM : ""}`;
-        if (desk.adds) return desk.adds.isWho ? WHO_NOW : ADD_NOW;
+        if (desk.adds) return desk.adds.isWho ? WHO_NOW : desk.adds.only ? FILL_NOW : ADD_NOW;
         return isChange ? CHANGE_NOW : "";
       };
       const asked: ChatMessage = {
         role: "user",
-        content: `[${where}${kept && `, ${kept}`}${about}${map}${this.onlyAsks() ? WRITE_NOW : ""}]\n${written && `[${written}]\n`}${words}${how()}`,
+        content: `[${where}${kept && `, ${kept}`}${about}${map}${this.onlyAsks() ? WRITE_NOW : ""}]\n${written && `[${written}]\n`}${pages.map((one) => `[${one}]\n`).join("")}${words}${how()}`,
       };
       const answered = await this.answerTo([...this.messages, asked], choice, desk, signal);
       // Only what was said stays. Each later request would carry the rest again, and small

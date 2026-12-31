@@ -1,4 +1,5 @@
 /** What to add to somebody new, to press. It costs nothing until then. */
+import type { EmptyPart } from "../../protocol/EmptyPart";
 import type { IconName } from "../../ui/icons";
 import { type Content, type Field, openingsOf, standing } from "./apply";
 import type { Draft, Wanted } from "./drafts.svelte";
@@ -34,6 +35,8 @@ export interface Adds {
   /** The person says who they are to somebody. That belongs in how it begins, or it would
    * stand on the page of somebody who can be in other stories too. */
   isWho?: boolean;
+  /** Only what is empty: which parts of whom. */
+  only?: ReadonlyMap<string, readonly EmptyPart[]>;
 }
 
 const has = ({ fields, decided }: Draft, what: string, title?: string): boolean =>
