@@ -125,6 +125,14 @@ export const isSurprise = (story: Pick<Story, "own">, piece: Piece): boolean =>
   // A person can cover a wish of their own too.
   piece.spoiler && piece.drafted_from_private && !piece.plan?.reveals && isOnlyHere(story, piece);
 
+/** The number of each covered event, by its id, so that they can be told apart without their
+ * names. The same on every page, also once one of them was looked at. */
+export function surpriseNumbers(events: readonly { id: string; spoiler: boolean }[]): Map<string, number> {
+  return new Map(events.filter(({ spoiler }) => spoiler).map(({ id }, at) => [id, at + 1]));
+}
+/** What stands for the name of a covered event. */
+export const surpriseName = (number: number | undefined): string => (number ? `A surprise (${number})` : "A surprise");
+
 /** One soon, one later and one much later, so that they don't all come at once. */
 const APART = ["soon", "some", "later"] as const;
 

@@ -1,5 +1,6 @@
 import type { Piece } from "../../../protocol/Piece";
 import type { PieceLine } from "../../../ui/PieceList.svelte";
+import { surpriseName, surpriseNumbers } from "../../chat/encounters";
 import { partOf } from "./values";
 
 /** Events that are marked as spoilers have no name on the page until the person wants to see it.
@@ -9,10 +10,7 @@ export class Surprises {
   private readonly numbers: ReadonlyMap<string, number>;
 
   constructor(lore: () => readonly Piece[]) {
-    this.numbers = $derived.by(() => {
-      const events = lore().filter((piece) => partOf(piece) === "events");
-      return new Map(events.flatMap(({ id, spoiler }, at) => (spoiler ? [[id, at + 1] as const] : [])));
-    });
+    this.numbers = $derived(surpriseNumbers(lore().filter((piece) => partOf(piece) === "events")));
   }
 
   get count(): number {
@@ -25,7 +23,7 @@ export class Surprises {
 
   /** What stands for the name: the same as under “Events” while playing. */
   nameOf(piece: { id: string; name: string }): string {
-    return this.covers(piece.id) ? `A surprise (${this.numbers.get(piece.id)})` : piece.name;
+    return this.covers(piece.id) ? surpriseName(this.numbers.get(piece.id)) : piece.name;
   }
 
   row(line: PieceLine): PieceLine {
