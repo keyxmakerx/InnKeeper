@@ -1265,7 +1265,8 @@ test("a scene brings at most four new people at once, and only a scene does", as
   ];
   await talk.send("A story with a crowd");
   const [fay, scene] = answerOf(talk).drafts as [Draft, Draft];
-  expect(scene.awaited).toEqual(["A1 Ann", "Bo", "Cy", "Di"]);
+  // Whoever is written beside it is in it as well.
+  expect(scene.awaited).toEqual(["A1 Ann", "Bo", "Cy", "Di", "Fay"]);
   expect(said(1)).toContain("Ed is one too many at once.");
   expect(fay.awaited).toEqual([]);
   // It stopped before its people were written, so it is told, and once more.

@@ -99,6 +99,26 @@ const SEVERAL =
   /\b(?:two|three|four|five|six|both|each|some|several|few|couple|pair|many|more|and|others|people|characters|personas|cast|crew|family|group|siblings|twins|scenes?|scenarios?|story|stories|[2-9]|1\d)\b/iu;
 export const wantsSeveral = (words: string): boolean => SEVERAL.test(words.replace(NOT, " "));
 
+/** Somebody new who belongs into the scene that this talk is about: “add a cook”, “two people for it”. */
+const FOR_SCENE = /\b(?:th(?:at|is|e)|my|same|new) (?:[\p{L}-]+ )?(?:scenes?|scenarios?|stor(?:y|ies)|settings?)\b|\b(?:to|for|in|into|join(?:s|ing)?) (?:it|them|there)\b|\b(?:add|more)\b/iu;
+export const isForScene = (words: string): boolean => FOR_SCENE.test(words.replace(NOT, " "));
+/** “Now a scene with them.” */
+export const meansThem = (words: string): boolean => /\b(?:them|they|both|these|those)\b/iu.test(words.replace(NOT, " "));
+const STAYS_OUT = /\b(?:not|never|don['’]?t|without|outside|nothing)\b[^.!?;\n]{0,40}\b(?:scenes?|scenarios?|stor(?:y|ies)|in it|into it|to it)\b|\b(?:separate(?:ly)?|unrelated)\b/iu;
+export const staysOutOfScene = (words: string): boolean => STAYS_OUT.test(words);
+
+const NUMBERS = ["five", "six", "seven", "eight"];
+/** How many people the person asked for, if that is more than usual. */
+export function howMany(words: string): number {
+  const all = words.toLowerCase().match(/\b(?:[5-8]|five|six|seven|eight)\b/g) ?? [];
+  return Math.max(0, ...all.map((one) => Number(one) || NUMBERS.indexOf(one) + 5));
+}
+
+/** What an AI writes that means to show a draft, and may have shown none. Only its own words. */
+const SAYS_DRAFT =
+  /\bI(?:['’](?:ve|ll|m)| have| will| am)?(?: \p{L}+)? (?:draft(?:ed|ing)?|wr(?:ite|iting|itten|ote)|ma(?:de|ke|king)|creat(?:e|ed|ing)|updat(?:e|ed|ing)|add(?:ed|ing)?|chang(?:e|ed|ing)|rewr(?:ite|iting|itten|ote))\b|\b(?:the|your|an?|this|these|new|updated) (?:drafts?|cards?)\b/iu;
+export const saysDraft = (text: string): boolean => SAYS_DRAFT.test(text.replace(NOT, " "));
+
 /** For the line in square brackets before the person's words. A name or a line can be
  * somebody else's, and must not end it and go on as if the person said it. */
 export const inBrackets = (text: string): string => text.replace(/[[\]“”]/g, "").replace(/\s+/g, " ").trim();
