@@ -4,6 +4,7 @@ import { openScene } from "../../engine";
 import { openRoleplay } from "../../engine/saved";
 import type { Book } from "../../protocol/Book";
 import type { Piece } from "../../protocol/Piece";
+import type { Scene } from "../../protocol/Scene";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import { clear, planner } from "../characters/clearing";
 import { newPersona } from "../characters/personas";
@@ -548,6 +549,25 @@ test("the AI hears who is in a scene only while something is to be deleted, and 
   await talk.send("Delete the quay");
   expect(JSON.stringify(ai.results)).toContain('"with":["Vera"]');
   expect(JSON.stringify([ai.results, ai.sent])).not.toContain("Mole");
+});
+
+test("the AI hears when a scene was made only while something is to be deleted, and the card says it", async () => {
+  const vera = somebody("Vera");
+  for (const made of [new Date(2026, 0, 2, 9, 5), new Date(2026, 5, 7, 18, 0)]) {
+    const one = scene("The Quay", [vera]);
+    const dated: Scene = { ...one, made: made.getTime() };
+    store.put("scene", dated);
+  }
+  ai.moves = [{ search: { words: "quay" } }, "Found."];
+  await talk.send("Find the quay");
+  expect(JSON.stringify([ai.results, ai.sent])).not.toContain('"made"');
+  ai.moves = [{ search: { words: "quay" } }, "Found."];
+  await talk.send("Delete my old scene The Quay");
+  expect(JSON.stringify(ai.results)).toContain('"made":"2026-01-02 09:05"');
+  ai.moves = [{ clear_out: { refs: ["scene-1"] } }, "Look."];
+  await talk.send("Delete the old one");
+  const { rows } = answerOf(talk).clearings[0]!;
+  expect(rows.map(({ whom }) => whom).sort()).toEqual(["with Vera, made on 2 January 2026", "with Vera, made on 7 June 2026"]);
 });
 
 test("nothing starts ticked that could be mistaken for another", async () => {

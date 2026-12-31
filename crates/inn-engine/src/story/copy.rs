@@ -279,6 +279,7 @@ impl Copier<'_> {
             drafted_from_private: false,
             drafted_from_outside: false,
             for_story: false,
+            made: None,
         };
         switch_off_requests(&mut piece);
         piece
@@ -506,6 +507,7 @@ impl Copier<'_> {
             note: None,
             drafted_from_private: false,
             drafted_from_outside: false,
+            made: None,
         };
         (scene, pieces)
     }

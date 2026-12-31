@@ -97,6 +97,7 @@ fn piece() -> Piece {
         drafted_from_private: false,
         drafted_from_outside: false,
         for_story: false,
+        made: None,
         limits: vec![PlayerLimit {
             id: id(5),
             text: text("No spiders. MARKER"),
@@ -170,6 +171,7 @@ fn scene() -> Scene {
         }),
         drafted_from_private: false,
         drafted_from_outside: false,
+        made: None,
     }
 }
 

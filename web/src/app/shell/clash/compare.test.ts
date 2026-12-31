@@ -333,3 +333,12 @@ const HARMLESS = [
   // Of memory: whether the user's own browser looks by meaning too.
   "by_meaning", "asks_after",
 ];
+
+test("nobody is asked which of two devices made somebody first", () => {
+  // Both took over the same persona, each with its own clock.
+  const wren = { id: "1", name: "Wren", made: 5 };
+  expect(compare(undefined, wren, { ...wren, made: 9 })).toMatchObject({ joined: wren, clashes: [] });
+  // A thing on a map says with the same word how it was made, and that is asked.
+  const [here, there] = ["a", "b"].map((picture) => ({ id: "1", name: "Barrel", made: { picture } }));
+  expect(compare(undefined, here, there).clashes).toHaveLength(1);
+});

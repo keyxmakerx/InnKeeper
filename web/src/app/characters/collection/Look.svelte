@@ -20,6 +20,7 @@
   import Losing from "../Losing.svelte";
   import LosingActions from "../LosingActions.svelte";
   import { calledHome, homesOf } from "../homes";
+  import { whenMade } from "../made";
   import { type Closed, closedFor, removeOriginal, StoriesClosed, whyNotRemoved } from "../removing";
   import Shown from "../Shown.svelte";
   import { download, writeBook, without, writeCharacter, type Written } from "./files";
@@ -157,6 +158,8 @@
     }
   }
 
+  const made = $derived(whenMade(piece?.made));
+
   async function askToDelete() {
     doing = "delete";
     used = undefined;
@@ -202,6 +205,7 @@
         {#if piece.tags.length}<p class="note"><Shown text={piece.tags.join(", ")} /></p>{/if}
         {#if origin}<p class="note"><Shown text={origin} /></p>{/if}
         {#if piece.creator && !origin?.endsWith(piece.creator)}<p class="note">Made by <Shown text={piece.creator} /></p>{/if}
+        {#if made}<p class="note">M{made.slice(1)}</p>{/if}
       </div>
     </div>
     {@render kept()}
