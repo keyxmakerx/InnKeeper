@@ -2176,8 +2176,9 @@ same assistant with the open card in view.
   AI gets the same answer whatever is in it. The card only opens the window where the
   person looks through all of it to the end. Everything starts ticked there, except
   templates that a group swept up, and nothing at all once text by somebody else was
-  read. Then one press ticks all of it, except those templates. At the press that
-  deletes, all of it is read again, and whatever changed stays. The AI then
+  read. Then one press ticks all of it, except those templates and whatever the
+  person asked to keep. At the press that deletes, all of it is read again, and
+  whatever changed stays. The AI then
   hears which refs are gone.
 - **It can adjust one section at a time.** The request names the section, and
   the code applies the answer to that section only. Locked sections are refused.
