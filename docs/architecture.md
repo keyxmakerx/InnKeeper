@@ -2325,6 +2325,12 @@ same assistant with the open card in view.
     read yet. It holds for that service and that conversation. Outside of it stay
     hidden people, other stories, the originals of whoever has a version there,
     whatever a text only names or links to, and whatever the person said no to;
+  - for something new it looks at nothing of the person's, except the story that is
+    open and who is in it. Asked to read a story while none is open, it asks the
+    person for the one that they named, or for the only one. After a no, or with
+    several, the model hears nothing of them;
+  - a wish for a map that means the story takes along the newest messages and what is
+    remembered, without what is covered;
   - a draft shows every changed field in full, with invisible characters
     revealed. A long one is a list of titles, first words and readers that opens,
     with one press for all of it. After reading library text nothing is folded, and
