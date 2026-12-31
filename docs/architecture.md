@@ -32,7 +32,7 @@ What this design does not hide, stated plainly so that nobody promises more:
 | A modified server | Whoever runs the server also serves the web page, and altered page code could capture a key | The owner accepted this for version one ("website first, app later", 2026-12-21). Reduced by a strict content security policy, no third-party scripts, signed images and published hashes. A packaged app closes it later, so all web files stay static and free of content, and the key code stays in its own module |
 | Weak passwords | Someone with a copy of the database can guess passwords for as long as they like | A slow password hash, a 14 character minimum with a strength check, and passkeys and recovery codes, which cannot be guessed |
 | Deletion and old copies | The server can delete or withhold records, or put back an older copy | It cannot alter or forge one unnoticed. Browsers keep their own encrypted copy and notice when the server has gone back in time |
-| Counts, sizes and times | The server needs them to store and sync records | It sees how many characters, personas, scenes, lorebooks, own kinds, presets, own AI services and chats someone has, how many messages, maps, memory records and changes of its own each chat and how much lore each lorebook holds, how many pictures a record has, rough sizes, the day of the last change, how often each record was saved, and how often everyone together asked each global service in a week. While someone has a daily limit, it also keeps how many tokens and pictures they used today, and deletes that the next day. No backup has it, and no page of the admin shows it. How much people use services of their own is only in their own encrypted records. From how often such a record was saved, the server sees roughly in how many quarter hours someone used an AI, not how many answers they got. Of a story with several people it knows who is in it with whom, and when somebody writes there. Never names or titles |
+| Counts, sizes and times | The server needs them to store and sync records | It sees how many characters, personas, scenes, lorebooks, own kinds, presets, own AI services and chats someone has, how many messages, maps, memory records and changes of its own each chat, how many maps each scene and how much lore each lorebook holds, how many pictures a record has, rough sizes, the day of the last change, how often each record was saved, and how often everyone together asked each global service in a week. While someone has a daily limit, it also keeps how many tokens and pictures they used today, and deletes that the next day. No backup has it, and no page of the admin shows it. How much people use services of their own is only in their own encrypted records. From how often such a record was saved, the server sees roughly in how many quarter hours someone used an AI, not how many answers they got. Of a story with several people it knows who is in it with whom, and when somebody writes there. Never names or titles |
 
 Consequence for users: if someone loses every way to unlock (password, passkeys
 and recovery code), nobody can restore their old messages. A reset
@@ -218,7 +218,7 @@ parallel.
 - `id` is a random UUID made in the browser. `collection` is a fixed name from
   `inn-protocol` (`character`, `chat`, `message`, `persona`, `lorebook`,
   `lore`, `scene`, `kind`, `preset`, `provider`, `settings`, `memory`, `map`). `parent_id`
-  groups messages under a chat so they can be paged.
+  groups messages under a chat so they can be paged. A map lies below a story or a scene.
 - `seq` rises with each change by that user and drives sync between devices.
 - Deleting a record empties it and everything below it, pictures included, so a
   deleted chat leaves nothing behind. SQLite overwrites deleted content, and the
@@ -1655,7 +1655,18 @@ of a place is a map of its own, with rooms and floors.
   list as well, without pointing at a drawing.
 - **The assistant is told where the story plays** together with the map: the sections
   of the story that every AI in it reads, up to 1,500 letters. So an inn gets rooms and
-  not a wood. A scene has no map before a story begins from it, and the assistant says so.
+  not a wood.
+- **A scene has maps of its own**, in the same records, below the scene. Its page shows
+  them as a story that begins from it would (`map/scene.svelte.ts`): its places, what its
+  openings say, and nobody walking about. What is marked as a spoiler shows only once an
+  opening names it. A story that begins takes a copy, with ids and pictures of its own and
+  the seed that comes from the scene's id, so everything lies where it lay and neither
+  changes with the other (`map/from-scene.ts`). If something of it cannot be copied, the
+  story begins all the same and says so. Publishing a scene leaves its map out for now.
+- **A map can be drafted while its page is closed**, for a scene, one that nobody has saved
+  yet, or a story (`map/off-page.svelte.ts`). It is the same draft as on the page, holds no
+  more than the persona knows, and saves nothing before the person presses "Keep". What
+  changed elsewhere meanwhile stays, because a draft is a list of steps.
 - Where people are, and how they walk from place to place, comes from the
   messages, so rewinding undoes it. Only the usual place of somebody, where they go
   after a while with nothing else to do, is stored. The engine's `story_map` is

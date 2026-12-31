@@ -63,7 +63,8 @@
 <!-- A map that somebody drafts while its page is not open. Nothing is saved before "Keep". -->
 <div class="card">
   <div class={["hold", { closer: !isStill }]} inert={isStill} aria-hidden={isStill || undefined}>
-    {#key ground.map}
+    <!-- Put into view anew, for the room that it has now. -->
+    {#key `${ground.map} ${isStill}`}
       <GroundMap
         ground={{ ...ground, floors }}
         {...drawnAs(page, map.draft ? undefined : pictures.get(under))}
@@ -118,12 +119,25 @@
     gap: 9px;
   }
   .hold {
-    height: 230px;
+    height: 320px;
     overflow: hidden;
     border-radius: var(--r);
   }
   .hold.closer {
-    height: min(60vh, 460px);
+    height: min(70vh, 560px);
+  }
+  /* Nobody can press it there. */
+  .hold:not(.closer) :global(.zoom) {
+    display: none;
+  }
+  /* On the page of a map it stands at the edge of the screen, and here it does not. */
+  .card :global(section) {
+    border-radius: var(--r-big);
+    box-shadow: none;
+    background: var(--soft);
+  }
+  .card :global(section ul) {
+    max-height: 246px;
   }
   .row {
     display: flex;

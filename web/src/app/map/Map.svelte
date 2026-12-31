@@ -228,7 +228,7 @@
         loose: !piece,
         ...(text ? { text } : {}),
         ...(src ? { src } : {}),
-        ...(been.get(place) ? { been: page.lastAt(place) ?? "" } : {}),
+        ...(isScene || been.get(place) ? { been: page.lastAt(place) ?? "" } : {}),
         ...(holds.length ? { holds } : {}),
         ...(page.mapIn(place)
           ? { map: { inside: inside.get(place) ?? 0 }, building: "house" as const }

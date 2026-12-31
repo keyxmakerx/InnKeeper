@@ -23,7 +23,8 @@ import { saysAges } from "../characters/level";
 import { NotAPicture, type Pictures, redraw } from "../characters/pictures.svelte";
 import { readable } from "../characters/records";
 import { askedOther } from "../chat/asked.svelte";
-import { beginFrom, copyPicture, draftsOf, saveAge } from "../chat/begin";
+import { beginFrom, saveAge } from "../chat/begin";
+import { saveBegun } from "../chat/save-begun";
 import { type WhoMayRead, whoReads } from "../chat/whoreads.svelte";
 import type { Data } from "../data";
 import { evenly, fetchAll } from "../fetch-all";
@@ -744,15 +745,8 @@ export class Handover {
     const id = this.ids.get(draft.id) ?? made.roleplay.id;
     this.ids.set(draft.id, id);
     made.roleplay = { ...made.roleplay, id, readers };
-    await data.saveAll(draftsOf(made));
+    await saveBegun(data, scene, made);
     if (saysAges(scene.level, [...cast, you])) askedOther.add(made.roleplay);
-    if (scene.picture) {
-      // Worth a short wait, not a long one. From then on the story's own page saves it.
-      const wait = new AbortController();
-      const waited = new Promise((resolve) => setTimeout(resolve, 4000));
-      await Promise.race([copyPicture(data, scene.picture, made.roleplay, wait.signal), waited]);
-      wait.abort();
-    }
     goOn(id);
     return undefined;
   }

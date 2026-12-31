@@ -9,6 +9,7 @@ import type { MapSettings } from "../../protocol/MapSettings";
 import type { StoryMap } from "../../protocol/StoryMap";
 import { History } from "../../ui/history.svelte.ts";
 import type { Change, Data, Draft, Item } from "../data";
+import { picturesOf } from "./pictured";
 
 /** Maps are saved a moment after the last change, and not with every stroke. */
 const REST_MS = 600;
@@ -409,12 +410,6 @@ export class Maps {
     return result;
   }
 }
-
-/** All pictures that belong to its record. */
-const picturesOf = ({ floors, own }: StoryMap): string[] => [
-  ...floors.flatMap(({ picture }) => picture ?? []),
-  ...own.flatMap(({ made }) => ("picture" in made ? made.picture : [])),
-];
 
 /** A map on which nothing is known yet. */
 const blank = (map: string): Ground => ({
