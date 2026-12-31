@@ -110,6 +110,9 @@ export class PretendService {
   finds: object[][] = [];
   /** So many answers to the two above make no sense. */
   nonsense = { ledger: 0, memory: 0 };
+  /** What was asked once something that came by itself was over, and what has changed. */
+  readonly over: Asked[] = [];
+  stays: object[] = [];
   /** What was asked about the user's taste, and what it says it noticed. */
   readonly noticing: Asked[] = [];
   noticed = "NONE";
@@ -170,6 +173,10 @@ export class PretendService {
         }
         if (asked.max_tokens === 1200) {
           return void say("A low room by lamp light, with snow on the floor.")(response, asked);
+        }
+        if (asked.max_tokens === 700) {
+          service.over.push(asked);
+          return void say(JSON.stringify({ changes: service.stays }))(response, asked);
         }
         if (asked.max_tokens === 520) {
           service.noticing.push(asked);

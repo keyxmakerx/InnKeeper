@@ -150,6 +150,7 @@ fn roleplay() -> SavedRoleplay {
             seen: Some(id(1)),
             skips_imported: true,
             by_meaning: false,
+            asks_after: Some(true),
         },
         map: MapSettings {
             homes: vec![MapHome {
@@ -484,4 +485,12 @@ fn nobody_is_in_two_places() {
     for people in [&[][..], &[10], &[77]] {
         assert_eq!(with(&[(60, people)]), Err(StoryProblem::Missing { part }));
     }
+}
+
+#[test]
+fn a_switch_that_nobody_touched_is_not_written() {
+    let memory = serde_json::to_value(MemoryUse::default()).unwrap();
+    assert!(memory.get("asks_after").is_none());
+    let before: MemoryUse = serde_json::from_value(memory).unwrap();
+    assert_eq!(before, MemoryUse::default());
 }

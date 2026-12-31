@@ -1,5 +1,5 @@
 import { EngineError, newPiece } from "../../../engine";
-import { addOwn, editOwn, printOf, saveOwn, settleChange, stepOf, treeStepOf } from "../../../engine/own";
+import { addOwn, editOwn, printOf, saveOwn, settleChange, stepOf, takeWhatStays, treeStepOf } from "../../../engine/own";
 import { openMessage } from "../../../engine/saved";
 import type { StoryBook } from "../../../engine/types/StoryBook";
 import type { Book } from "../../../protocol/Book";
@@ -11,7 +11,7 @@ import type { SavedMessage } from "../../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../../protocol/SavedRoleplay";
 import type { ServiceRef } from "../../../protocol/ServiceRef";
 import { type Here, type Held as Remembered, ownId, unplaced, versionsIn } from "../../chat/sources";
-import { isAdded, type Learners, learnersOf } from "../../chat/standing";
+import { addedBy, isAdded, type Learners, learnersOf } from "../../chat/standing";
 import { Tree } from "../../chat/tree";
 import type { Today } from "../../../ui/plan";
 import { ApiError, type Data, type Item } from "../../data";
@@ -573,11 +573,16 @@ export class StoryPage extends Editing {
   async answer(change: string, holds: boolean): Promise<void> {
     await this.flush();
     await this.inTurn(async () => {
-      if (holds && this.ofOwn.some((one) => one.change === change && isAdded(one))) {
+      const adds = holds && this.ofOwn.find((one) => one.change === change && addedBy(one));
+      const here = adds ? this.piece(adds.piece) : undefined;
+      if (adds && !here) throw new ApiError("closed");
+      if (holds && !here && this.ofOwn.some((one) => one.change === change && isAdded(one))) {
         if (!(await acceptLore(this.data, this.id, change))) throw new ApiError("closed");
         return;
       }
-      const { save, remove } = settleChange(await this.ownBefore(), change, holds);
+      const before = await this.ownBefore();
+      const taken = here && takeWhatStays(before, this.messages.map(stepOf), change, here);
+      const { save, remove } = taken ?? settleChange(before, change, holds);
       const drafts = save.map((one) => ({ id: one.id, collection: "own" as const, parent: this.id, content: saveOwn(one) }));
       if (drafts.length > 0) await this.data.saveAll(drafts);
       for (const id of remove) await this.data.remove(id);

@@ -30,7 +30,7 @@ pub struct OwnLimits {
 pub const OWN_LIMITS: OwnLimits = OwnLimits {
     in_story: 4_000,
     of_piece: 50,
-    because: 8,
+    because: 40,
     gone: 400,
     short_forms: 4,
     short_text: 4_000,

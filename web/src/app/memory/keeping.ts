@@ -19,6 +19,8 @@ export interface Keeping {
   /** Reads what is not read yet, without waiting for more messages, and once more what
    * could not be read or may be out of date. */
   remember(): Promise<void>;
+  /** Whether it asks by itself, after an event that came some time, what has changed. */
+  readonly asksAfter: boolean;
   /** About how many tokens the second part of that takes. */
   lookCosts(): number;
   /** What it would take to read a chat that was brought in from a file, where memory

@@ -104,6 +104,7 @@ export async function rememberEvents(
   const among = message && story.saved ? stillThere(story.saved, message) : [];
   for (const { event, change } of changes) {
     if (change === "missed") continue;
+    if (typeof change === "object") memory.over(event);
     const piece = eventsIn(story).find(({ id }) => id === event);
     const outcome =
       change === "started" ? secretOf(piece) : piece?.plan?.outcomes.find(({ id }) => id === change.ended.outcome);

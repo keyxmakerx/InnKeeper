@@ -1,4 +1,5 @@
 import type { OwnPiece } from "../../protocol/OwnPiece";
+import { isNewEntry } from "../chat/standing";
 import type { Story } from "../chat/story.svelte";
 import type { Noticed } from "../taste/taste.svelte";
 
@@ -44,12 +45,13 @@ export const openWith = (
   isApart || story.unsure
     ? []
     : story.own.filter(
-        ({ state, now, from, piece: of }) =>
-          state === "waits" &&
-          !("short" in now) &&
-          (from === null || story.branch.some(({ id }) => id === from)) &&
-          // Nobody can say yes to what is gone.
-          [of, ..."same_as" in now ? [now.same_as] : []].every((id) => story.pieceHere(id)),
+        (one) =>
+          one.state === "waits" &&
+          !("short" in one.now) &&
+          (one.from === null || story.branch.some(({ id }) => id === one.from)) &&
+          // Nobody can say yes to what is gone. What is new was not here before.
+          (isNewEntry(one) ||
+            [one.piece, ..."same_as" in one.now ? [one.now.same_as] : []].every((id) => story.pieceHere(id))),
       );
 
 /** Whether anything has come since the page was last opened. */

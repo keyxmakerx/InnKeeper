@@ -81,6 +81,7 @@ import { Reading } from "./reading.svelte";
 import { type Moment, newSeed, NoPersona, sceneOf, storyOf } from "./scene";
 import { seam } from "./seam";
 import { isDeleted, isPerson, reworded, saveProblem, speakerId, Story } from "./story.svelte";
+import { isStoryFromOthers } from "../characters/outside";
 import { endSurprising } from "./surprising.svelte";
 import { unsentIn } from "./unsent";
 import { type Waits, waitsIn } from "./waits";
@@ -508,6 +509,7 @@ export class Playing {
       data: options.data,
       writing,
       compare: (...asked) => this.director.compare(...asked),
+      isByOthers: () => this.isByOthers(),
     });
     const { data, id } = options;
     const { story, memory } = this;
@@ -1963,6 +1965,13 @@ export class Playing {
   /** Whether somebody else may play along. */
   get isShared(): boolean {
     return this.options.isShared();
+  }
+
+  /** Whether others may have written some of the story, so that what an AI makes of it is
+   * read over like theirs. */
+  async isByOthers(): Promise<boolean> {
+    const { saved } = this.story;
+    return !saved || (await isStoryFromOthers(this.options.data, saved, this.isShared));
   }
 
   /** The model that answers beside the story. It may be sent every secret in it. */

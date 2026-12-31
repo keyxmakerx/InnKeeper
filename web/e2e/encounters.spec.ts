@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { button } from "./account/people";
-import { allow, play, service, withService, write, YOURS } from "./chat/play";
+import { allow, play, quiet, service, withService, write, YOURS } from "./chat/play";
 import { say } from "./chat/service";
 import { expectAccessible, sizes } from "./gallery/checks";
 
@@ -128,4 +128,49 @@ test("a secret comes out only for those who are there, and their page says so", 
   await again.getByRole("button", { name: "Begin now" }).click();
   await expect(again).toContainText("Happening now");
   await looks(/Came out\. .*Marta Quill.* know it now\./);
+});
+
+test("what an encounter has changed for good is suggested, and a yes keeps it", async ({ page }) => {
+  test.slow();
+  await play(page);
+  service.answers = [say("“Good day.”", YOURS), say("“He stays here with us,” she says.", YOURS)];
+  await write(page, "“Good day.”");
+  await allow(page);
+  await expect(page.getByRole("article").last()).toContainText("Good day");
+  let settings = await openEvents(page);
+  await settings.getByLabel("What would you like to happen one day?").fill(WISH);
+  await settings.getByRole("button", { name: "Leave it to the story" }).click();
+  await settings.getByRole("button", { name: new RegExp(WISH) }).click();
+  await settings.getByRole("button", { name: "Begin now" }).click();
+  await expect(settings).toContainText("Happening now");
+  await page.keyboard.press("Escape");
+  await write(page, "“There is a bed under the roof.”");
+  await expect(page.getByRole("article").last()).toContainText("He stays here with us");
+  await quiet(page);
+  expect(service.over).toHaveLength(0);
+
+  service.stays = [
+    { kind: "belongs", who: "The pedlar", now: "He lives at the inn.", quote: "He stays here with us", was: "He was passing through.", lasts: "years" },
+    { kind: "body", who: "Marta", now: "She has lost an eye.", quote: "nothing that anybody said here", was: "", lasts: "years" },
+  ];
+  settings = await openEvents(page);
+  await settings.getByRole("button", { name: new RegExp(WISH) }).click();
+  await settings.getByRole("button", { name: "It is over" }).click();
+  await settings.getByRole("button", { name: "Did something change for good?" }).click();
+  await expect(settings).toContainText("One thing waits for your yes under");
+  await expectAccessible(page);
+  await picture(page, "changed", settings.getByText("One thing waits"));
+  expect(JSON.stringify(service.over)).toContain("There is a bed under the roof");
+  await settings.getByRole("region", { name: "Events" }).getByRole("link", { name: "Worth a look" }).click();
+
+  const main = page.getByRole("main");
+  await expect(main).toContainText("Add The pedlar to this story?");
+  await expect(main).toContainText("He lives at the inn.");
+  await expect(main).not.toContainText("eye");
+  await expectAccessible(page);
+  await picture(page, "suggested", main.getByText("Add The pedlar"));
+  await main.getByRole("button", { name: "Take it" }).click();
+  await expect(main).not.toContainText("Add The pedlar");
+  await page.goto(page.url().replace(/worth$/, "write"));
+  await expect(main.getByText("The pedlar").first()).toBeVisible();
 });

@@ -1,8 +1,9 @@
-import { askAboutLore, askForShort, checkLore, loreSince, printOfText, readShort } from "../../engine/own";
+import { askAboutLore, askForShort, askWhatStays, checkLore, loreSince, printOfText, readShort, readWhatStays } from "../../engine/own";
 import type { LorePair } from "../../engine/types/LorePair";
 import type { MemoryAction } from "../../engine/types/MemoryAction";
 import type { PairAnswer } from "../../engine/types/PairAnswer";
 import type { ShortQuestion } from "../../engine/types/ShortQuestion";
+import type { StaysQuestion } from "../../engine/types/StaysQuestion";
 import type { ShownMemory } from "../../engine/types/ShownMemory";
 import type { OwnPiece } from "../../protocol/OwnPiece";
 import { storyOf } from "./scene";
@@ -174,4 +175,41 @@ export async function shortenOne(
   const short = readShort(now, asked, written, id, change, Date.now());
   if (short) await story.writeOwn([short]).catch(() => failed.add(print));
   else failed.add(print);
+}
+
+/** Whether there is anything to ask about this event now. */
+export function mayHaveChanged(story: Story, event: string): boolean {
+  const now = mayCompare(story) ? told(story) : undefined;
+  return !!now && askWhatStays(now, event) !== null;
+}
+
+/**
+ * Asks once whether something is different for good after an event that came some time.
+ * Whatever the model finds waits for the person's yes, in this story alone. `write` is as for
+ * `shortenOne`. Gives how many there are to look at, null if nobody answered, or
+ * "unreadable" if the answer makes no sense or was cut off.
+ */
+export async function askWhatChanged(
+  story: Story,
+  event: string,
+  write: (asked: StaysQuestion) => Promise<string | null>,
+  /** Whether others may have written some of the story. */
+  isByOthers: () => Promise<boolean> = async () => true,
+): Promise<number | "unreadable" | null> {
+  const before = mayCompare(story) ? told(story) : undefined;
+  const asked = before && askWhatStays(before, event);
+  if (!asked) return 0;
+  const written = await write(asked);
+  const now = mayCompare(story) ? told(story) : undefined;
+  if (written === null || !now) return null;
+  const versions = readWhatStays(now, [...story.own], asked, written, Date.now());
+  if (!versions) return "unreadable";
+  const drafted_from_outside = versions.length > 0 && (await isByOthers());
+  // Each is a change of its own.
+  for (const version of versions) {
+    const { now } = version;
+    if ("piece" in now && drafted_from_outside) version.now = { piece: { ...now.piece, drafted_from_outside } };
+    await story.writeOwn([version]);
+  }
+  return versions.length;
 }

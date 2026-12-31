@@ -23,6 +23,9 @@ export class PretendKeeping implements Keeping {
   problem: string | undefined = $state();
   unreadable: Keeping["unreadable"] = $state.raw({ damaged: 0, others: 0 });
   reading = $state(false);
+  get asksAfter() {
+    return this.story.saved!.memory.asks_after ?? true;
+  }
   old: ReturnType<Keeping["oldPart"]> = $state.raw();
   /** Whether saving works. */
   saves = true;

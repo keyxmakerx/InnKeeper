@@ -5,10 +5,11 @@
  */
 import type { OwnPiece } from "../../../protocol/OwnPiece";
 import type { Piece } from "../../../protocol/Piece";
+import type { Section } from "../../../protocol/Section";
 import type { IconName } from "../../../ui/icons";
 import type { Written } from "../../../ui/written";
 import type { Names } from "../../shell/clash/words";
-import { isAdded } from "../../chat/standing";
+import { addedBy, isAdded, isNewEntry } from "../../chat/standing";
 import { shortened } from "../personas";
 import { differs } from "./differs";
 import type { StoryPage } from "./page.svelte";
@@ -65,7 +66,7 @@ function one(page: StoryPage, version: OwnPiece, names: Names): Written & { at: 
     };
   }
   // Bringing it back would change nothing, and a memory that is gone is not told here.
-  if (undone && isAdded(version) && !page.learnersOf(change)) {
+  if (undone && isAdded(version) && !addedBy(version) && !page.learnersOf(change)) {
     const gone = "What it came from is not here any more.";
     return { ...row, title: `${DID.updated}: ${nameOf(page, piece)}`, text: gone, settled: gone };
   }
@@ -73,7 +74,10 @@ function one(page: StoryPage, version: OwnPiece, names: Names): Written & { at: 
   const line = since ? `From here on: “${shortened(since, 80)}”` : "Counts from the beginning of the story.";
   const before = page.without(version);
   const shown = undone ? now.piece : page.piece(piece);
-  const said = texts(before ?? now.piece, shown ?? now.piece, names);
+  const added = undone ? addedBy(version) : undefined;
+  const said = added
+    ? { title: added.title, before: "", text: added.text }
+    : texts(before ?? now.piece, shown ?? now.piece, names);
   const settled =
     undone || page.holds(version) ? undefined : "It does not count here: you changed it since, or what it came from is gone.";
   return { ...row, ...said, title: `${DID[did ?? "updated"]}: ${said.title}`, line, ...(settled && { settled }) };
@@ -87,6 +91,12 @@ export interface Asked {
   yes?: string;
   no: string;
   note?: string;
+}
+
+/** Who reads what an encounter has changed. Nobody else learns it by a yes. */
+function stays({ name }: Piece, { reader }: Section): string {
+  const who = reader === "narrator" ? "Only the narrator reads it" : `Only ${name} and the narrator read it`;
+  return `${who}. It stays there until you change it.`;
 }
 
 /** Whom a yes would tell something new. */
@@ -103,6 +113,14 @@ export function waitingIn(page: StoryPage, names: Names): Asked[] {
     const { id, change, state, piece, now } = version;
     if (state !== "waits" || "short" in now || seen.has(change) || !page.isOnBranch(version)) return [];
     const here = page.piece(piece);
+    // The story had nothing about it, so a yes brings it in.
+    if (!here && "piece" in now && isNewEntry(version)) {
+      seen.add(change);
+      const { name, sections } = now.piece;
+      const text = sections.map((one) => one.text).join("\n\n");
+      const ask = `Add ${name || "this"} to this story?`;
+      return [{ id: change, ask, texts: [{ label: "The Scribe would write", text, before: "" }], yes: "Take it", no: "No", note: "Only the narrator reads it, until you change that. It stays until you take it out." }];
+    }
     if (!here) return [];
     seen.add(change);
     if ("same_as" in now) {
@@ -110,6 +128,12 @@ export function waitingIn(page: StoryPage, names: Names): Asked[] {
       if (!other) return [];
       const texts = [here, other].map(({ name, summary }) => ({ label: name, text: summary || name }));
       return [{ id: change, ask: "Are these the same?", texts, yes: "Make them one", no: "They are two" }];
+    }
+    const added = addedBy(version);
+    if (added) {
+      const texts = [{ label: "The Scribe would add", text: added.text, before: "" }];
+      const ask = `Add “${added.title}” to ${here.name || "this"} in this story?`;
+      return [{ id: change, ask, texts, yes: "Take it", no: "No", note: stays(here, added) }];
     }
     const learners = isAdded(version) ? page.learnersOf(change) : [];
     if (learners === undefined) return [];

@@ -1120,6 +1120,22 @@ Of what waits only the surprises go along, so that none comes twice: nothing tha
 wished for, and no secret. It says how tame a story for
 every reader is, and nothing about any other level.
 
+Once an event that came some time is over, one request asks the model that remembers what is
+**different for good** (`story/stays.rs`, wording in `stays.txt`). It reads only the messages
+from where the event began to where it ended. Nothing changes by itself: each answer becomes a
+version of this story alone that waits under "Worth a look", with one line in a section "What
+has changed". A yes adds that section to the piece as it is at that moment (`take_what_stays`).
+An answer counts only with words quoted from those messages, if it lasts, and
+if it is not about a persona. At most three lines, never the same twice, also not after a no. It asks
+by itself with a model over the internet, and with one at home only by hand, until the user
+touches the switch (`MemoryUse.asks_after`, absent before that): of 12 changes in made-up
+scenes a small model found 8, and two larger ones 10 and 11.
+Beside the narrator only the one whom it is about reads the line, and only if they heard every
+message from beginning to end. It says who was there. The event's own text is not sent, because it
+can be for the narrator only. Nothing is asked if the user said no or stop in it, while the
+group is at several places, or with "Remember by itself" switched off. The same can be asked by
+hand at the event.
+
 When a story is sent to somebody or published, an event of this story alone that has not
 begun stays behind, and so does the section that it would bring out (`withoutWaiting`). The
 screen says how many, without a name. One in a lorebook goes along, also a covered one,

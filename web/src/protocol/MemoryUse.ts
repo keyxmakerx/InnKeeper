@@ -27,4 +27,10 @@ skips_imported: boolean,
  * Old messages are found by their meaning too, not only by their words. A
  * small model in the browser does it, and each device downloads that once.
  */
-by_meaning: boolean, };
+by_meaning: boolean, 
+/**
+ * After an event that came some time, a request asks by itself what is different for
+ * good. None until the user touches the switch: then it does so with a model over the
+ * internet, and with one at home only by hand.
+ */
+asks_after?: boolean, };

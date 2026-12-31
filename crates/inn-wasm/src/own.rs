@@ -2,14 +2,15 @@
 //! and `web/src/engine/own.ts` gives them types.
 
 use inn_engine::story::{
-    add_own, ask_about_lore, ask_for_short, check_lore, edit_own, keep_originals, lore_since,
-    lore_that_stands, messages_here, pieces_here, print_of, print_of_text, read_short,
-    settle_change, short_form,
+    add_own, ask_about_lore, ask_for_short, ask_what_stays, check_lore, edit_own, keep_originals,
+    lore_since, lore_that_stands, messages_here, pieces_here, print_of, print_of_text, read_short,
+    read_what_stays, settle_change, short_form, take_what_stays,
 };
 use inn_protocol::{OwnContent, OwnPiece, SavedMessage};
 use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::engine::{Answer, failed, read, write};
+use crate::story::with_ids;
 
 /// Fills in what an older record leaves out.
 #[wasm_bindgen(js_name = openOwn)]
@@ -116,6 +117,33 @@ pub fn since(story: &str, own: &str, asked: &str, answers: &str, writing: &str) 
 #[wasm_bindgen(js_name = askForShort)]
 pub fn for_short(story: &str, own: &str) -> Answer {
     write(&ask_for_short(&read(story)?, &read::<Vec<_>>(own)?))
+}
+
+#[wasm_bindgen(js_name = askWhatStays)]
+pub fn what_stays(story: &str, event: &str) -> Answer {
+    write(&ask_what_stays(&read(story)?, read(event)?))
+}
+
+/// `now` is the time in milliseconds, and `new_id` as in `copyStory`.
+#[wasm_bindgen(js_name = readWhatStays)]
+pub fn what_stays_from(
+    story: &str,
+    own: &str,
+    asked: &str,
+    answer: &str,
+    now: f64,
+    new_id: &js_sys::Function,
+) -> Answer {
+    let (story, own, asked): (_, Vec<OwnPiece>, _) = (read(story)?, read(own)?, read(asked)?);
+    with_ids(new_id, |next| {
+        read_what_stays(&story, &own, &asked, answer, now as u64, next)
+    })
+}
+
+#[wasm_bindgen(js_name = takeWhatStays)]
+pub fn yes_to_what_stays(before: &str, branch: &str, change: &str, here: &str) -> Answer {
+    let (before, branch): (_, Vec<_>) = (read(before)?, read(branch)?);
+    write(&take_what_stays(&before, &branch, read(change)?, &read(here)?).map_err(failed)?)
 }
 
 /// `now` is the time in milliseconds.

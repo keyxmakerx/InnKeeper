@@ -115,6 +115,9 @@ export async function playInn(answers: Answer[] = [], talk = { limit: 5, pause: 
   /** What memory asks goes by itself, and is answered from `finds`. */
   const remembering: string[] = [];
   const finds: (object | string | Error)[] = [];
+  /** What is asked once something that came by itself is over, and what is said to have changed. */
+  const over: string[] = [];
+  const stays: (object[] | string | Error)[] = [];
   /** The questions what the user enjoys, and what is said to them. */
   const noticing: string[] = [];
   const noticed: string[] = [];
@@ -141,6 +144,13 @@ export async function playInn(answers: Answer[] = [], talk = { limit: 5, pause: 
       if (found instanceof Error) throw found;
       const answer = typeof found === "string" ? found : JSON.stringify(found);
       yield { type: "delta", text: answer } as ReplyEvent;
+      return;
+    }
+    if (chat.messages[0]!.content.startsWith("You read a scene of a story in which something happened")) {
+      over.push(text);
+      const found = stays.shift() ?? [];
+      if (found instanceof Error) throw found;
+      yield { type: "delta", text: typeof found === "string" ? found : JSON.stringify({ changes: found }) } as ReplyEvent;
       return;
     }
     if (chat.params?.max_tokens === MOST_NOTICED) {
@@ -227,5 +237,5 @@ export async function playInn(answers: Answer[] = [], talk = { limit: 5, pause: 
       director: { ...now.director, model: decider.ref, ...what },
       readers: [...now.readers, decider.ref.service],
     }));
-  return { options, model, params, tuning, usual, direct, decider, directing, directions, loreAsked, lore, forms, fills, playing, story, store, asked, answers, questions, picks, read, remembering, finds, noticing, noticed, data, changes, who, scene, persona, pieces: cast };
+  return { options, model, params, tuning, usual, direct, decider, directing, directions, loreAsked, lore, forms, fills, playing, story, store, asked, answers, questions, picks, read, remembering, finds, over, stays, noticing, noticed, data, changes, who, scene, persona, pieces: cast };
 }
