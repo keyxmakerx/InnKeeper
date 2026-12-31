@@ -3132,7 +3132,7 @@ export class Desk {
     const played = all.some(({ who }) => isPlayer(who))
       ? (await agesOf(things, drafts, draft)).flatMap(({ id }) => {
           const one = drafts.all.find((other) => other.id === id) ?? things.get(id);
-          return one && !("content" in one && this.isSpoiler(one)) ? [this.ageToldOf(one, service)] : [];
+          return one && !("content" in one && (this.isSpoiler(one) || this.isLeftAlone(one))) ? [this.ageToldOf(one, service)] : [];
         })
       : [];
     // What was said of them before they were written.

@@ -820,8 +820,8 @@ export class Drafts {
   }
 
   /** Whom the connections among these lead to, as they are called now and how old they are. */
-  private async whoIsMeant(draft: Draft, parts: readonly Field[]): Promise<Map<string, { field: Field; ages: readonly Pick<Age, "age">[] }>> {
-    const all = new Map<string, { field: Field; ages: readonly Pick<Age, "age">[] }>();
+  private async whoIsMeant(draft: Draft, parts: readonly Field[]): Promise<Map<string, { field: Field; ages: readonly Omit<Age, "id">[] }>> {
+    const all = new Map<string, { field: Field; ages: readonly Omit<Age, "id">[] }>();
     for (const part of parts) {
       if (part.what !== "tie") continue;
       if (!part.to) {
@@ -895,7 +895,11 @@ export class Drafts {
       const tie = ties.get(part.id);
       const says = tie && !part.off ? tieIn(part.text) : undefined;
       const mine = pieceOf(content);
-      if (says && mine && isTooYoung(says, [mine, { age: ageOn(draft) }, ...tie!.ages])) throw new NotApplied("too_young");
+      if (says && mine) {
+        const [here, any] = [tie!.ages.filter((one) => !one.isAnyOfTheirs), tie!.ages.filter((one) => one.isAnyOfTheirs)];
+        if (isTooYoung(says, [mine, { age: ageOn(draft) }, ...here])) throw new NotApplied("too_young");
+        if (isTooYoung(says, any)) throw new NotApplied("too_young_played");
+      }
       return keep(content, tie?.field ?? part);
     }, now), undefined, async () => void (ties = await this.whoIsMeant(draft, parts)));
     // They come with the scene, as its card says. After a stranger's text each needs a look.
@@ -1600,6 +1604,7 @@ const REASONS: Record<string, string> = {
   not_as_importance: "Say “Minor”, “Supporting”, “Standard”, “Important” or “Critical”.",
   not_as_tie: `A connection is a word of up to ${TIE_LIMITS.what} letters, then a colon and a line of up to ${TIE_LIMITS.line}. A page has room for ${TIE_LIMITS.ties}.`,
   too_young: "One of the two is under 18, and this reads like love. Write it another way, or change the age.",
+  too_young_played: "Somebody you play is under 18, and this page counts in every story. Write it another way.",
   not_as_tags: "There is room for 100 tags, with a comma between them.",
 };
 /** Why something was not saved. */

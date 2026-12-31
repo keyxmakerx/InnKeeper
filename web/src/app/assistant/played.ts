@@ -5,6 +5,8 @@ import type { Things } from "./things";
 export interface Age {
   id: string;
   age: number | null;
+  /** One of their own whom they may play somewhere: nothing says that it is this one here. */
+  isAnyOfTheirs?: true;
 }
 
 /**
@@ -20,11 +22,12 @@ export async function agesOf(things: Things, drafts: Pick<Drafts, "all" | "scene
   const own = [...things.of("persona").map(({ id }) => id), ...drafts.all.flatMap((one) => (one.collection === "persona" && one.isNew ? [one.id] : []))];
   const picked = drafts.scenesOf(draft).flatMap(({ plays }) => plays ?? []);
   const played = story ? [...(story.playing ? [story.playing] : []), ...story.personas.map(({ id }) => id)] : picked.length ? picked : own;
+  const isAny = to === undefined && played === own;
   return [...new Set(to === undefined ? played : [to])].flatMap((id): Age[] => {
     const thing = things.get(id);
     const drafted = drafts.all.filter((one) => one.id === id).map(ageOn);
     const original = thing && "age" in thing.content ? [thing.content.age] : [];
-    return [...drafted, ...original, here?.piece(id)?.age ?? null].map((age) => ({ id, age }));
+    return [...drafted, ...original, here?.piece(id)?.age ?? null].map((age) => ({ id, age, ...(isAny ? { isAnyOfTheirs: true as const } : {}) }));
   });
 }
 

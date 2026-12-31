@@ -238,8 +238,8 @@ const robin = (age: number | null) => {
   store.put("persona", piece);
   return piece;
 };
-const storyWith = (piece: Piece, cast: Piece) => {
-  const one = openRoleplay(JSON.stringify({ id: crypto.randomUUID(), name: "Fog", personas: [{ id: piece.id, kind: "persona" }], playing: piece.id, narrator: { style: "voices_everyone" }, seed: 1, readers: [{ own: HOME }], cast: [{ piece: cast.id, place: "stage" }] }));
+const storyWith = (piece: Piece, cast: Piece, readers = [{ own: HOME }]) => {
+  const one = openRoleplay(JSON.stringify({ id: crypto.randomUUID(), name: "Fog", personas: [{ id: piece.id, kind: "persona" }], playing: piece.id, narrator: { style: "voices_everyone" }, seed: 1, readers, cast: [{ piece: cast.id, place: "stage" }] }));
   store.put("chat", one);
   return one;
 };
@@ -258,7 +258,7 @@ test("nobody is in love with whoever is played, if that can be somebody under 18
   const { id } = draft.fields[0]!;
   talk.drafts.change(draft, id, "neighbour: Marta is in love with {{user}}.");
   await talk.drafts.keep(draft, id);
-  expect(draft.problem).toContain("Write it another way");
+  expect(draft.problem).toBe("Somebody you play is under 18, and this page counts in every story. Write it another way.");
   const older = { ...young, age: 19 };
   store.put("persona", older);
   await talk.drafts.keep(draft, id);
@@ -309,4 +309,25 @@ test("a name that was kept with love does not lead to somebody under 18", async 
   expect(await tiesIn_(mara.id)).toMatchObject([{ to: null, name: "Pip" }]);
   // Nor does the other side come onto the child's card.
   expect(partsOf(draftOf("Pip"))).toEqual([]);
+});
+
+test("of somebody young whom it may not hear about it hears nothing, and the press still refuses", async () => {
+  const answers: string[] = [];
+  for (const why of ["nobody", "hidden", "not for this service"]) {
+    talk.startOver();
+    const marta = add("Marta");
+    const young = why === "nobody" ? undefined : robin(16);
+    if (young && why === "hidden") store.put("persona", { ...young, spoiler: true } as Piece);
+    if (young && why !== "hidden") storyWith(young, add("Osric"), []);
+    await say("Marta is a neighbour of mine", read("marta"), { read: { ref: "Marta" } }, { more_of_them: { ref: "Marta", ties: [inLove] } }, "Here.");
+    answers.push(JSON.stringify(ai.results).replace(/(character|draft)-\d+/g, "$1"));
+    expect(sent()).not.toContain("Robin");
+    const draft = draftOf("Marta");
+    expect(partsOf(draft)).toHaveLength(1);
+    await talk.drafts.keepAll(draft);
+    expect(draft.problem.includes("under 18")).toBe(why !== "nobody");
+    for (const id of [marta.id, ...(young ? [young.id] : [])]) await store.remove(id);
+  }
+  expect(answers[0]).toContain("draft");
+  expect(new Set(answers).size).toBe(1);
 });

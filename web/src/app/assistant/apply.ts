@@ -120,6 +120,7 @@ export class NotApplied extends Error {
       | "too_many_nicknames"
       | "not_as_tie"
       | "too_young"
+      | "too_young_played"
       | `not_as_${Beside}`,
     /** The part as it has to be now. */
     readonly now?: Partial<Field>,
