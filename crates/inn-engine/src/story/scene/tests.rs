@@ -2161,8 +2161,13 @@ fn events_that_wait_are_told_one_after_the_other() {
         assert_eq!(secrets_told(&at(length))[&id(21)], None);
     }
     let kept = "Nobody here knows this, and Wren keeps it so";
-    holds(&sent(&at(2), Audience::Narrator), &[kept]);
-    lacks(&sent(&at(3), Audience::Narrator), &[kept]);
+    let (hail, heir) = ("Happening now, The hail", "Happening now, The heir");
+    let first = sent(&at(2), Audience::Narrator);
+    holds(&first, &[kept, hail]);
+    lacks(&first, &[heir]);
+    let second = sent(&at(3), Audience::Narrator);
+    holds(&second, &[heir]);
+    lacks(&second, &[kept]);
     assert_eq!(secrets_told(&at(4))[&id(21)], Some(id(702)));
 }
 
@@ -2176,7 +2181,7 @@ fn a_secret_is_kept_on_right_after_a_no() {
     for voice in [wren(), Audience::Narrator] {
         let text = sent(&refused, voice);
         holds(&text, &[kept]);
-        lacks(&text, &[out]);
+        lacks(&text, &[out, "Happening now"]);
     }
     let after = [no, (Said::Narrator, "It is quiet."), (sam, "I sit down.")];
     let waits = with_a_secret_begun(&after);

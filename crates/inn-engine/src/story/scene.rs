@@ -1493,6 +1493,10 @@ impl<'a> Telling<'a> {
         let places = Places::new(self, &books);
         for (from, owner) in books {
             for piece in &from.pieces {
+                // A secret that is still kept is not said to happen now.
+                if self.secrets.get(&piece.id) == Some(&Begun::Later) {
+                    continue;
+                }
                 lore.extend(self.lore_piece(piece, &from.book, owner, states, &places));
             }
         }
