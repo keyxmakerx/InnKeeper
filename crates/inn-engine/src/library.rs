@@ -33,19 +33,22 @@ pub struct Prepared {
     pub numbers: Numbers,
     /// Sections that stay behind because no AI may read them.
     pub left_out: Vec<Uuid>,
+    /// Ties to somebody who is not in the item. They stay behind unless they are ticked.
+    pub ties_left_out: Vec<Uuid>,
     /// Tags that the library has no spelling or no room for.
     pub tags_left_out: Vec<String>,
 }
 
 crate::private_debug!(ToPublish<'_>, Prepared);
 
-/// `books`, `kinds` and `characters` as in [`Selection`]. `numbers` are those of
+/// `books`, `kinds`, `characters` and `ties` as in [`Selection`]. `numbers` are those of
 /// the last revision, or empty for a new item.
 pub fn prepare(
     what: ToPublish,
     books: &[(&Book, &[Piece])],
     kinds: &[Kind],
     characters: &[&Piece],
+    ties: &[Uuid],
     mut numbers: Numbers,
 ) -> Result<Prepared, PublishError> {
     if let ToPublish::Story(story, cast) = what {
@@ -58,7 +61,7 @@ pub fn prepare(
         let lore: Vec<(&Book, Vec<Piece>)> = lore.collect();
         let books: Vec<_> = lore.iter().map(|(book, all)| (*book, &all[..])).collect();
         let what = ToPublish::Scene(&scene, &cast);
-        return prepare(what, &books, kinds, characters, numbers);
+        return prepare(what, &books, kinds, characters, ties, numbers);
     }
     let (subject, mut left_out): (_, Vec<Uuid>) = match what {
         ToPublish::Character(piece) => (Subject::Character(piece), for_no_ai([piece]).collect()),
@@ -74,6 +77,7 @@ pub fn prepare(
         books,
         kinds,
         characters,
+        ties,
     };
     let published = publish(selection, &mut numbers)?;
     let mut story = published.story;
@@ -89,6 +93,7 @@ pub fn prepare(
         pictures: published.pictures,
         numbers,
         left_out,
+        ties_left_out: published.ties_left_out,
         tags_left_out,
     })
 }
@@ -140,6 +145,7 @@ mod tests {
             &[],
             &[],
             &[&piece],
+            &[],
             Numbers::default(),
         )
         .unwrap();
@@ -168,6 +174,7 @@ mod tests {
             &[],
             &[],
             &[&piece],
+            &[],
             Numbers::default(),
         )
         .unwrap();

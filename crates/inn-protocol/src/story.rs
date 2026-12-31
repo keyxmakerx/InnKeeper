@@ -75,6 +75,11 @@ pub struct Piece {
     /// [`Usage::when_linked`] are used too. It goes one step and no further.
     #[serde(default)]
     pub links: Vec<Uuid>,
+    /// Who and what belongs to them. Not the same as [`links`](Self::links), which only
+    /// decide what else comes along.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<Tie>>", optional)]
+    pub ties: Vec<Tie>,
     /// Hidden from the person playing until they choose to look.
     #[serde(default)]
     pub spoiler: bool,
@@ -113,6 +118,30 @@ pub struct Piece {
     #[serde(default)]
     #[ts(type = "Record<string, unknown>")]
     pub kept: Private<Map<String, Value>>,
+}
+
+/// What somebody else, or a place, is to the piece that holds this. The other one may hold
+/// a tie of their own that says something else, or none: he can be her brother without
+/// knowing it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct Tie {
+    pub id: Uuid,
+    /// None for somebody without a page, and for whoever is played.
+    pub to: Option<Uuid>,
+    /// What the other was called when this was written, for when nothing has the id in
+    /// `to` any more. `{{user}}` is whoever is played.
+    #[ts(as = "String")]
+    pub name: Private<String>,
+    /// In a word or two, such as "sister" or "lives here".
+    #[ts(as = "String")]
+    pub what: Private<String>,
+    /// One line about it. May be empty.
+    #[ts(as = "String")]
+    pub line: Private<String>,
+    /// Which models may be sent it, as with a section.
+    pub reader: Reader,
 }
 
 /// Something that a player would like to happen without having asked for it.

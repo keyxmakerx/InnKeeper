@@ -612,8 +612,8 @@ export const bookFromLorebook = (book: Lorebook, name: string, split: boolean) =
   answer<ImportedBook>(() => core.bookFromLorebook(json(book), name, split, newId));
 
 /**
- * Sections for no AI stay out, unless `include` holds their ids. Show the user
- * what was `left_out`, and what is `only_here`: other programs do not find it.
+ * Sections for no AI, and ties to somebody who is not in the file, stay out, unless
+ * `include` holds their ids. Show the user what was `left_out` and `ties_left_out`, and what is `only_here`: other programs do not find it.
  */
 export const characterToCard = (piece: Piece, book: ImportedBook | undefined, include: string[]) =>
   answer<ExportedCard>(() =>
@@ -673,7 +673,8 @@ export type ToPublish =
 /**
  * Makes the readable copy for the library. `books` are the lorebooks that the
  * user ticked, and `characters` are all of the user's. `numbers` are those that
- * came with the last revision.
+ * came with the last revision. A tie to somebody who is not in the item stays out,
+ * unless `ties` holds its id. Show the user what was `ties_left_out`.
  */
 export const prepareItem = (
   what: ToPublish,
@@ -681,6 +682,7 @@ export const prepareItem = (
   kinds: readonly Kind[],
   characters: readonly Piece[],
   numbers: Numbers = { given: {}, used: 0 },
+  ties: readonly string[] = [],
 ) =>
   answer<Prepared>(() =>
     core.prepareItem(
@@ -688,6 +690,7 @@ export const prepareItem = (
       json(books.map(({ book, pieces }) => [book, pieces])),
       json(kinds),
       json(characters),
+      json(ties),
       json(numbers),
     ),
   );
@@ -728,6 +731,7 @@ export const makeShare = (
   kinds: readonly Kind[],
   characters: readonly Piece[],
   choice: ShareChoice,
+  ties: readonly string[] = [],
 ) =>
   answer<Shared>(() =>
     core.makeShare(
@@ -735,6 +739,7 @@ export const makeShare = (
       json(books.map(({ book, pieces }) => [book, pieces])),
       json(kinds),
       json(characters),
+      json(ties),
       json(choice),
     ),
   );

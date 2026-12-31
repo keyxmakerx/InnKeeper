@@ -177,6 +177,14 @@ pub fn copy_story(
     }
 }
 
+fn private_reader(reader: PublicReader) -> Reader {
+    match reader {
+        PublicReader::Everyone => Reader::Everyone,
+        PublicReader::Character => Reader::Character,
+        PublicReader::Narrator => Reader::Narrator,
+    }
+}
+
 struct Copier<'a> {
     creator: Private<String>,
     ids: HashMap<u16, Uuid>,
@@ -199,6 +207,27 @@ impl Copier<'_> {
         ids.copied().collect()
     }
 
+    fn ties(&mut self, ties: &[PublicTie]) -> Vec<Tie> {
+        let mut private = |tie: &PublicTie| {
+            let PublicTie {
+                to,
+                name,
+                what,
+                line,
+                reader,
+            } = tie;
+            Tie {
+                id: (self.new_id)(),
+                to: to.and_then(|number| self.ids.get(&number).copied()),
+                name: name.clone(),
+                what: what.clone(),
+                line: line.clone(),
+                reader: private_reader(*reader),
+            }
+        };
+        ties.iter().map(&mut private).collect()
+    }
+
     fn sections(&mut self, sections: &[PublicSection]) -> Vec<Section> {
         let mut private = |section: &PublicSection| {
             let PublicSection {
@@ -213,11 +242,7 @@ impl Copier<'_> {
                 id: (self.new_id)(),
                 title: title.clone(),
                 text: text.clone(),
-                reader: match reader {
-                    PublicReader::Everyone => Reader::Everyone,
-                    PublicReader::Character => Reader::Character,
-                    PublicReader::Narrator => Reader::Narrator,
-                },
+                reader: private_reader(*reader),
                 locked: false,
                 place: *place,
                 shows: *shows,
@@ -243,6 +268,7 @@ impl Copier<'_> {
             usage,
             place,
             links,
+            ties,
             spoiler,
             voice,
             plan,
@@ -270,6 +296,7 @@ impl Copier<'_> {
             usage: usage.clone(),
             place: *place,
             links: self.known(links),
+            ties: self.ties(ties),
             spoiler: *spoiler,
             voice: voice.as_ref().map(|voice| self.voice(voice)),
             plan: plan.as_ref().map(|plan| self.plan(plan, *number)),

@@ -120,7 +120,9 @@ export interface Written {
   name: string;
   /** Ids of sections that are not in the file. */
   leftOut: string[];
-  /** Ids of sections that only InnKeeper finds in it. */
+  /** Ids of ties to somebody who is not in the file, which are not in it either. */
+  tiesLeftOut: string[];
+  /** Ids of sections and ties that only InnKeeper finds in it. */
   onlyHere: string[];
 }
 
@@ -128,10 +130,11 @@ export interface Written {
 export const fileName = (name: string, end: string) =>
   `${name.replace(/[^\p{L}\p{N} _-]/gu, "").trim().slice(0, 80) || "export"}.${end}`;
 
-/** The same without some sections, as a copy to write into a file. */
-export const without = (piece: Piece, sections: readonly string[]): Piece => ({
+/** The same without some sections and ties, as a copy to write into a file. */
+export const without = (piece: Piece, ids: readonly string[]): Piece => ({
   ...piece,
-  sections: piece.sections.filter(({ id }) => !sections.includes(id)),
+  sections: piece.sections.filter(({ id }) => !ids.includes(id)),
+  ...(piece.ties && { ties: piece.ties.filter(({ id }) => !ids.includes(id)) }),
 });
 
 /** `picture` is a PNG to put the card in. `include`: see `characterToCard`. */
@@ -141,20 +144,21 @@ export function writeCharacter(
   include: string[],
   picture?: Uint8Array,
 ): Written {
-  const { card, left_out, only_here } = characterToCard(piece, book, include);
+  const { card, left_out, ties_left_out, only_here } = characterToCard(piece, book, include);
   const file = picture
     ? new Blob([cardToPng(card, picture) as BlobPart], { type: "image/png" })
     : new Blob([cardToJson(card) as BlobPart], { type: "application/json" });
   const name = fileName(piece.name, picture ? "png" : "json");
-  return { file, name, leftOut: left_out, onlyHere: only_here };
+  return { file, name, leftOut: left_out, tiesLeftOut: ties_left_out, onlyHere: only_here };
 }
 
 export function writeBook(book: ImportedBook, include: string[]): Written {
-  const { lorebook, left_out, only_here } = bookToLorebook(book, include);
+  const { lorebook, left_out, ties_left_out, only_here } = bookToLorebook(book, include);
   return {
     file: new Blob([lorebookToJson(lorebook) as BlobPart], { type: "application/json" }),
     name: fileName(book.book.name, "json"),
     leftOut: left_out,
+    tiesLeftOut: ties_left_out,
     onlyHere: only_here,
   };
 }

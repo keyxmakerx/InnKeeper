@@ -690,6 +690,11 @@ fn rename_in(piece: &mut Piece, is: &dyn Fn(Uuid) -> Uuid) {
         rename_all(&mut piece.links, is);
         piece.links.retain(|link| *link != own);
     }
+    for tie in &mut piece.ties {
+        tie.to = tie.to.map(is);
+    }
+    // What only told the two apart.
+    piece.ties.retain(|tie| tie.to != Some(own));
     for start in piece.plan.iter_mut().flat_map(|plan| &mut plan.starts) {
         if let Start::AfterEvent { event, .. } = start {
             *event = is(*event);

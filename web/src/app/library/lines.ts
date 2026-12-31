@@ -275,6 +275,7 @@ function pieceLines(out: Lines, piece: PublicPiece, nameOf: Names, outcomeOf: Na
     usage: when,
     place: at,
     links,
+    ties = [],
     spoiler,
     voice: speaks,
     plan: event,
@@ -289,6 +290,12 @@ function pieceLines(out: Lines, piece: PublicPiece, nameOf: Names, outcomeOf: Na
   if (speaks) voice(out, speaks);
   sections(out, parts, inScene);
   if (event) plan(out, event, nameOf, outcomeOf);
+  for (const { to, name: other, what, line, reader, ...rest } of ties) {
+    nothingElse(rest);
+    // Somebody in the item is called what they are called there.
+    const label = [to === null ? other : nameOf(to), what].filter(Boolean).join(", ");
+    out.prose(label, line, readers[reader], reader === "narrator", label);
+  }
   out.words("Leads to", links.map(nameOf).join(", "));
   out.setting("Colour", accent && sentence(accent));
   out.setting("Hidden from whoever plays", yes(spoiler));

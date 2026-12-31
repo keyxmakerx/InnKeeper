@@ -485,13 +485,14 @@ export class StoryPage extends Editing {
     const version = this.ofOwn.find((one) => one.id === this.holding.get(id));
     if (!held || !piece || !original || !version || !("piece" in version.now)) throw new ApiError("closed");
     // In this story, a link can lead to another one than it names.
-    const { links } = version.now.piece;
+    const { links, ties } = version.now.piece;
     const { limits, wishes, for_story } = original;
     const content: Piece = {
       ...piece,
       ...(isStrange && piece.drafted_from_private ? { drafted_from_outside: true } : {}),
       picture,
       links,
+      ...(ties && { ties }),
       limits,
       wishes,
       for_story,

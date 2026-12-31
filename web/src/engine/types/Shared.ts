@@ -16,6 +16,10 @@ pictures: Array<string>,
  */
 left_out: Array<string>, 
 /**
+ * See [`Published::ties_left_out`](super::Published::ties_left_out).
+ */
+ties_left_out: Array<string>, 
+/**
  * What the persona who is played now is called, in their record and on
  * their messages. If it is empty, `without_my_name` does nothing, and the
  * screen says so: no name is known, or a member of the cast is played.

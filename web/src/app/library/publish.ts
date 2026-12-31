@@ -25,6 +25,7 @@ import type { Data } from "../data";
 import { type LibraryApi, LibraryError } from "./api";
 import { twoAtATime } from "./copy";
 import { type Marked, marked } from "../characters/drafted";
+import { tiesOf } from "../characters/ties";
 import { piecesOf } from "./lines";
 import type { Link, Source, Taken } from "./notes";
 import { withPlayer } from "./private";
@@ -194,6 +195,8 @@ export interface Draft {
   numbers: Numbers;
   /** Titles of sections that stay behind, because no AI may read them. */
   leftOut: string[];
+  /** Who the ties lead to that stay behind, because these are not in the item. */
+  tiesLeftOut: string[];
   tagsLeftOut: string[];
   /** What of a map never gets into the library. */
   beside?: MapBeside | undefined;
@@ -210,7 +213,7 @@ export const frontOf = ({ body, books }: PublicStory) =>
         : body.map;
 
 /** The texts that an AI or a reader gets as prose. Titles and trigger words stay. */
-const PROSE = new Set(["summary", "text", "examples", "instructions", "description", "point", "fact"]);
+const PROSE = new Set(["line", "summary", "text", "examples", "instructions", "description", "point", "fact"]);
 
 export function replaceNames(at: object, names: readonly string[]): void {
   for (const [key, value] of Object.entries(at)) {
@@ -290,6 +293,7 @@ export function draft(
     pictures: made.pictures,
     numbers: made.numbers,
     leftOut: sections.flatMap(({ id, title }) => (left.has(id) ? [title || "Untitled"] : [])),
+    tiesLeftOut: tiesOf([...(own.kind === "character" ? [own.content] : []), ...cast, ...books.flatMap(({ pieces }) => pieces)], made.ties_left_out),
     tagsLeftOut: words.tags ? [] : made.tags_left_out,
     beside,
   };

@@ -249,6 +249,7 @@ fn bare(piece: &Piece) -> Piece {
         usage,
         place,
         links,
+        ties,
         spoiler,
         voice,
         drafted_from_private: _,
@@ -282,6 +283,7 @@ fn bare(piece: &Piece) -> Piece {
         usage: usage.clone(),
         place: *place,
         links: links.clone(),
+        ties: ties.clone(),
         spoiler: *spoiler,
         voice: voice.clone().map(|voice| Voice {
             books: Vec::new(),
@@ -310,5 +312,7 @@ pub fn same(a: &Piece, b: &Piece) -> bool {
         });
         piece
     };
-    a.links.is_empty() && b.links.is_empty() && plain(a) == plain(b)
+    // Renewed ids would hide whom these lead to.
+    let leads_nowhere = |piece: &Piece| piece.links.is_empty() && piece.ties.is_empty();
+    leads_nowhere(a) && leads_nowhere(b) && plain(a) == plain(b)
 }

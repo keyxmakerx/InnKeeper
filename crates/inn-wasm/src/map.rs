@@ -242,6 +242,8 @@ pub fn prepare_maps(whole: &str, pick: &str, kinds: &str, numbers: &str) -> Answ
         pictures: made.pictures,
         numbers,
         left_out: made.left_out,
+        // Nobody picks any for a map: they stay behind with whoever they lead to.
+        ties_left_out: Vec::new(),
         tags_left_out: Vec::new(),
     };
     let beside: MapBeside = made.beside;

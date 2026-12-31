@@ -1,5 +1,7 @@
 //! Lorebooks, to and from the format of other programs.
 
+use std::collections::HashMap;
+
 use inn_protocol::{
     AlsoRule, Book, BuiltInKind, Importance, KindRef, Piece, Private, PromptPlace, Reader,
     STORY_LIMITS, Section, Triggers, Usage,
@@ -11,6 +13,7 @@ use uuid::Uuid;
 
 use super::kept::{Carried, EXTENSION, Field, Kept, same, take_text, to_map};
 use super::renew_ids;
+use super::ties::going_along;
 use crate::{Entry, Lorebook, decorators, lenient};
 
 #[derive(Clone, PartialEq, Serialize, TS)]
@@ -102,10 +105,12 @@ pub(super) fn read_book(
 #[ts(export, export_to = "../engine/types/")]
 pub struct ExportedBook {
     pub lorebook: Lorebook,
-    /// Sections that only InnKeeper will find in the file. The screen says so.
+    /// Sections and ties that only InnKeeper will find in the file. The screen says so.
     pub only_here: Vec<Uuid>,
     /// Sections that are not in the file at all. The screen says this too.
     pub left_out: Vec<Uuid>,
+    /// Ties to somebody who is not in the file, which are not in it either.
+    pub ties_left_out: Vec<Uuid>,
 }
 
 crate::private_debug!(ExportedBook);
@@ -113,38 +118,58 @@ crate::private_debug!(ExportedBook);
 /// Sections for the narrator alone go where only InnKeeper looks for them.
 ///
 /// People share these files, so sections marked for no AI stay out, unless the
-/// user picked them for `include`.
+/// user picked them for `include`. So do ties to somebody who is not in the file.
 pub fn book_to_lorebook(
     book: &Book,
     pieces: &[Piece],
     include: &[Uuid],
     new_id: &mut dyn FnMut() -> Uuid,
 ) -> ExportedBook {
-    let mut left_out = Vec::new();
-    let pieces: Vec<Piece> = pieces
-        .iter()
-        .map(|piece| shareable(piece, include, &mut left_out))
-        .collect();
+    let mut file = InFile::of(pieces, include);
+    let pieces: Vec<Piece> = pieces.iter().map(|piece| file.shareable(piece)).collect();
     let mut fresh = pieces.clone();
     renew_ids(&mut fresh, new_id);
     ExportedBook {
         only_here: pieces.iter().flat_map(only_here).collect(),
         lorebook: write_book(book, &pieces, &fresh, Reader::Everyone),
-        left_out,
+        left_out: file.left_out,
+        ties_left_out: file.ties_left_out,
     }
 }
 
-/// The piece without its sections for nobody, except those in `include`.
-pub(super) fn shareable(piece: &Piece, include: &[Uuid], left_out: &mut Vec<Uuid>) -> Piece {
-    let mut piece = piece.clone();
-    piece.sections.retain(|section| {
-        let stays = section.reader != Reader::Nobody || include.contains(&section.id);
-        if !stays {
-            left_out.push(section.id);
+/// What goes into one file.
+pub(super) struct InFile<'a> {
+    pieces: HashMap<Uuid, &'a Piece>,
+    include: &'a [Uuid],
+    pub left_out: Vec<Uuid>,
+    pub ties_left_out: Vec<Uuid>,
+}
+
+impl<'a> InFile<'a> {
+    /// `include` are the ids of sections and ties that go along all the same.
+    pub fn of(pieces: impl IntoIterator<Item = &'a Piece>, include: &'a [Uuid]) -> Self {
+        let pieces = pieces.into_iter().map(|piece| (piece.id, piece));
+        Self {
+            pieces: pieces.collect(),
+            include,
+            left_out: Vec::new(),
+            ties_left_out: Vec::new(),
         }
-        stays
-    });
-    piece
+    }
+
+    /// The piece without its sections for nobody and its ties to somebody else.
+    pub fn shareable(&mut self, piece: &Piece) -> Piece {
+        let mut piece = piece.clone();
+        piece.ties = going_along(&piece, &self.pieces, self.include, &mut self.ties_left_out);
+        piece.sections.retain(|section| {
+            let stays = section.reader != Reader::Nobody || self.include.contains(&section.id);
+            if !stays {
+                self.left_out.push(section.id);
+            }
+            stays
+        });
+        piece
+    }
 }
 
 /// `fresh` are the same pieces with ids that may leave the user's records.
@@ -233,6 +258,7 @@ pub(super) fn only_here(piece: &Piece) -> Vec<Uuid> {
         .iter()
         .filter(|section| !for_others(section))
         .map(|section| section.id)
+        .chain(piece.ties.iter().map(|tie| tie.id))
         .collect()
 }
 
@@ -300,6 +326,7 @@ fn read_entry(
         usage: entry_usage(&source),
         place: entry_place(&source),
         links: Vec::new(),
+        ties: Vec::new(),
         spoiler: false,
         voice: None,
         plan: None,
@@ -334,6 +361,7 @@ pub(super) fn adopt(piece: &mut Piece, carried: Piece) {
     piece.nicknames = carried.nicknames;
     piece.importance = carried.importance;
     piece.links = carried.links;
+    piece.ties = carried.ties;
     piece.spoiler = carried.spoiler;
     piece.plan = carried.plan;
     piece.sections.extend(
@@ -653,6 +681,7 @@ mod tests {
             lorebook: file,
             only_here,
             left_out,
+            ..
         } = book_to_lorebook(&before.book, &before.pieces, &[id(13)], &mut counter());
         assert_eq!(only_here, [id(12), id(13)]);
         assert!(left_out.is_empty());

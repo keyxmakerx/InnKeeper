@@ -12,6 +12,7 @@ use uuid::Uuid;
 use super::copy::{Copied, CopiedSubject, copy_story};
 use super::names::{Names, names_of};
 use super::publish::{Numbers, PublishError, Selection, Subject, publish};
+use super::ties::to_whoever_plays;
 
 /// What the user ticked beside the story itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
@@ -43,6 +44,8 @@ pub struct WholeStory<'a> {
     pub kinds: &'a [Kind],
     /// See [`Selection::characters`].
     pub characters: &'a [&'a Piece],
+    /// See [`Selection::ties`].
+    pub ties: &'a [Uuid],
     /// The branch on screen, oldest first. Empty unless the user ticked it.
     pub messages: &'a [SavedMessage],
 }
@@ -57,6 +60,8 @@ pub struct Shared {
     pub pictures: Vec<Uuid>,
     /// Sections that stay behind because no AI may read them. The screen says so.
     pub left_out: Vec<Uuid>,
+    /// See [`Published::ties_left_out`](super::Published::ties_left_out).
+    pub ties_left_out: Vec<Uuid>,
     /// What the persona who is played now is called, in their record and on
     /// their messages. If it is empty, `without_my_name` does nothing, and the
     /// screen says so: no name is known, or a member of the cast is played.
@@ -89,6 +94,7 @@ pub fn share_item(selection: Selection, explicit: bool) -> Result<Shared, Publis
         },
         pictures: published.pictures,
         left_out,
+        ties_left_out: published.ties_left_out,
         my_names: Vec::new(),
         name_left: Vec::new(),
     })
@@ -115,6 +121,7 @@ pub fn share_story(whole: WholeStory, choice: ShareChoice) -> Result<Shared, Pub
         books,
         kinds,
         characters,
+        ties,
         messages,
     } = whole;
     let adjust = |piece: &Piece| adjusted(piece, story);
@@ -132,6 +139,7 @@ pub fn share_story(whole: WholeStory, choice: ShareChoice) -> Result<Shared, Pub
             books: &books,
             kinds,
             characters,
+            ties,
         },
         &mut numbers,
     )?;
@@ -212,17 +220,27 @@ pub fn share_story(whole: WholeStory, choice: ShareChoice) -> Result<Shared, Pub
         share,
         pictures: published.pictures,
         left_out,
+        ties_left_out: published.ties_left_out,
         my_names: names.whole,
     })
 }
 
-/// The piece with what the story sets for it as its own.
+/// The piece with what the story sets for it as its own, and without the persona who is
+/// played now.
 pub(crate) fn adjusted(piece: &Piece, story: &SavedRoleplay) -> Piece {
     let mut piece = piece.clone();
     let mut adjusted = story.adjusted.iter();
     if let Some(own) = adjusted.find(|own| own.piece == piece.id) {
         piece.importance = own.importance.unwrap_or(piece.importance);
         piece.usage = own.usage.clone().unwrap_or(piece.usage);
+    }
+    // One of the cast goes along, whoever plays them.
+    if !story
+        .cast
+        .iter()
+        .any(|member| member.piece == story.playing)
+    {
+        to_whoever_plays(&mut piece, story.playing);
     }
     piece
 }
@@ -738,7 +756,7 @@ fn copy_play(
 
 #[cfg(test)]
 mod tests {
-    use super::super::testing::{counter, id, piece, section, with_wishes};
+    use super::super::testing::{counter, id, piece, section, tie, with_wishes};
     use super::*;
 
     const WREN: u128 = 1;
@@ -1012,6 +1030,7 @@ mod tests {
                 books: &[(&example.book, &example.lore)],
                 kinds: &[],
                 characters: &[],
+                ties: &[],
                 messages: &example.messages,
             },
             choice,
@@ -1323,6 +1342,36 @@ mod tests {
     }
 
     #[test]
+    fn a_tie_to_the_persona_leads_to_whoever_plays_it_then() {
+        let mut example = example();
+        example.cast[0].ties = vec![
+            tie(101, Some(ROBIN), "Robin Vale", "Owes her a boat."),
+            tie(102, Some(IVO), "Ivo", ""),
+            tie(103, Some(OTHER), "Sam", "Never writes back."),
+        ];
+        let shared = make_all(&example, ShareChoice::default());
+        assert_eq!(shared.ties_left_out, [id(103)]);
+        let wren = shared.share.story.pieces().next().unwrap();
+        let ties: Vec<_> = wren
+            .ties
+            .iter()
+            .map(|tie| (tie.to.is_some(), tie.name.expose().as_str()))
+            .collect();
+        assert_eq!(ties, [(false, "{{user}}"), (true, "Ivo")]);
+
+        // One of the cast stays who they are, whoever plays them.
+        example.story.playing = id(IVO);
+        let shared = make_all(&example, ShareChoice::default());
+        let wren = shared.share.story.pieces().next().unwrap();
+        let names: Vec<_> = wren
+            .ties
+            .iter()
+            .map(|tie| tie.name.expose().as_str())
+            .collect();
+        assert_eq!(names, ["Ivo"]);
+    }
+
+    #[test]
     fn that_the_assistant_read_something_private_stays_behind() {
         let all = ShareChoice {
             note: true,
@@ -1335,6 +1384,7 @@ mod tests {
                 books: &[(&example.book, &example.lore)],
                 kinds: &[],
                 characters: &[],
+                ties: &[],
             };
             share_item(selection, false).unwrap().share
         };
@@ -1371,6 +1421,7 @@ mod tests {
             books: &[],
             kinds: &[],
             characters: &[],
+            ties: &[],
         };
         let shared = share_item(selection, true).unwrap();
         assert_eq!(shared.share.check().unwrap().ages, [30]);

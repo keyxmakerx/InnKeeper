@@ -516,6 +516,7 @@ pub fn publish_maps(
             books: if pieces.is_empty() { &[] } else { &books },
             kinds,
             characters: &[],
+            ties: &[],
         },
         numbers,
     )?;

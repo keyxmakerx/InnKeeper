@@ -1082,16 +1082,19 @@
           {/if}
           {#if made.leftOut.length}<p>Sections for no AI: <Shown text={made.leftOut.join(", ")} /></p>{/if}
         </Row>
-      {:else if made && (made.leftOut.length || begins || hasNote || waiting)}
+      {:else if made && (made.leftOut.length || made.tiesLeftOut.length || begins || hasNote || waiting)}
         {const kept = $derived([
           made.leftOut.length === 1 && "1 section for no AI",
           made.leftOut.length > 1 && `${made.leftOut.length} sections for no AI`,
+          made.tiesLeftOut.length === 1 && "1 connection to somebody who doesn’t come along",
+          made.tiesLeftOut.length > 1 && `${made.tiesLeftOut.length} connections to others who don’t come along`,
           begins && "what characters begin with in the Ledger",
           hasNote && "your author's note",
           waiting > 0 && thingsWaiting(waiting),
         ])}
         <Row icon="lock" title="Stays with you" line={kept.filter(Boolean).join(", ")}>
           {#if made.leftOut.length}<p>Sections for no AI: <Shown text={made.leftOut.join(", ")} /></p>{/if}
+          {#if made.tiesLeftOut.length}<p>Connections to somebody who doesn’t come along: <Shown text={made.tiesLeftOut.join("; ")} /></p>{/if}
           {#if begins}
             <p>What characters begin a new story with in the Ledger, and their outfits.</p>
           {/if}

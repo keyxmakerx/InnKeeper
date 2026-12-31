@@ -21,6 +21,7 @@
   import LosingActions from "../LosingActions.svelte";
   import { type Closed, closedFor, removeOriginal, StoriesClosed, whyNotRemoved } from "../removing";
   import Shown from "../Shown.svelte";
+  import { tieText } from "../ties";
   import { download, writeBook, without, writeCharacter, type Written } from "./files";
 
   type Props = {
@@ -101,10 +102,10 @@
   const titles = $derived(
     new Map(
       [...(piece ? [piece] : []), ...(book?.pieces ?? [])].flatMap((one) =>
-        one.sections.map((section) => [
-          section.id,
-          `${section.title || "Untitled"}${one === piece ? "" : ` (${one.name})`}`,
-        ]),
+        [
+          ...one.sections.map(({ id, title }) => [id, title || "Untitled"] as const),
+          ...(one.ties ?? []).map((tie) => [tie.id, tieText(tie)] as const),
+        ].map(([id, title]) => [id, `${title}${one === piece ? "" : ` (${one.name})`}`]),
       ),
     ),
   );
@@ -233,6 +234,16 @@
           look="box"
           label="Put in: {titles.get(section) ?? 'a note'}"
           bind:checked={() => include.includes(section), (on) => (include = change(include, section, on))}
+        />
+      {/each}
+    {/if}
+    {#if offered?.tiesLeftOut.length}
+      <h3>Left out, because they lead to somebody who isn’t in the file</h3>
+      {#each offered.tiesLeftOut as tie (tie)}
+        <Switch
+          look="box"
+          label="Put in: {titles.get(tie) ?? 'a connection'}"
+          bind:checked={() => include.includes(tie), (on) => (include = change(include, tie, on))}
         />
       {/each}
     {/if}

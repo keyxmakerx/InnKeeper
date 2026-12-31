@@ -88,7 +88,8 @@ pub fn book_from_lorebook(
 }
 
 /// `book` is null or a lorebook with its pieces. `include` are the ids of
-/// sections for no AI that go along all the same.
+/// sections for no AI, and of ties to somebody who is not in the file, that go along all
+/// the same.
 #[wasm_bindgen(js_name = characterToCard)]
 pub fn character_to_card(
     piece: &str,
@@ -181,15 +182,23 @@ enum ToShare {
 }
 
 /// `books` are the lorebooks that the user ticked, with their pieces, and
-/// `characters` are all of the user's.
+/// `characters` are all of the user's. `ties` as in `prepareItem`.
 #[wasm_bindgen(js_name = makeShare)]
-pub fn make_share(what: &str, books: &str, kinds: &str, characters: &str, choice: &str) -> Answer {
+pub fn make_share(
+    what: &str,
+    books: &str,
+    kinds: &str,
+    characters: &str,
+    ties: &str,
+    choice: &str,
+) -> Answer {
     let what: ToShare = read(what)?;
     let books: Vec<(Book, Vec<Piece>)> = read(books)?;
     let books: Vec<_> = books.iter().map(|(book, all)| (book, &all[..])).collect();
     let kinds: Vec<Kind> = read(kinds)?;
     let characters: Vec<Piece> = read(characters)?;
     let characters: Vec<&Piece> = characters.iter().collect();
+    let ties: Vec<Uuid> = read(ties)?;
     let choice: story::ShareChoice = read(choice)?;
     let item = |subject| {
         let selection = story::Selection {
@@ -197,6 +206,7 @@ pub fn make_share(what: &str, books: &str, kinds: &str, characters: &str, choice
             books: &books,
             kinds: &kinds,
             characters: &characters,
+            ties: &ties,
         };
         story::share_item(selection, choice.explicit)
     };
@@ -217,6 +227,7 @@ pub fn make_share(what: &str, books: &str, kinds: &str, characters: &str, choice
                 books: &books,
                 kinds: &kinds,
                 characters: &characters,
+                ties: &ties,
                 messages,
             };
             story::share_story(whole, choice)

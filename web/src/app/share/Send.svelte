@@ -36,6 +36,7 @@
   import Made from "./Made.svelte";
   import { SharePictures } from "./pictures.svelte";
   import { why } from "./words";
+  import { tiesOf } from "../characters/ties";
 
   let { data, what, id }: Inside & { what: Shareable; id: string } = $props();
 
@@ -246,6 +247,11 @@
       ...[...pieces, ...lore].flatMap((one) => one.sections.map((s) => ({ ...s, of: one.name }))),
     ].flatMap(({ id, title, of }) => (ids.has(id) ? [[title || "Untitled", of].filter(Boolean).join(", ")] : []));
   });
+  const tiesLeftOut = $derived(
+    all && shared
+      ? tiesOf([...[...all.pieces, ...all.cast].map(({ piece }) => piece), ...all.books.flatMap((one) => one.pieces)], shared.ties_left_out)
+      : [],
+  );
   /** Someone in the copy has a starting page in the Ledger, which no copy takes along. */
   const beginWith = $derived(
     [...(all?.pieces ?? []), ...(all?.cast ?? [])].some(
@@ -495,6 +501,11 @@
           {#if leftOut.length}
             <Notice title="These notes of yours stay behind, because no AI reads them">
               <ul class="dots">{#each leftOut as one}<li><Shown text={one} /></li>{/each}</ul>
+            </Notice>
+          {/if}
+          {#if tiesLeftOut.length}
+            <Notice title="These connections stay behind, because they lead to somebody who doesn’t come along">
+              <ul class="dots">{#each tiesLeftOut as one}<li><Shown text={one} /></li>{/each}</ul>
             </Notice>
           {/if}
           {#if beginWith}

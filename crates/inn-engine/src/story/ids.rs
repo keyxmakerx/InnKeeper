@@ -41,6 +41,11 @@ pub fn renew_ids(pieces: &mut [Piece], new_id: &mut dyn FnMut() -> Uuid) {
             .iter()
             .filter_map(|link| ids.get(link).copied())
             .collect();
+        for tie in &mut piece.ties {
+            tie.id = new_id();
+            // Whoever is not among them stays known by name.
+            tie.to = tie.to.and_then(|to| ids.get(&to).copied());
+        }
         let Some(plan) = &mut piece.plan else {
             continue;
         };
@@ -73,7 +78,7 @@ pub fn renew_ids(pieces: &mut [Piece], new_id: &mut dyn FnMut() -> Uuid) {
 mod tests {
     use inn_protocol::{Outcome, Plan, Reader};
 
-    use super::super::testing::{counter, id, piece, section};
+    use super::super::testing::{counter, id, piece, section, tie};
     use super::*;
 
     #[test]
@@ -91,6 +96,10 @@ mod tests {
         });
         let mut calm = piece(2, "Calm");
         calm.links = vec![id(1), id(99)];
+        calm.ties = vec![
+            tie(41, Some(1), "Storm", ""),
+            tie(42, Some(99), "Somebody", ""),
+        ];
         let after = |event, outcome| Start::AfterEvent {
             event: id(event),
             outcome,
@@ -117,6 +126,17 @@ mod tests {
         renew_ids(&mut pieces, &mut counter());
 
         let [storm, calm, wren] = &pieces;
+        let ties: Vec<_> = calm
+            .ties
+            .iter()
+            .map(|tie| (tie.to, tie.name.expose().as_str()))
+            .collect();
+        assert_eq!(ties, [(Some(storm.id), "Storm"), (None, "Somebody")]);
+        assert!(
+            calm.ties
+                .iter()
+                .all(|tie| ![id(41), id(42)].contains(&tie.id))
+        );
         let reveals = calm.plan.as_ref().unwrap().reveals.unwrap();
         assert_ne!(wren.sections[0].id, id(31));
         assert_eq!(

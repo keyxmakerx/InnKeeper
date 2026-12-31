@@ -12,6 +12,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use super::book_owner;
+use super::ties::going_along;
 
 /// Which number stands for which private id in one published item. Keep it with
 /// the user's encrypted data and give it back for the next revision, so that
@@ -104,6 +105,9 @@ pub struct Selection<'a> {
     /// All of the user's characters, also those that are not in the item. They
     /// only tell whom each lorebook belongs to.
     pub characters: &'a [&'a Piece],
+    /// Ties to somebody who is not in the item that the user ticked. See
+    /// [`Published::ties_left_out`].
+    pub ties: &'a [Uuid],
 }
 
 pub struct Published {
@@ -111,6 +115,8 @@ pub struct Published {
     pub story: PublicStory,
     /// The private pictures to redraw and send, in the order of their numbers.
     pub pictures: Vec<Uuid>,
+    /// Ties to somebody who is not in the item. They stay behind unless they are ticked.
+    pub ties_left_out: Vec<Uuid>,
 }
 
 crate::private_debug!(Subject<'_>, Selection<'_>, Published);
@@ -121,6 +127,7 @@ pub fn publish(selection: Selection, numbers: &mut Numbers) -> Result<Published,
         books,
         kinds,
         characters,
+        ties,
     } = selection;
     let people: Vec<&Piece> = match subject {
         Subject::Character(piece) => vec![piece],
@@ -142,6 +149,8 @@ pub fn publish(selection: Selection, numbers: &mut Numbers) -> Result<Published,
         kinds,
         kinds_used: Vec::new(),
         pictures: Vec::new(),
+        ties,
+        ties_left_out: Vec::new(),
     };
     let body = match subject {
         Subject::Character(piece) => PublicBody::Character(Box::new(out.piece(piece)?)),
@@ -165,6 +174,7 @@ pub fn publish(selection: Selection, numbers: &mut Numbers) -> Result<Published,
             books,
         },
         pictures: out.pictures,
+        ties_left_out: out.ties_left_out,
     })
 }
 
@@ -174,6 +184,8 @@ struct Publisher<'a> {
     kinds: &'a [Kind],
     kinds_used: Vec<PublicKind>,
     pictures: Vec<Uuid>,
+    ties: &'a [Uuid],
+    ties_left_out: Vec<Uuid>,
 }
 
 impl Publisher<'_> {
@@ -238,6 +250,7 @@ impl Publisher<'_> {
             usage: when,
             place,
             links,
+            ties: _,
             spoiler,
             voice,
             plan,
@@ -266,6 +279,7 @@ impl Publisher<'_> {
             usage: usage(when),
             place: *place,
             links: self.known(links)?,
+            ties: self.ties(piece)?,
             spoiler: *spoiler,
             voice: voice.as_ref().map(public_voice),
             plan: match plan {
@@ -273,6 +287,35 @@ impl Publisher<'_> {
                 None => None,
             },
         })
+    }
+
+    fn ties(&mut self, piece: &Piece) -> Result<Vec<PublicTie>, PublishError> {
+        let going = going_along(piece, &self.pieces, self.ties, &mut self.ties_left_out);
+        let mut public = Vec::new();
+        for tie in &going {
+            let Tie {
+                id: _,
+                to,
+                name,
+                what,
+                line,
+                reader,
+            } = tie;
+            let Some(reader) = public_reader(*reader) else {
+                continue;
+            };
+            public.push(PublicTie {
+                to: match to {
+                    Some(to) => Some(self.numbers.of(*to)?),
+                    None => None,
+                },
+                name: text(name),
+                what: text(what),
+                line: text(line),
+                reader,
+            });
+        }
+        Ok(public)
     }
 
     /// Numbers of the pieces that are in the item. Others are not mentioned.
@@ -533,6 +576,15 @@ fn texts(all: &[Private<String>]) -> Vec<Private<String>> {
 }
 
 /// Whether it goes into the item at all.
+fn public_reader(reader: Reader) -> Option<PublicReader> {
+    Some(match reader {
+        Reader::Everyone => PublicReader::Everyone,
+        Reader::Character => PublicReader::Character,
+        Reader::Narrator => PublicReader::Narrator,
+        Reader::Nobody => return None,
+    })
+}
+
 fn is_public(section: &&Section) -> bool {
     section.reader != Reader::Nobody
 }
@@ -549,12 +601,7 @@ fn sections(sections: &[Section]) -> Vec<PublicSection> {
             shows,
             traits,
         } = section;
-        let reader = match reader {
-            Reader::Everyone => PublicReader::Everyone,
-            Reader::Character => PublicReader::Character,
-            Reader::Narrator => PublicReader::Narrator,
-            Reader::Nobody => return None,
-        };
+        let reader = public_reader(*reader)?;
         Some(PublicSection {
             title: text(title),
             text: text(words),
@@ -717,7 +764,8 @@ pub(super) fn block<A, B>(block: &Block<A>, new_picture: Option<B>) -> Option<Bl
 mod tests {
     use serde_json::{Map, json};
 
-    use super::super::testing::{counter, id, piece, section, with_wishes};
+    use super::super::WHOEVER_PLAYS;
+    use super::super::testing::{counter, id, piece, section, tie, with_wishes};
     use super::super::{CopiedSubject, copy_story};
     use super::*;
 
@@ -742,6 +790,71 @@ mod tests {
             people: false,
             starts_with: KindStart::default(),
         }
+    }
+
+    #[test]
+    fn ties_go_along_only_with_whoever_they_lead_to() {
+        let mut example = example();
+        let secret = Tie {
+            reader: Reader::Nobody,
+            ..tie(105, Some(3), "SECRET", "SECRET")
+        };
+        example.cast[0].ties = vec![
+            tie(101, Some(3), "An older name", "Took her father."),
+            tie(102, Some(99), "SECRET", "SECRET"),
+            tie(103, None, "SECRET", "SECRET"),
+            tie(104, None, WHOEVER_PLAYS, "Rents her attic."),
+            secret,
+        ];
+        let made = publish_scene(&example, &mut Numbers::default());
+        assert_eq!(made.ties_left_out, [id(102), id(103)]);
+        assert!(
+            !serde_json::to_string(&made.story)
+                .unwrap()
+                .contains("SECRET")
+        );
+        let wren = made.story.pieces().next().unwrap();
+        let names: Vec<_> = wren
+            .ties
+            .iter()
+            .map(|tie| tie.name.expose().as_str())
+            .collect();
+        // It is called what it is called now.
+        assert_eq!(
+            names,
+            [example.lore[0].name.expose().as_str(), WHOEVER_PLAYS]
+        );
+        made.story.check(false, made.pictures.len()).unwrap();
+
+        let mut last = 500;
+        let copied = copy_story(&made.story, "", &[], &mut || {
+            last += 1;
+            id(last)
+        });
+        let CopiedSubject::Scene(_, cast) = &copied.subject else {
+            panic!("a scene");
+        };
+        assert_eq!(cast[0].ties[0].to, Some(copied.books[0].pieces[0].id));
+        assert_eq!(cast[0].ties[1].to, None);
+
+        // One that is ticked goes by its name alone, and one for no AI never does.
+        let wren = &example.cast[0];
+        let ticked = [id(102), id(105)];
+        let one = Selection {
+            subject: Subject::Character(wren),
+            books: &[],
+            kinds: &example.kinds,
+            characters: &[],
+            ties: &ticked,
+        };
+        let made = publish(one, &mut Numbers::default()).unwrap();
+        let public = made.story.pieces().next().unwrap();
+        assert_eq!(public.ties.len(), 2);
+        assert_eq!(
+            (public.ties[0].to, public.ties[0].name.expose().as_str()),
+            (None, "SECRET")
+        );
+        assert_eq!(made.ties_left_out, [id(101), id(103)]);
     }
 
     /// SECRET marks everything that must stay behind.
@@ -906,6 +1019,7 @@ mod tests {
             books: &books,
             kinds: &example.kinds,
             characters: &characters,
+            ties: &[],
         };
         publish(selection, numbers).unwrap()
     }
@@ -921,6 +1035,7 @@ mod tests {
             books: &books,
             kinds: &example.kinds,
             characters: &[],
+            ties: &[],
         };
         let error = publish(selection, &mut Numbers::default()).err();
         assert_eq!(error, Some(PublishError::KindMissing { piece: id(4) }));
@@ -936,6 +1051,7 @@ mod tests {
                 books: &books,
                 kinds: &example.kinds,
                 characters,
+                ties: &[],
             };
             let story = publish(selection, &mut Numbers::default()).unwrap().story;
             story.check(true, 1).unwrap();
@@ -1003,7 +1119,9 @@ mod tests {
         stranger.voice = Some(Voice::default());
         example.cast[0].links.push(id(6));
         example.cast.push(stranger);
-        let Published { story, pictures } = publish_scene(&example, &mut Numbers::default());
+        let Published {
+            story, pictures, ..
+        } = publish_scene(&example, &mut Numbers::default());
         story.check(true, pictures.len()).unwrap();
         let json = serde_json::to_string(&story).unwrap();
         assert!(!json.contains("Stranger"));
@@ -1012,7 +1130,9 @@ mod tests {
     #[test]
     fn only_what_may_be_published_comes_through() {
         let example = example();
-        let Published { story, pictures } = publish_scene(&example, &mut Numbers::default());
+        let Published {
+            story, pictures, ..
+        } = publish_scene(&example, &mut Numbers::default());
         assert_eq!(pictures, [id(72), id(71)]);
         story.check(true, pictures.len()).unwrap();
 
@@ -1052,6 +1172,7 @@ mod tests {
             books: &[],
             kinds: &example.kinds,
             characters: &[&example.cast[0]],
+            ties: &[],
         };
         let published = publish(selection, &mut Numbers::default()).unwrap();
         published
@@ -1119,7 +1240,9 @@ mod tests {
 
     #[test]
     fn an_item_brings_out_nothing_but_a_secret_of_its_own() {
-        let Published { story, pictures } = publish_scene(&example(), &mut Numbers::default());
+        let Published {
+            story, pictures, ..
+        } = publish_scene(&example(), &mut Numbers::default());
         let with = |piece: u16, section: u16| {
             let mut story = story.clone();
             let mut lore = story.books.iter_mut().flat_map(|book| &mut book.pieces);
@@ -1150,7 +1273,9 @@ mod tests {
     #[test]
     fn a_copy_is_complete_and_asks_for_no_requests() {
         let example = example();
-        let Published { story, pictures } = publish_scene(&example, &mut Numbers::default());
+        let Published {
+            story, pictures, ..
+        } = publish_scene(&example, &mut Numbers::default());
         let own = kind(80, "Weather");
         let copied = copy_story(&story, "Gull", std::slice::from_ref(&own), &mut counter());
         assert!(copied.kinds.is_empty(), "the user has this kind already");
@@ -1221,6 +1346,7 @@ mod tests {
             books: &books,
             kinds: &[own],
             characters: &characters,
+            ties: &[],
         };
         let mut numbers = copied.numbers.clone();
         let again = publish(again, &mut numbers).unwrap().story;

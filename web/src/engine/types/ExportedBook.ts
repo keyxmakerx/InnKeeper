@@ -3,10 +3,14 @@ import type { Lorebook } from "./Lorebook";
 
 export type ExportedBook = { lorebook: Lorebook, 
 /**
- * Sections that only InnKeeper will find in the file. The screen says so.
+ * Sections and ties that only InnKeeper will find in the file. The screen says so.
  */
 only_here: Array<string>, 
 /**
  * Sections that are not in the file at all. The screen says this too.
  */
-left_out: Array<string>, };
+left_out: Array<string>, 
+/**
+ * Ties to somebody who is not in the file, which are not in it either.
+ */
+ties_left_out: Array<string>, };

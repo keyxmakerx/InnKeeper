@@ -6,6 +6,7 @@ import type { Plan } from "./Plan";
 import type { PlayerLimit } from "./PlayerLimit";
 import type { PromptPlace } from "./PromptPlace";
 import type { Section } from "./Section";
+import type { Tie } from "./Tie";
 import type { Usage } from "./Usage";
 import type { Voice } from "./Voice";
 import type { Wish } from "./Wish";
@@ -54,6 +55,11 @@ place: PromptPlace,
  * [`Usage::when_linked`] are used too. It goes one step and no further.
  */
 links: Array<string>, 
+/**
+ * Who and what belongs to them. Not the same as [`links`](Self::links), which only
+ * decide what else comes along.
+ */
+ties?: Array<Tie>, 
 /**
  * Hidden from the person playing until they choose to look.
  */

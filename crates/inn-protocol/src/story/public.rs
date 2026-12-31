@@ -66,6 +66,10 @@ pub struct PublicPiece {
     pub usage: Usage,
     pub place: PromptPlace,
     pub links: Vec<u16>,
+    /// See [`Piece::ties`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<PublicTie>>", optional)]
+    pub ties: Vec<PublicTie>,
     pub spoiler: bool,
     pub voice: Option<PublicVoice>,
     pub plan: Option<Plan<u16>>,
@@ -86,6 +90,22 @@ pub struct PublicSection {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(as = "Option<Vec<Trait>>", optional)]
     pub traits: Vec<Trait>,
+}
+
+/// See [`Tie`]. One that no AI may read is never published.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct PublicTie {
+    /// The number of a piece in the same item. None for somebody who is not in it.
+    pub to: Option<u16>,
+    #[ts(as = "String")]
+    pub name: Private<String>,
+    #[ts(as = "String")]
+    pub what: Private<String>,
+    #[ts(as = "String")]
+    pub line: Private<String>,
+    pub reader: PublicReader,
 }
 
 /// [`Reader`] without `nobody`. Such a section is never published.
@@ -399,6 +419,12 @@ impl Check<'_> {
         count(StoryPart::Links, piece.links.len(), limits.links)?;
         for link in &piece.links {
             known(StoryPart::Links, self.plans.contains_key(link))?;
+        }
+        count(StoryPart::Ties, piece.ties.len(), limits.ties)?;
+        for tie in &piece.ties {
+            self.meter.tie(&tie.name, &tie.what, &tie.line)?;
+            let is_known = tie.to.is_none_or(|to| self.plans.contains_key(&to));
+            known(StoryPart::Ties, is_known)?;
         }
         if let Some(voice) = &piece.voice {
             percent(StoryPart::Openings, voice.talkativeness)?;

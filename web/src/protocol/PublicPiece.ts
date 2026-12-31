@@ -5,6 +5,7 @@ import type { Plan } from "./Plan";
 import type { PromptPlace } from "./PromptPlace";
 import type { PublicKindRef } from "./PublicKindRef";
 import type { PublicSection } from "./PublicSection";
+import type { PublicTie } from "./PublicTie";
 import type { PublicVoice } from "./PublicVoice";
 import type { Usage } from "./Usage";
 
@@ -26,4 +27,8 @@ nicknames?: Array<string>, sections: Array<PublicSection>, importance: Importanc
  * Whoever takes a copy gets it with `when_it_fits` off, and with
  * nothing `watched` in its plan.
  */
-usage: Usage, place: PromptPlace, links: Array<number>, spoiler: boolean, voice: PublicVoice | null, plan: Plan<number> | null, };
+usage: Usage, place: PromptPlace, links: Array<number>, 
+/**
+ * See [`Piece::ties`].
+ */
+ties?: Array<PublicTie>, spoiler: boolean, voice: PublicVoice | null, plan: Plan<number> | null, };
