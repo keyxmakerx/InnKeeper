@@ -24,15 +24,19 @@
     ondone?: () => void;
     /** Text by somebody else may have led to this list. */
     careful?: boolean;
+    /** How many more there are than one list holds. */
+    left?: number;
+    /** Ids of those that the person wants to keep, also if they belong to something that goes. */
+    stays?: readonly string[];
   };
-  let { data, going: given, careful = false, onclose, ongone, ondone }: Props = $props();
+  let { data, going: given, careful = false, left = 0, stays = [], onclose, ongone, ondone }: Props = $props();
   // Whoever is gone leaves the list behind the window at once.
   const going = untrack(() => [...given]);
 
   let looked = $state.raw<Planner>();
   let unplanned = $state(false);
   /** Those that the person leaves out: some of what they chose, or of what goes along. */
-  const spared = new SvelteSet<string>(untrack(() => going.flatMap(({ id, apart }) => (apart || careful ? [id] : []))));
+  const spared = new SvelteSet<string>(untrack(() => [...stays, ...going.flatMap(({ id, apart }) => (apart || careful ? [id] : []))]));
   /** They are not what the person looked through, so they stay until they are ticked again. */
   const changed = new SvelteSet<string>();
   /** A story from a scene of theirs, or the scene of a story, that they want gone too. */
@@ -115,7 +119,7 @@
   }
   /** After text by somebody else nothing starts ticked. This is one press for all of it. */
   function tickEverything() {
-    for (const { lines, id } of sections) if (id !== "apart") tickAll(lines, true);
+    for (const { lines, id } of sections) if (id !== "apart") tickAll(lines.filter((one) => !stays.includes(one.id)), true);
   }
 
   // Several go only after the person has come to the end of the list, as with terms.
@@ -206,6 +210,9 @@
   <Dialog {title} bind:open={() => true, (open) => open || busy || onclose()}>
     {#if careful}
       <Notice look="warning">{NAME} has read text by somebody else, which may have led to this list. Look closely.</Notice>
+    {/if}
+    {#if left}
+      <Notice>This is a part of it. {left} more did not fit on this list. Once these are gone, ask {NAME} again.</Notice>
     {/if}
     {#if !one || homes || added.size}
       {#if plan}

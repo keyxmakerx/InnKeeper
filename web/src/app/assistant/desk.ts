@@ -38,7 +38,7 @@ import { ASKS_NOTHING, asksFor, type AsksFor, goesOn, picks, LEVEL_NAMES, LEVELS
 import { traitIn } from "./traits";
 import { type Adds, onlyAdded } from "./more";
 import { lackingIn, meansOther, withoutPeople } from "./whole";
-import { givesNickname, inBrackets, isLeftAlone, isNamedIn, isNobody, nicknameIn, isPlayer, isRole, looksWide, noesIn, points, wantsCleared, wantsNew, wantsSeveral, withoutNames } from "./words";
+import { exceptIn, givesNickname, goesOnClearing, inBrackets, isLeftAlone, isNamedIn, isNobody, nicknameIn, isPlayer, isRole, looksWide, noesIn, points, saysAll, wantsCleared, wantsNew, wantsSeveral, withoutNames } from "./words";
 import {
   kindForAi,
   lineForAi,
@@ -93,7 +93,7 @@ export interface DeskOptions {
   /** Every story and scene, with what each uses. */
   homes: () => Promise<Home[]>;
   /** The page makes the card. Undefined if nothing of it is there to delete. */
-  showClearing: (things: readonly Named[], careful: boolean, isGroup: boolean) => Promise<Clearing | undefined>;
+  showClearing: (things: readonly Named[], careful: boolean, isGroup: boolean, stays: readonly string[]) => Promise<Clearing | undefined>;
   showAnswers: (answers: readonly string[]) => unknown;
   /** The map that is open. */
   map: () => OpenMap | undefined;
@@ -136,6 +136,9 @@ const KINDS: Record<string, readonly ThingKind[]> = {
   scene: ["scene"],
   story: ["chat"],
 };
+
+/** What a group for deleting can hold. “everything” is said on purpose, for all there is. */
+const GROUPS: Record<string, readonly ThingKind[]> = { everything: KINDS.any!, ...KINDS };
 
 /** Tools that look at what is there. */
 const LOOKING: readonly string[] = ["search", "library", "read"];
@@ -274,13 +277,13 @@ export const TOOLS: readonly ToolDefinition[] = [
 /** Only offered after the person typed that they want something deleted. */
 export const CLEAR_TOOL: ToolDefinition = tool(
   "clear_out",
-  "Shows the person a card on which they can delete things of theirs. You delete nothing: they look through it and press. Show it at once and ask nothing first. For single things give refs, so search before. For many give a group, and the app finds them. What belongs to a story or scene comes along by itself.",
+  "Shows the person a card on which they can delete things of theirs. You delete nothing: they look through it and press. Show it at once and ask nothing first, also if they only ask whether you can. Never say that you cannot delete: say that the card is there. For single things give refs, so search before. For many, or for everything, give a group and no refs, and the app finds them. What belongs to a story or scene comes along by itself.",
   {
     refs: { type: "array", items: TEXT, description: "Of what they want to delete, and of nothing else." },
     group: {
       type: "object",
       properties: {
-        kind: { type: "string", enum: Object.keys(KINDS) },
+        kind: { type: "string", enum: Object.keys(GROUPS), description: "everything: all they have. any: only with words or where." },
         words: { type: "string", description: "Only those with all these words in name or line." },
         where: { type: "string", description: "Only what is in this story or scene, by ref, or nowhere: in none." },
         except: { type: "array", items: TEXT, description: "Refs that stay." },
@@ -298,7 +301,7 @@ function isTemplate(thing: Thing, things: Things): boolean {
 /** Small models fill in every field, also with nothing. */
 const isGiven = (value: unknown) => value !== undefined && value !== null && !(typeof value === "string" && !value.trim()) && !(Array.isArray(value) && !value.length);
 /** A group of all there is. Beside single refs nobody means that. */
-const isEverything = ({ kind, words, where }: Record<string, unknown>) => (!isGiven(kind) || kind === "any") && !isGiven(words) && !isGiven(where);
+const isEverything = ({ kind, words, where }: Record<string, unknown>) => (!isGiven(kind) || kind === "any" || kind === "everything") && !isGiven(words) && !isGiven(where);
 
 /** The most single things on one card. */
 const MOST_CLEARED = 20;
@@ -565,8 +568,10 @@ export class Desk {
     return this.clears;
   }
   /** The person typed that they want something deleted. A press on an answer that the AI
-   * offered does not count, and it ends with what they write next. */
+   * offered does not count, and it ends with what they write next, unless that goes on with it. */
   private clears = false;
+  /** What they typed for that, until now. */
+  private wish = "";
   /** Which of their texts for every AI the person asks about. */
   private asksOf: AsksFor = ASKS_NOTHING;
   /** Those that the AI was told as they are, or wrote. */
@@ -599,15 +604,30 @@ export class Desk {
     if (asked.length > MOST_CLEARED) problems.push(`Only the first ${MOST_CLEARED} are on the card.`);
     const named = new Map(found.map((one): [string, Named] => [one.id, { id: one.id, kind: things.kindOf(one) }]));
     let isGroup = false;
+    let stays: readonly string[] = [];
     if (typeof group === "object" && group !== null && !(asked.length && isEverything(group as Record<string, unknown>))) {
       const inGroup = await this.groupOf(group as Record<string, unknown>, isHidden);
       if (typeof inGroup === "string") problems.push(inGroup);
       else {
         isGroup = true;
-        for (const one of inGroup) if (!named.has(one.id)) named.set(one.id, { id: one.id, kind: things.kindOf(one), ...(isTemplate(one, things) ? { apart: true } : {}) });
+        // Whoever stays does not go with a story that goes either.
+        const { except } = group as Record<string, unknown>;
+        // The app reads their words too: the AI may forget somebody, or not know of them.
+        const kept = exceptIn(this.wish);
+        stays = [...new Set([
+          ...(Array.isArray(except) ? except : []).flatMap((ref) => this.refs.get(String(ref)) ?? []),
+          ...things.list().flatMap(({ id, name }) => (isNamedIn(name, kept) ? [id] : [])),
+        ])];
+        // Who asks for everything means what they keep in Yours too. The AI's word alone is not enough.
+        const isAll = isEverything(group as Record<string, unknown>) && saysAll(this.wish);
+        const isHome = ({ collection }: Thing) => collection === "chat" || collection === "scene";
+        // Stories and scenes first, as they bring along what belongs to them.
+        for (const one of [...inGroup.filter(isHome), ...inGroup.filter((one) => !isHome(one))]) {
+          if (!named.has(one.id) && !stays.includes(one.id)) named.set(one.id, { id: one.id, kind: things.kindOf(one), ...(!isAll && isTemplate(one, things) ? { apart: true } : {}) });
+        }
       }
     }
-    const card = await showClearing([...named.values()], this.outside, isGroup);
+    const card = await showClearing([...named.values()], this.outside, isGroup, stays);
     // The same whatever is in it: not how many, not which, and not that there was nothing.
     if (isGroup) {
       if (card) this.clearing = card;
@@ -623,10 +643,10 @@ export class Desk {
     const { things } = this.options;
     // What is not understood never makes the group larger.
     if (!isGiven(kind) && !isGiven(words) && !isGiven(where)) return "The group is empty. Give a kind, words or where.";
-    if (isGiven(kind) && !(typeof kind === "string" && Object.hasOwn(KINDS, kind))) return `Unknown kind. It is one of: ${Object.keys(KINDS).join(", ")}.`;
+    if (isGiven(kind) && !(typeof kind === "string" && Object.hasOwn(GROUPS, kind))) return `Unknown kind. It is one of: ${Object.keys(GROUPS).join(", ")}.`;
     if ([words, where].some((one) => isGiven(one) && typeof one !== "string")) return "Words and where are one text each.";
     if (isGiven(except) && !Array.isArray(except)) return "Except is a list of refs.";
-    const kinds = KINDS[isGiven(kind) ? String(kind) : "any"]!;
+    const kinds = GROUPS[isGiven(kind) ? String(kind) : "any"]!;
     const wanted = typeof words === "string" ? plain(words.slice(0, 200)).split(/\s+/).filter(Boolean) : [];
     const stay = new Set((Array.isArray(except) ? except : []).map((ref) => this.refs.get(String(ref))));
     if ([...(Array.isArray(except) ? except : [])].some((ref) => !this.refs.has(String(ref)))) return "Unknown ref in except. Search first.";
@@ -752,7 +772,12 @@ export class Desk {
     this.awaitsDraft = isNew || (this.awaitsDraft && this.makesNew);
     this.saidNo = false;
     this.hasAsked = false;
-    this.clears = wantsCleared(own);
+    // “Yes, all of it” goes on with a wish for deleting that they typed just before, as long as
+    // there was no card for it.
+    const isWaiting = this.clears && !this.clearing && words.length <= SHORT_ANSWER;
+    const isNewWish = wantsCleared(own);
+    this.clears = isNewWish || (isWaiting && goesOnClearing(own));
+    this.wish = isNewWish ? own : this.clears ? `${this.wish}\n${own}` : "";
     const asks = asksFor(own, isNew);
     this.asksOf = asks.any ? asks : words.length <= SHORT_ANSWER ? goesOn(this.asksOf, own) : ASKS_NOTHING;
     // The card belongs to what they wrote before.
