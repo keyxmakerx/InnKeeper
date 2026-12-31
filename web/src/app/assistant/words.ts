@@ -83,6 +83,15 @@ export function wantsNew(words: string, theirs: readonly string[] = []): boolean
   return NEW.test(words) && !points(words);
 }
 
+/** Only wants to hear something: “read my story and tell me what Marta did”. */
+const TELLS = /^\W*(?:(?:ok(?:ay)?|hey|hi|so|now|and|please|just|keeper|can you|could you|would you|will you|i want you to|i need you to)\W+)*(?:read|tell|explain|summari[sz]e|recap|remind|look|search|find|show|list|check|what|who|where|when|why|how|do|does|did|is|are)\b/iu;
+const MAKES = /\b(?:make|write|draft|create|build|invent|add|change|edit|update|fix|rewrite|give|turn|put|flesh|fill|new)\b/iu;
+export const wantsTelling = (words: string): boolean => TELLS.test(words) && !MAKES.test(words.replace(NOT, " "));
+
+/** Means what happens in a story of theirs. */
+const STORY = /\b(?:stor(?:y|ies)|rp|role-?plays?|chats?|messages?|so far|happen(?:s|ed|ing)?|last (?:night|time|scene|message)|(?:we|i|they) (?:just )?(?:met|saw|did|found|left|went|were|was|talked|said))\b/iu;
+export const meansStory = (words: string): boolean => STORY.test(words.replace(NOT, " "));
+
 /** The words without these names, as they are written there. */
 export function withoutNames(words: string, names: Iterable<string>): string {
   const all = new Set([...names].flatMap((name) => name.match(/[\p{L}\p{N}]+/gu) ?? []));

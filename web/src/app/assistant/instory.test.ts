@@ -12,10 +12,11 @@ import { MemoryPage } from "../memory/view";
 import { StoryMemory, WITHOUT_AI } from "../memory/memory.svelte";
 import type { Screen } from "../shell/address";
 import type { Draft } from "./drafts.svelte";
+import { onMap } from "./onmap.svelte";
 import { opener } from "./opener.svelte";
 import { PretendAi } from "./pretendAi";
 import { Talk } from "./talk.svelte";
-import { answerOf, modelsOf } from "./testing";
+import { answerOf, modelsOf, person, WHOLE } from "./testing";
 
 loadVault();
 
@@ -729,4 +730,50 @@ test("what a careful conversation puts into the Ledger marks the story, and a sw
   await talk.drafts.keep(draft!, draft!.fields[0]!.id);
   expect(draft!.problem).toBe("");
   expect((store.items.get(story.id) as unknown as { content: object }).content).toMatchObject({ drafted_from_outside: true });
+});
+
+const toolsOf = (nth: number) => (ai.asked[nth]!.tools as { function: { name: string } }[]).map((one) => one.function.name);
+
+test("a wish for the map that means the story takes along what was played, and nothing covered", async () => {
+  const { story } = await inn();
+  onMap.map = { story: story.id, canChange: true, unsure: false, tell: () => "", tellPlaces: () => "", propose: () => ({ shown: 1, problems: [] }) };
+  try {
+    ai.moves = ["MOVE nothing"];
+    await talk.askMap("Put a well behind the inn");
+    expect(ai.sent).not.toContain("muddy boots");
+    ai.moves = ["MOVE nothing"];
+    await talk.askMap("Draw the barn as in the story");
+    expect(ai.sent).toContain("muddy boots");
+    expect(ai.sent).not.toContain("BURIES");
+  } finally {
+    onMap.map = undefined;
+  }
+});
+
+test("somebody new can come from the open story, so the AI may read that and nothing else", async () => {
+  const { data } = await inn();
+  const other = person("Quenby");
+  await data.save({ id: other.id, collection: "character", content: other });
+  ai.moves = [
+    { read: { ref: "story-1" }, "read#2": { ref: "character-9" }, search: { words: "" } },
+    { draft: { kind: "character", ...WHOLE, name: "Hob" } },
+    "He is on the card.",
+  ];
+  await talk.send("Make a character for the ferryman we met last night");
+  expect(toolsOf(0)).toContain("read");
+  expect(toolsOf(0)).not.toContain("search");
+  expect(ai.sent).toContain("read the story first");
+  expect(ai.sent).toContain("muddy boots");
+  expect(ai.sent).not.toMatch(/Quenby|BURIES/);
+  expect(talk.question).toBeNull();
+  expect(talk.drafts.all.map(({ title }) => title)).toEqual(["Hob"]);
+});
+
+test("away from a story, somebody new is written without a look at anything", async () => {
+  await inn(() => ({ name: "start" }));
+  ai.moves = [{ draft: { kind: "character", ...WHOLE, name: "Hob" } }, "Done."];
+  await talk.send("Make a character for the ferryman we met last night");
+  expect(toolsOf(0)).toContain("draft");
+  expect(toolsOf(0)).not.toContain("read");
+  expect(ai.sent).not.toContain("read the story first");
 });

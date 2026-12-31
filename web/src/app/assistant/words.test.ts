@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { isNamedIn, isNobody, isRole, wantsNew, withoutNames } from "./words";
+import { isNamedIn, isNobody, isRole, meansStory, wantsNew, wantsTelling, withoutNames } from "./words";
 
 test.each([
   "make a new scene with characters",
@@ -99,4 +99,16 @@ test("a name in quotes counts, and one that is to be left alone does not", () =>
 test("knows what small models write instead of a name", () => {
   expect(["Person 2", "name1", "character", "ferryman_son", "New woman"].map(isNobody)).toEqual([true, true, true, true, true]);
   expect(["The Stranger", "Persona", "Vera"].map(isNobody)).toEqual([false, false, false]);
+});
+
+test.each([
+  ["Read my story and tell me what Marta did last", true, true],
+  ["What has happened so far?", true, true],
+  ["Can you read the story and tell me what to do next?", true, true],
+  ["Make a character for the ferryman we met last night", false, true],
+  ["Draw the school as in the story", false, true],
+  ["Read Vera and make her older", false, false],
+  ["Put a well behind the inn", false, false],
+])("tells hearing from making, and what means a story: %s", (words, tells, story) => {
+  expect([wantsTelling(words), meansStory(words)]).toEqual([tells, story]);
 });

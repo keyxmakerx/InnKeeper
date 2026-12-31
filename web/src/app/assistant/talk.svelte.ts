@@ -37,7 +37,7 @@ import { type Thing, Things } from "./things";
 import { Voicings } from "./voicing.svelte";
 import type { Waiting } from "./waiting";
 import { isEmptied } from "./ownwords";
-import { inBrackets, isNobody, isPlainYes, offersToClear, saysDraft, wantsCleared, withoutLines } from "./words";
+import { inBrackets, isNobody, isPlainYes, offersToClear, saysDraft, wantsCleared, wantsTelling, withoutLines } from "./words";
 import { LINE } from "./whole";
 
 /** One bubble on the screen. An answer is one or more: whatever comes later stands below
@@ -1022,7 +1022,7 @@ export class Talk {
     const words = this.said.findLast(({ from }) => from === "person")?.text ?? "";
     // It may ask something first.
     if (text.trim().endsWith("?")) return false;
-    return desk.awaitsDraft || (!words.includes("?") && !desk.mayClear && saysDraft(text));
+    return desk.awaitsDraft || (!wantsTelling(words) && !words.includes("?") && !desk.mayClear && saysDraft(text));
   }
 
   /** The last two answers were questions, and nothing is drafted. */
