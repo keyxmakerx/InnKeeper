@@ -1221,7 +1221,7 @@ export class Desk {
   async mapInWords(service: ServiceRef): Promise<{ map: string; places: string; scene: string } | undefined> {
     const { things, map } = this.options;
     await things.ready();
-    const story = things.get(map()?.story ?? "");
+    const story = things.get(map()?.of ?? "");
     if (!story || this.unsure) return undefined;
     // Names of the map that it already has tell nothing new.
     const strange = this.texts || [...this.maps].some((one) => one !== story.id);
@@ -1234,7 +1234,7 @@ export class Desk {
     await this.lookAtMap(story.id);
     const open = map();
     // The person may have gone to another page while the question was open.
-    if (!now || !this.mayGoTo(now, service) || open?.story !== story.id || !open.canChange || open.unsure) return undefined;
+    if (!now || !this.mayGoTo(now, service) || open?.of !== story.id || !open.canChange || open.unsure) return undefined;
     const scene = now.collection === "chat" ? whereItPlays(now.content) : "";
     // The text goes along here, and not only a name.
     const isMarked = scene !== "" && isFromOthers(now.content);
@@ -1253,9 +1253,9 @@ export class Desk {
   /** Changes nothing. The person keeps what they like, on the map. */
   proposeOnMap(changes: string): Proposed {
     const open = this.options.map();
-    if (!open || !this.toldOf.has(open.story)) return { shown: 0, problems: ["The map is not open any more."] };
+    if (!open || !this.toldOf.has(open.of)) return { shown: 0, problems: ["The map is not open any more."] };
     // The names on the map do not count here, or no draft of one could be kept at once.
-    const strange = this.texts || [...this.maps].some((one) => one !== open.story);
+    const strange = this.texts || [...this.maps].some((one) => one !== open.of);
     return open.propose(changes, this.options.asked(), strange);
   }
 
@@ -1263,7 +1263,7 @@ export class Desk {
     const open = this.options.map();
     if (!open?.canChange) return problem("No map is open that can be changed.");
     const text = Array.isArray(changes) ? changes.filter((one) => typeof one === "string").join("\n") : textIn(changes)?.trim();
-    if (!text || !this.toldOf.has(open.story)) {
+    if (!text || !this.toldOf.has(open.of)) {
       const map = await this.mapInWords(service);
       if (map === undefined && this.unsure) return problem("The map cannot be read now. Go on without it.");
       if (map === undefined) return problem("The person did not let you read the map. Go on without it.");

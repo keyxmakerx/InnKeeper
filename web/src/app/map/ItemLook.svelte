@@ -223,8 +223,8 @@
             <p>{src ? "The drawn map shows this picture." : "The drawn map shows a picture of it, if it has one."}</p>
             <Button icon="picture" href={written}>{src ? "Change the picture" : "Give it a picture"}</Button>
           {:else}
-            <p>As a place of this story it can have a picture and a text.</p>
-            <Button icon="add" onclick={onkeep}>Make it a place of this story</Button>
+            <p>As a place of this {page.story.isScene ? "scene" : "story"} it can have a picture and a text.</p>
+            <Button icon="add" onclick={onkeep}>Make it a place of this {page.story.isScene ? "scene" : "story"}</Button>
           {/if}
         </div>
       {/if}

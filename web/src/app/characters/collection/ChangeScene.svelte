@@ -329,7 +329,11 @@
       {surprises}
       onadd={add}
       onperson={(name, kind) => (open = page.addPerson(name, kind))}
-    />
+    >
+      {#snippet first()}
+        {#if screens.map}<Button small icon="place" href={address.sceneMap(id)}>Map</Button>{/if}
+      {/snippet}
+    </LoreParts>
     <PagePart id="narrator" title="Narrator">
       {#snippet action()}{@render back("narrator", "the narrator")}{/snippet}
       <NarratorPart

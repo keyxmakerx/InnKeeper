@@ -15,7 +15,8 @@ export interface Proposed {
  * looks at hidden places, and it has no way to save: only the person's press does that.
  */
 export interface OpenMap {
-  readonly story: string;
+  /** The record that the map lies below: a story of the person's own, or a scene. */
+  readonly of: string;
   readonly canChange: boolean;
   /** Something that the person changed in this story does not open, so nobody knows
    * what must not be told. No AI hears of the map until it does. */

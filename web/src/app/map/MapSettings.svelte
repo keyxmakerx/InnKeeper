@@ -17,6 +17,7 @@
   let { data, page, open = $bindable(), view = $bindable() }: Props = $props();
 
   const { ground, maps } = $derived(page);
+  const what = $derived(page.story.isScene ? "scene" : "story");
   let asking = $state(false);
   const theme = $derived(themeCalled(ground.theme.from));
 
@@ -74,13 +75,16 @@
     {:else}
       <Switch
         label="Show hidden places"
-        hint="Also those that your character has not heard of. Only until you leave this page."
+        hint={page.story.isScene
+          ? "Also those that are marked as spoilers. Only until you leave this page."
+          : "Also those that your character has not heard of. Only until you leave this page."}
         bind:checked={page.showHidden}
       />
       {#if page.showHidden}
-        <Notice look="warning">This can give away what the story still keeps from you.</Notice>
+        <Notice look="warning">This can give away what the {what} still keeps from you.</Notice>
       {/if}
 
+      {#if !page.story.isScene}
       <Switch
         label="Show everyone"
         hint={page.others
@@ -96,6 +100,7 @@
           People mostly stand still on this map, because this story keeps no Ledger. You can turn it on in the
           settings of the story. It costs one more short AI request after each round.
         </p>
+      {/if}
       {/if}
     {/if}
 
@@ -118,7 +123,7 @@
     {/if}
     {#if others.length}
       <section>
-        <h3>Other maps of this story</h3>
+        <h3>Other maps of this {what}</h3>
         <ul>
           {#each others as map (map.map)}
             <li>
@@ -152,7 +157,11 @@
         <Button type="submit" icon="up" disabled={!around.trim()}>Make the larger map</Button>
       </form>
     {/if}
-    {#if !page.others?.guest}
+    {#if page.story.isScene}
+      <Notice>
+        A story takes a copy of this map when it begins. If you share or publish the scene, the map stays with you.
+      </Notice>
+    {:else if !page.others?.guest}
       <MapSharing {data} story={page.story.id} map={ground.map} has={ground.spots.length > 0} onleave={() => (open = false)} />
       <Switch
         label="This story has a map"

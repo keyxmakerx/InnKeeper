@@ -8,7 +8,7 @@ import type { Same } from "../../engine/types/Same";
 import type { MapSettings } from "../../protocol/MapSettings";
 import type { StoryMap } from "../../protocol/StoryMap";
 import { History } from "../../ui/history.svelte.ts";
-import type { Change, Data, Item } from "../data";
+import type { Change, Data, Draft, Item } from "../data";
 
 /** Maps are saved a moment after the last change, and not with every stroke. */
 const REST_MS = 600;
@@ -251,13 +251,7 @@ export class Maps {
     if (!this.canChange || !this.settings) return steps.map((_, index) => [index, "impossible"]);
     if (stroke !== undefined && this.stroke?.key === stroke && this.stroke.done) this.undo();
     const from = this.kept;
-    const changed = changeMaps(this.story, this.settings, this.all, this.knowing, this.idOf(map), steps);
-    const { settings, refused } = changed;
-    const maps = changed.maps.map((map) => {
-      const one = this.named(map, changed.houses);
-      const { theme } = one;
-      return theme.from ? one : { ...one, theme: { ...theme, from: guess } };
-    });
+    const { maps, settings, refused } = this.made(map, steps, guess, this.settings);
     const moved = JSON.stringify(settings.homes) !== JSON.stringify(this.settings.homes);
     this.stroke = stroke === undefined ? undefined : { key: stroke, done: maps.length > 0 || moved };
     if (!maps.length && !moved) return refused;
@@ -266,6 +260,26 @@ export class Maps {
     this.history.add("map", before);
     this.put(new Map(maps.map((one) => [one.id, one])), moved ? settings.homes : undefined);
     return refused;
+  }
+
+  private made(map: string, steps: MapStep[], guess: string, now: MapSettings) {
+    const { houses, ...changed } = changeMaps(this.story, now, this.all, this.knowing, this.idOf(map), steps);
+    const maps = changed.maps.map((map) => {
+      const one = this.named(map, houses);
+      const { theme } = one;
+      return theme.from ? one : { ...one, theme: { ...theme, from: guess } };
+    });
+    return { ...changed, maps };
+  }
+
+  /** What `change` would store, for whoever stores it together with something else. */
+  toStore(map: string, steps: MapStep[], guess = ""): Draft[] {
+    if (!this.canChange || !this.settings) return [];
+    return this.made(map, steps, guess, this.settings).maps.map((one) => this.draftOf(one));
+  }
+
+  private draftOf(map: StoryMap): Draft & { id: string } {
+    return { id: map.id, collection: "map", parent: this.story, content: JSON.parse(saveMap(map)) as unknown };
   }
 
   /** Where people go when they have nothing else to do. One Undo takes it back. */
@@ -317,11 +331,7 @@ export class Maps {
     const changed = [...this.dirty].map((id) => [id, kept.get(id)] as const);
     return this.inTurn(async () => {
       try {
-        const drafts = changed.flatMap(([id, map]) =>
-          map
-            ? [{ id, collection: "map" as const, parent: this.story, content: JSON.parse(saveMap(map)) as unknown }]
-            : [],
-        );
+        const drafts = changed.flatMap(([, map]) => (map ? [this.draftOf(map)] : []));
         if (drafts.length) await this.data.saveAll(drafts);
         for (const { id } of drafts) this.stored.add(id);
         for (const [id, map] of changed) {

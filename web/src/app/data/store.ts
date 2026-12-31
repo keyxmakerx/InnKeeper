@@ -1524,8 +1524,8 @@ export class Data {
    * itself, or for a deletion also what is below it. */
   private async hasForeign({ id, blob, collection }: Pending): Promise<boolean> {
     const rows = [(await this.local.find(id)).confirmed];
-    for (const [kind, parent] of Object.entries(PARENTS)) {
-      if (blob !== null || parent !== collection) continue;
+    for (const [kind, parents] of Object.entries(PARENTS)) {
+      if (blob !== null || !parents.includes(collection)) continue;
       rows.push(...(await this.local.confirmedIn(kind as Collection, id)));
     }
     const vaults = await Promise.all(rows.map((row) => sealedFor(row?.blob)));
@@ -1729,12 +1729,12 @@ function ignore(sync: Promise<void>): void {
   sync.catch(() => undefined);
 }
 
-const PARENTS: Partial<Record<Collection, Collection>> = {
-  message: "chat",
-  memory: "chat",
-  map: "chat",
-  own: "chat",
-  lore: "lorebook",
+const PARENTS: Partial<Record<Collection, readonly Collection[]>> = {
+  message: ["chat"],
+  memory: ["chat"],
+  map: ["chat", "scene"],
+  own: ["chat"],
+  lore: ["lorebook"],
 };
 
 /** The server refuses a wrong parent, which would hold up every later change. */
@@ -1749,7 +1749,8 @@ function checkParent(
     return;
   }
   const { pending, confirmed } = found.get(parent)!;
-  if (!wanted || ((pending ?? confirmed)?.collection ?? wanted) !== wanted) {
+  const above = (pending ?? confirmed)?.collection;
+  if (!wanted || (above && !wanted.includes(above))) {
     throw new TypeError(`A ${collection} cannot go there`);
   }
 }
@@ -1805,7 +1806,7 @@ function checked(page: RecordPage): RecordPage {
 function fits(collection: Collection, parent: string | null, above: Found | undefined): boolean {
   if (parent === null) return collection !== "lore";
   const row = above?.pending ?? above?.confirmed;
-  return Boolean(row?.blob) && row?.collection === PARENTS[collection];
+  return Boolean(row?.blob) && !!PARENTS[collection]?.includes(row!.collection);
 }
 
 function lastOpened(known: Confirmed): Confirmed {
