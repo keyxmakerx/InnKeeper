@@ -6,6 +6,7 @@
   import "../../../ui/control.css";
   import Empty from "../../../ui/Empty.svelte";
   import Field from "../../../ui/Field.svelte";
+  import Notice from "../../../ui/Notice.svelte";
   import Icon from "../../../ui/Icon.svelte";
   import PagePart from "../../../ui/PagePart.svelte";
   import PieceList, { type PieceLine } from "../../../ui/PieceList.svelte";
@@ -296,6 +297,13 @@
         <Button small icon="add" onclick={() => (open = page.addPerson("New person"))}>New character</Button>
         <Button small onclick={() => (bringing = true)}>From your collection</Button>
       {/snippet}
+      {#if page.empty.length}
+        {const many = $derived(page.empty.length)}
+        <Notice look="warning" title={many === 1 ? "Somebody in this scene was deleted" : `${many} people in this scene were deleted`}>
+          {many === 1 ? "Their place is" : "Their places are"} empty. Nobody else changes if you take {many === 1 ? "it" : "them"} out.
+          <div><Button small onclick={() => page.clearEmpty()}>Take {many === 1 ? "the empty place" : "the empty places"} out</Button></div>
+        </Notice>
+      {/if}
       {#if people.length === 0}
         <Empty
           icon="people"

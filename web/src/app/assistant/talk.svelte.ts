@@ -22,10 +22,11 @@ import { type Draft, Drafts, isThrownAway } from "./drafts.svelte";
 import { type Topic, topicsFor } from "./help";
 import { shorten, sizeOf, spoken } from "./history";
 import { EVENT_TITLES, HAPPENS, instructions, mapInstructions, mapRequest, planInstructions, planRequest, wantsPlan } from "./instructions";
-import { homesOf } from "../characters/homes";
+import { homesOf, withWhom } from "../characters/homes";
 import { Clearing } from "./clearing.svelte";
 import { apartFrom, loreApart } from "./joining";
 import { forgetKept, isGone, type KeptTalk, lately, readKept } from "./kept";
+import { surpriseName } from "../chat/encounters";
 import { AGES, placeOf } from "./links";
 import type { Idea } from "./more";
 import { NAME } from "./name";
@@ -230,6 +231,15 @@ export class Talk {
     return this.options.has("new");
   }
   kindOf = (thing: Thing): string => this.things.kindOf(thing);
+  /** Who is in a scene, for the person and never for an AI. */
+  whoIn(scene: Thing): string {
+    if (scene.collection !== "scene") return "";
+    const people = scene.content.cast.flatMap(({ piece }) => {
+      const thing = this.things.get(piece);
+      return (thing && this.things.isSpoiler(thing) ? "somebody hidden" : thing?.name) || [];
+    });
+    return withWhom({ what: "scene", people });
+  }
   accentOf = (content: Thing["content"]): Accent | undefined => this.things.accentOf(content);
   /** The story whose page is open. */
   openStory = (): Thing | undefined => {
@@ -323,6 +333,7 @@ export class Talk {
         await this.things.ready();
         return this.things.usersOf(book);
       },
+      (id) => this.things.surpriseNumber(id),
     );
     this.drafts.hasOwnCard = this.hasOwnCard;
     this.desk = this.newDesk();
@@ -611,7 +622,9 @@ export class Talk {
       ...one,
       found: one.found.map((it) => (it.thing.id === thing.id ? { ...it, keptBack: false } : it)),
     }));
-    await this.send(`You may read “${this.drafts.nameOf(thing)}” now.`, ref);
+    // Without its number, which would tell how many others there are.
+    const name = this.drafts.isCovered(thing) ? surpriseName(undefined) : thing.name;
+    await this.send(`You may read “${name}” now.`, ref);
   }
 
   /** The person pressed an answer. The AI wrote it, so what they refused stays refused. */

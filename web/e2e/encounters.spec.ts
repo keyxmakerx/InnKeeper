@@ -107,6 +107,8 @@ test("a secret comes out only for those who are there, and their page says so", 
   await expectAccessible(page);
   await picture(page, "secret");
   await settings.getByRole("button", { name: "Leave it to the story" }).click();
+  await expect(settings).toContainText("It waits now");
+  await picture(page, "waits", settings.getByText("It waits now"));
   await settings.getByRole("button", { name: new RegExp(SECRET) }).click();
   await expect(settings).toContainText("A secret about Osric Vane.");
 

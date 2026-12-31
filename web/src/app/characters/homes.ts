@@ -19,6 +19,33 @@ export interface Home {
   closed: boolean;
   /** Others play in it too. */
   shared: boolean;
+  /** Names of who is in a scene, to tell it from another with the same name. */
+  people?: readonly string[];
+}
+
+const listed = new Intl.ListFormat("en", { type: "conjunction" });
+/** As many names as fit in one line. */
+const NAMES = 4;
+
+/** Who is in a scene, as “with Vera and Tom”. Empty for a story, or where nobody can say. */
+export function withWhom({ what, people }: Pick<Home, "what" | "people">): string {
+  if (what !== "scene" || !people) return "";
+  if (!people.length) return "with nobody in it";
+  const more = people.length - NAMES;
+  return `with ${listed.format(more > 1 ? [...people.slice(0, NAMES), `${more} more`] : people)}`;
+}
+
+const plainName = (name: string) => name.normalize("NFKC").trim().replace(/\s+/gu, " ").toLowerCase();
+
+/** The other stories or scenes that have the same name as this one. */
+export function namesakes(home: Home, homes: readonly Home[]): Home[] {
+  return homes.filter((one) => one.id !== home.id && one.what === home.what && plainName(one.name) === plainName(home.name));
+}
+
+/** How a sentence calls it. Who is in it is only said where the name alone could mean another. */
+export function calledHome(home: Home, homes: readonly Home[]): string {
+  const whom = namesakes(home, homes).length ? withWhom(home) : "";
+  return `the ${home.what} “${home.name || "No name"}”${whom && ` (${whom})`}`;
 }
 
 /** Every story and every scene. What was made for one is looked up here, and never stored. */
@@ -51,7 +78,14 @@ function sceneHome(item: Item<Scene>, people: ReadonlyMap<string, Item<Piece>>):
     if (person && person.state !== "open") closed = true;
     else for (const book of person?.content.voice?.books ?? []) uses.add(book);
   }
-  return { id, name, what: "scene", scene: null, uses, closed, shared: false };
+  const names = cast.map(({ piece }) => {
+    const person = people.get(piece);
+    if (!person) return "somebody who is not here";
+    // The person finds out about them by playing.
+    if (person.state === "open" && person.content.spoiler) return "somebody hidden";
+    return (person.state === "open" ? person.content.name : person.last?.name) || "somebody with no name";
+  });
+  return { id, name, what: "scene", scene: null, uses, closed, shared: false, people: names };
 }
 
 /** What a list shows together: a scene with the stories that began from it, or one story. */

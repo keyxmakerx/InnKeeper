@@ -42,6 +42,16 @@ export const wantsCleared = (words: string): boolean => {
 /** They said themselves that all there is should go. An AI can say so of a wish for less. */
 const SAYS_ALL = /\b(?:everything|all of (?:it|them|this|that)|(?:it|them|this|that) all|all (?:my|the) (?:stuff|things)|(?:whole|entire|my) (?:account|collection|library)|clean slate|from (?:scratch|zero)|start(?:ing)? (?:fresh|all over)|wip(?:e|ing)|nuk(?:e|ing))\b/iu;
 export const saysAll = (words: string): boolean => SAYS_ALL.test(words);
+/** “Both”, “these”, “my scenes”: more than one is meant. */
+const SAYS_MANY = /\b(?:both|all|every|each|these|those|them|scenes|stories|characters|copies|duplicates|doubles|lorebooks)\b/iu;
+/** “My old scene”, “the other one”: one of several is meant. */
+const SAYS_WHICH = /\b(?:old|older|oldest|new|newer|newest|first|last|second|other|wrong|one of)\b(?!\s+(?:\p{L}+\s+){0,2}(?:ones|scenes|stories|characters|copies|duplicates|lorebooks)\b)/iu;
+export const saysMany = (words: string): boolean => SAYS_MANY.test(words) && !SAYS_WHICH.test(words);
+const SAYS_HOME = /\b(?:scenes?|stor(?:y|ies)|chats?|roleplays?|rps?)\b/iu;
+/** “My new scene”: one of them is meant, whatever the AI made of it. */
+export const saysOneHome = (words: string): boolean => /\b(?:scene|story|chat|roleplay|rp)\b/iu.test(words) && !saysMany(words) && !saysAll(words);
+/** They speak of a scene or story at all. */
+export const saysHome = (words: string): boolean => SAYS_HOME.test(words);
 const EXCEPT = /\b(?:except(?:ing)?(?: for)?|excluding|apart from|aside from|other than|but not|(?:all|every(?:thing|one|body)) but|keep|leave)\b([^.!?;\n]*)/giu;
 /** What the person wants to keep, in their own words: “everything except Vera”. */
 export const exceptIn = (words: string): string => [...words.matchAll(EXCEPT)].map(([, rest]) => rest).join("\n");

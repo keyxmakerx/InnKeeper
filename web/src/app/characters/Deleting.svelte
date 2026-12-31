@@ -36,7 +36,7 @@
   let looked = $state.raw<Planner>();
   let unplanned = $state(false);
   /** Those that the person leaves out: some of what they chose, or of what goes along. */
-  const spared = new SvelteSet<string>(untrack(() => [...stays, ...going.flatMap(({ id, apart }) => (apart || careful ? [id] : []))]));
+  const spared = new SvelteSet<string>(untrack(() => [...stays, ...going.flatMap(({ id, apart, unsure }) => (apart || unsure || careful ? [id] : []))]));
   /** They are not what the person looked through, so they stay until they are ticked again. */
   const changed = new SvelteSet<string>();
   /** A story from a scene of theirs, or the scene of a story, that they want gone too. */
@@ -61,7 +61,8 @@
     () => (unplanned = true),
   );
 
-  const one = untrack(() => (going.length === 1 && !careful && !going[0]!.apart ? going[0] : undefined));
+  const one = untrack(() => (going.length === 1 && !careful && !going[0]!.apart && !going[0]!.unsure ? going[0] : undefined));
+  const isUnsure = untrack(() => going.some(({ unsure }) => unsure));
   const has = (...what: Going["what"][]) => chosen.some((one) => what.includes(one.what));
   const stories = $derived(has("story"));
   const scenes = $derived(has("scene"));
@@ -74,10 +75,13 @@
   const along = $derived(plan?.offered.filter(goes) ?? []);
 
   const listed = new Intl.ListFormat("en", { type: "conjunction" });
+  /** As many as one line names, where the list did not come from Keeper. */
+  const NAMED = 5;
   const usedBy = (id: string) => {
     const named = looked?.usersOf(id, chosen) ?? [];
     // Keeper's card did not say who uses it, so the window does.
-    if (named.length && going.some((one) => one.id === id && one.more)) return `Used by ${listed.format(named)}.`;
+    // With few of them it always does: a number alone hides which ones lose somebody.
+    if (named.length && (named.length <= NAMED || going.some((one) => one.id === id && one.more))) return `Used by ${listed.format(named)}, which ${named.length === 1 ? "stays" : "stay"}.`;
     const { stories, scenes } = plan?.uses.get(id) ?? { stories: 0, scenes: 0 };
     if (!stories && !scenes) return "In no story or scene";
     const told = [
@@ -90,11 +94,16 @@
   /** A scene has no versions of its own, so it loses what goes. */
   const scenesLose = $derived([...(plan?.uses.values() ?? [])].some(({ scenes }) => scenes > 0));
   const kinds = { story: "Story", scene: "Scene", character: "", lorebook: "Lorebook", lore: "Lore" };
+  /** Who is in a scene, and whether another with its name stays. */
+  const apartFrom = (id: string) => looked?.tellApart(id, chosen) ?? { whom: "", twins: "" };
   const about = ({ id, what, more }: Going) => {
     if (changed.has(id)) return "Changed since you looked, so it stays unless you tick it again";
     if (spared.has(id)) return more ? `Stays. ${more}` : "Stays";
-    const told = what === "story" || what === "scene" || !plan ? "" : usedBy(id);
-    return [more ?? kinds[what], told].filter(Boolean).join(more ? " " : ". ") || undefined;
+    if (what === "story" || what === "scene") {
+      const { whom, twins } = apartFrom(id);
+      return [more ?? `${kinds[what]}${whom && ` ${whom}`}.`, twins].filter(Boolean).join(" ");
+    }
+    return [more ?? kinds[what], plan ? usedBy(id) : ""].filter(Boolean).join(more ? " " : ". ") || undefined;
   };
   const names = $derived(sections.flatMap(({ lines }) => lines.map(({ name }) => name.trim())));
   /** Says what it is where another on the list has the same name, as a story and the one in it often do. */
@@ -124,9 +133,11 @@
     spared.delete(id);
     changed.delete(id);
   }
+  /** Each of those that could be mistaken for another wants a tick of its own. */
+  const unclear = new Set(untrack(() => going.flatMap(({ id, unsure }) => (unsure ? [id] : []))));
   /** After text by somebody else nothing starts ticked. This is one press for all of it. */
   function tickEverything() {
-    for (const { lines, id } of sections) if (id !== "apart") tickAll(lines.filter((one) => !stays.includes(one.id)), true);
+    for (const { lines, id } of sections) if (id !== "apart") tickAll(lines.filter((one) => !stays.includes(one.id) && !unclear.has(one.id)), true);
   }
 
   // Several go only after the person has come to the end of the list, as with terms.
@@ -205,7 +216,7 @@
   );
 </script>
 
-{#snippet all()}<Button small disabled={busy} onclick={tickEverything}>Tick all</Button>{/snippet}
+{#snippet all()}{#if unclear.size < going.length}<Button small disabled={busy} onclick={tickEverything}>{unclear.size ? "Tick the others" : "Tick all"}</Button>{/if}{/snippet}
 
 {#if kept}
   <Dialog title="Not all of it could be deleted" bind:open={() => true, (open) => open || onclose()}>
@@ -229,11 +240,12 @@
           {#if careful}
             <!-- Only ticks. To delete them the person still has to go to the end. -->
             <div class="none">
-              <p class="hint">{chosen.length ? "Untick what you want to keep." : "So nothing is ticked yet. Tick what should go, or all of it."}</p>
+              <p class="hint">{chosen.length ? "Untick what you want to keep." : `So nothing is ticked yet. Tick what should go${unclear.size ? "" : ", or all of it"}.`}</p>
               {@render all()}
             </div>
           {:else}<p class="hint">Untick what you want to keep.</p>{/if}
         {/if}
+        {#if isUnsure}<Notice look="warning" title="Which one do you mean?">Some of these could be mistaken for each other, so they are not ticked. Tick what should go.</Notice>{/if}
         {#each sections as section (section.id)}
           {const lines = $derived(section.lines.filter(({ id }) => id !== one?.id))}
           {const isAny = $derived(lines.some(isGoing))}
@@ -254,7 +266,7 @@
                 {#if line.as === "asked"}
                   <Switch look="box" label={line.name || "No name"} hint={told(line, about(line))} disabled={busy} bind:checked={() => isGoing(line), (on) => leave(line.id, !on)} />
                 {:else if line.as === "linked"}
-                  <Switch look="box" label={line.name || "No name"} hint={changed.has(line.id) ? "Changed since you looked, so it stays unless you tick it again" : line.what === "story" ? `Story from this scene, ${line.more}. Tick it to delete it too` : "The scene it began from. Tick it to delete it too"} disabled={busy} bind:checked={() => isGoing(line), (on) => add(line.id, on)} />
+                  <Switch look="box" label={line.name || "No name"} hint={changed.has(line.id) ? "Changed since you looked, so it stays unless you tick it again" : line.what === "story" ? `Story from this scene, ${line.more}. Tick it to delete it too` : `The scene it began from${apartFrom(line.id).whom && `, ${apartFrom(line.id).whom}`}. Tick it to delete it too${apartFrom(line.id).twins && `. ${apartFrom(line.id).twins}`}`} disabled={busy} bind:checked={() => isGoing(line), (on) => add(line.id, on)} />
                 {:else if along}
                   <Switch
                     look="box"
@@ -274,6 +286,11 @@
         <p role="status">Looking what belongs to {one ? "it" : "them"}…</p>
       {/if}
     {/if}
+    {#if one && homes && plan}
+      {const { whom, twins } = $derived(apartFrom(one.id))}
+      {#if whom}<p>This is the scene <Shown text={whom} />.</p>{/if}
+      {#if twins}<Notice look="warning"><Shown text={twins} /></Notice>{/if}
+    {/if}
     {#if stories}
       <p>
         {chosen.length === 1 ? "The story, all its messages and its pictures are" : "The stories, all their messages and their pictures are"}
@@ -287,8 +304,8 @@
       </p>
     {/if}
     {#if others}
-      {#if one}<p role="status">{plan ? `${usedBy(one.id)}.` : ""}</p>{/if}
-      <p>A story that uses one of them keeps a copy of its own.{#if scenesLose}{" "}A scene does not, and loses it.{/if}{#if has("lorebook")}{" "}A lorebook goes with its lore.{/if}</p>
+      {#if one}<p role="status">{plan ? usedBy(one.id).replace(/\.?$/, ".") : ""}</p>{/if}
+      <p>A story that uses one of them keeps a copy of its own.{#if scenesLose}{" "}A scene does not: it stays, but without them.{/if}{#if has("lorebook")}{" "}A lorebook goes with its lore.{/if}</p>
     {/if}
     {#if changed.size}
       <Notice look="problem" title="Nothing is deleted yet">Something changed while you looked. It stays, and says so in the list.</Notice>

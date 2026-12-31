@@ -91,6 +91,15 @@ test.each<[string, Move[]]>([
   expect(await casts()).toEqual({ "The Salt Gate": ["Ondra", "Pell"] });
 });
 
+test("somebody new comes with an outfit and is in the scene of the same answer", async () => {
+  const dressed = { ...who("Ondra"), outfits: [{ name: "Party", wears: "red coat, silver shoes" }] };
+  await say("Make a scene at a harbour with a sailor who has a party outfit", all(scene(["Ondra"]), dressed));
+  await keepAll();
+  expect(await casts()).toEqual({ "The Salt Gate": ["Ondra"] });
+  const [ondra] = await contents<Piece>("character");
+  expect(ondra!.voice!.ledger.outfits).toMatchObject([{ name: "Party", pieces: [{ name: "red coat" }, { name: "silver shoes" }] }]);
+});
+
 test("as many people as the person asked for, and one more whom the AI adds by itself is in it too", async () => {
   const five = ["Ada", "Bea", "Cid", "Dov", "Eli"];
   await say("Make a scene with 5 people", all(scene(five), ...five.map(who)));
