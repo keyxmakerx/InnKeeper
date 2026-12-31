@@ -999,7 +999,7 @@ export class Story {
     const changed = describedAnew(messages, this.sources.own, holding);
     const whole = this.asHere(messages, same);
     const ways = roleplay.map.on ? this.ways(same) : [];
-    const shared = { whole, group, pieces, books, same, short, changed, ways };
+    const shared = { whole, group, pieces, books, same, short, changed, ways, beyond: this.sources.beyond };
     if (group === null && roleplay.elsewhere.length === 0) {
       const start = startOf(roleplay, whole);
       // Before the first words an AI would not know where it starts.
@@ -1102,6 +1102,7 @@ const NOTHING: Sources = {
   damaged: [],
   unknown: [],
   limitsUnknown: false,
+  beyond: [],
   named: new Set(),
   held: () => [],
 };

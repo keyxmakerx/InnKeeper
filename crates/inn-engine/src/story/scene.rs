@@ -98,6 +98,12 @@ pub struct Story {
     #[serde(default)]
     #[ts(as = "Option<Vec<DrawnWay>>", optional)]
     pub ways: Vec<DrawnWay>,
+    /// What ties lead to and is not in the story, if its name may be told: it was looked
+    /// for and is no surprise, or was deleted. A tie to anything else that is missing here
+    /// is told to nobody.
+    #[serde(default)]
+    #[ts(as = "Option<Vec<Uuid>>", optional)]
+    pub beyond: Vec<Uuid>,
     /// What the user wants in all their stories of a level. Only one of them is ever sent,
     /// and none where other people play.
     #[serde(default)]
@@ -1339,11 +1345,21 @@ impl<'a> Telling<'a> {
             Reader::Character => format!(" (Among the characters, only {who} knows this.)"),
             Reader::Narrator => " (No character knows this.)".to_owned(),
         };
+        // Whoever is covered and not in the story would be told by the name in the tie.
+        let is_known = |tie: &Tie| {
+            tie.to.is_none_or(|to| {
+                self.story.beyond.contains(&to) || all.iter().any(|one| one.id == to)
+            })
+        };
         let is_home = |tie: &Tie| tie.what.expose().trim().to_lowercase() == LIVES_HERE;
 
         let home = home_of(piece, &saved.map.homes, &all)
             .filter(|home| may_read(home.reader, Some(piece.id), self.voice))
-            .filter(|home| !home.name.is_empty());
+            .filter(|home| !home.name.is_empty())
+            .filter(|home| {
+                let mut ties = piece.ties.iter().filter(|tie| is_home(tie));
+                home.place.is_some() || ties.all(is_known)
+            });
         let home = home.map(|home| {
             let [name, line] = [&home.name, &home.line].map(|text| one_line(text));
             let mut ties = piece.ties.iter().filter(|tie| is_home(tie));
@@ -1364,7 +1380,7 @@ impl<'a> Telling<'a> {
         });
         let (mut here, mut elsewhere) = (Vec::new(), Vec::new());
         for tie in &piece.ties {
-            if is_home(tie) || !may_read(tie.reader, Some(piece.id), self.voice) {
+            if is_home(tie) || !is_known(tie) || !may_read(tie.reader, Some(piece.id), self.voice) {
                 continue;
             }
             let to = match leads_to_whoever_plays(tie) {
@@ -1378,7 +1394,10 @@ impl<'a> Telling<'a> {
             }
             let name = one_line(other.map_or(tie.name.expose().as_str(), |other| called(other)));
             let [what, line] = [&tie.what, &tie.line].map(|text| one_line(text.expose()));
-            let secret = secret(tie.reader);
+            let mut secret = secret(tie.reader);
+            if self.knows_all() && other.is_some_and(|other| other.spoiler) {
+                secret.push_str(SECRET_SO_FAR);
+            }
             let told = [what.as_str(), &line].map(ended).join(" ");
             let told = told.trim();
             if name.is_empty() || told.is_empty() {

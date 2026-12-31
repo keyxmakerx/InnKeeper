@@ -94,6 +94,7 @@ fn story() -> Story {
         user: None,
         changed: Vec::new(),
         ways: Vec::new(),
+        beyond: Vec::new(),
         levels: None,
         turn_seed: 1,
     }
@@ -2609,4 +2610,41 @@ fn two_who_see_each_other_differently_are_both_told() {
         "What others are to Teodor, as it was when the story began. Whatever has happened since counts more:\n- Wren (here): sister. He raised her.",
     ];
     holds(&told, &both);
+}
+
+#[test]
+fn who_is_not_in_the_story_is_named_only_if_that_is_no_surprise() {
+    let mut story = with_ties();
+    story.characters[0].ties = vec![
+        tie_to(Some(70), "The heir", "cousin", "", Reader::Everyone),
+        tie_to(Some(71), "Hidden cave", LIVES_HERE, "", Reader::Everyone),
+    ];
+    let secret = ["The heir", "Hidden cave", "Lives at", "What others are"];
+    for style in [NarratorStyle::VoicesEveryone, NarratorStyle::None] {
+        story.roleplay.narrator.style = style;
+        let voice = match style {
+            NarratorStyle::None => wren(),
+            _ => Audience::Narrator,
+        };
+        story.beyond.clear();
+        lacks(&sent(&story, voice), &secret);
+        story.beyond = vec![id(70), id(71)];
+        holds(
+            &sent(&story, voice),
+            &["Lives at: Hidden cave.", "- The heir: cousin."],
+        );
+    }
+}
+
+#[test]
+fn a_narrator_hears_that_somebody_covered_is_a_secret() {
+    let mut story = with_ties();
+    let mut heir = piece(50, "The heir");
+    heir.spoiler = true;
+    story.characters.push(heir);
+    let tie = tie_to(Some(50), "The heir", "cousin", "", Reader::Everyone);
+    story.characters[0].ties = vec![tie];
+    story.roleplay.narrator.style = NarratorStyle::VoicesEveryone;
+    let told = sent(&story, Audience::Narrator);
+    holds(&told, &["- The heir: cousin. (a secret so far)"]);
 }

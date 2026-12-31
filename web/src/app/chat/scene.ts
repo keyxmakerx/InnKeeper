@@ -42,6 +42,8 @@ export interface Moment {
   changed?: readonly string[];
   /** Where one can go from a place, by the ways on the map. */
   ways?: readonly DrawnWay[];
+  /** What ties lead to and is not in the story, if its name may be told. */
+  beyond?: readonly string[];
   /** What the user wants in all their stories of each level. The engine sends the one
    * that counts, and none where others play. */
   levels?: Readonly<LevelNotes> | undefined;
@@ -109,7 +111,7 @@ export const keptFrom = (moment: Moment, voice: Audience): KeptBack[] =>
 
 /** For the engine. */
 export const storyOf = (
-  { roleplay, branch, user, pieces, books, short = [], met, changed, ways, levels }: Omit<Moment, "same" | "short" | "whole" | "group"> & Partial<Pick<Moment, "short">>,
+  { roleplay, branch, user, pieces, books, short = [], met, changed, ways, beyond, levels }: Omit<Moment, "same" | "short" | "whole" | "group"> & Partial<Pick<Moment, "short">>,
   seed: number,
 ): Story => ({
   roleplay,
@@ -120,6 +122,7 @@ export const storyOf = (
   short: [...short],
   ...(changed && { changed: [...changed] }),
   ...(ways?.length && { ways: [...ways] }),
+  ...(beyond?.length && { beyond: [...beyond] }),
   ...(levels && { levels: { ...levels } }),
   user,
   turn_seed: seed,
