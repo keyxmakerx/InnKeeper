@@ -24,8 +24,10 @@
     ondone?: () => void;
     /** Text by somebody else may have led to this list. */
     careful?: boolean;
+    /** How many more there are than one list holds. */
+    left?: number;
   };
-  let { data, going: given, careful = false, onclose, ongone, ondone }: Props = $props();
+  let { data, going: given, careful = false, left = 0, onclose, ongone, ondone }: Props = $props();
   // Whoever is gone leaves the list behind the window at once.
   const going = untrack(() => [...given]);
 
@@ -206,6 +208,9 @@
   <Dialog {title} bind:open={() => true, (open) => open || busy || onclose()}>
     {#if careful}
       <Notice look="warning">{NAME} has read text by somebody else, which may have led to this list. Look closely.</Notice>
+    {/if}
+    {#if left}
+      <Notice>This is a part of it. {left} more did not fit on this list. Once these are gone, ask {NAME} again.</Notice>
     {/if}
     {#if !one || homes || added.size}
       {#if plan}
