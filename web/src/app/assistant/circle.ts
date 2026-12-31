@@ -75,7 +75,7 @@ export async function toldOf(things: Things, { place, members }: Circle, mayRead
     names: [...people, ...books].map(nameOf),
     people: people.length,
     books: books.length,
-    hasMap: isStory && (await things.records.list("map", place.id)).length > 0,
+    hasMap: (await things.records.list("map", place.id)).length > 0,
     hasChat: isStory && place.content.newest !== null,
     fresh: fresh.filter((one) => one.collection !== "lore" || !fresh.some(({ id }) => id === one.book)).map(nameOf),
   };

@@ -675,6 +675,27 @@ export class Drafts {
     else draft.fields = [...draft.fields, { id: crypto.randomUUID(), what: "age", title: "", before: "", text, own: true }];
   }
 
+  /** A scene that nobody has kept yet and its new people, as they would be saved. Empty once the
+   * scene is saved. Nothing of what is covered is in it. */
+  unsaved(scene: Draft): { id: string; collection: "scene" | "character"; content: Content }[] {
+    if (scene.exists) return [];
+    const whole = (draft: Draft): Content =>
+      draft.fields.reduce((now, one) => {
+        if (one.state || one.voicing || one.what === "moods") return now;
+        try {
+          return keep(now, one);
+        } catch {
+          return now;
+        }
+      }, draft.start);
+    const people = this.peopleOf(scene).flatMap(({ draft }) => (draft && !isThrownAway(draft) ? [draft] : []));
+    const content = withPeople(whole(scene) as Scene, people.map(({ id }) => id));
+    return [
+      { id: scene.id, collection: "scene", content },
+      ...people.filter(({ exists }) => !exists).map((one) => ({ id: one.id, collection: "character" as const, content: whole(one) })),
+    ];
+  }
+
   /** How open a new scene is. It is no part of the draft, because no AI has a say in it. */
   setLevel(scene: Draft, level: LibraryLevel | null): Promise<void> {
     return this.inQueue(scene, async () => {

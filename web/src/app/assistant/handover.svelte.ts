@@ -536,6 +536,7 @@ export class Handover {
         if (one.id !== "madeUp" && !all.some(({ text }) => text === one.text)) all.push({ ...one, id: `${event.id} ${one.id}` });
       }
     }
+    if (this.options.talk.mapFor(scene)) all.push({ id: "map", text: `Its map comes along. You can look at it, or throw it away, in ${NAME}’s window.` });
     const lore = this.options.talk.drafts.all.filter((one) => one.forScene === scene.id && one.kind !== "event" && !one.exists && !isThrownAway(one));
     if (lore.length) {
       all.push({ id: "lore", text: `${listed.format(lore.map(({ title }) => `“${title}”`))} ${lore.length > 1 ? "have cards of their own" : "has a card of its own"} in ${NAME}’s window. Keep ${lore.length > 1 ? "them" : "it"} there if you want ${lore.length > 1 ? "them" : "it"} in the story.` });
@@ -639,7 +640,14 @@ export class Handover {
       this.problem = `${listed.format(missing.map(({ name }) => `“${name}”`))} could not be put into the scene. ${scene.problem || "Try again."} What was kept stays, and the next press goes on from there.`;
       return false;
     }
-    return this.dressAll(scene);
+    if (!(await this.dressAll(scene))) return false;
+    // Before a story begins, which takes a copy of it along.
+    const card = this.options.talk.mapFor(scene);
+    if (!card) return true;
+    await card.keep();
+    if (card.map.isKept) return true;
+    this.problem = `${card.map.problem || "The map could not be saved."} What was kept stays, and the next press goes on from there.`;
+    return false;
   }
 
   private async missingIn<T extends { id: string }>(scene: Draft, people: readonly T[]): Promise<T[]> {

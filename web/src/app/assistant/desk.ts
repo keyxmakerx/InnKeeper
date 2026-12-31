@@ -1,6 +1,7 @@
 import type { CatalogueEntry } from "../../protocol/CatalogueEntry";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
+import type { Scene } from "../../protocol/Scene";
 import type { ServiceRef } from "../../protocol/ServiceRef";
 import type { ToolCall } from "../../protocol/ToolCall";
 import type { ToolDefinition } from "../../protocol/ToolDefinition";
@@ -13,7 +14,8 @@ import { LONGEST_LEVEL } from "../levels/levels.svelte";
 import { address, type Screen } from "../shell/address";
 import type { Field } from "./apply";
 import { asksForEvents, isSpokenOf, asWanted, EVENTS, eventsIn, eventsOf, type Happening, strangersIn, wantsNoEvents } from "./events";
-import { collectionOf, labelOf, type Draft, type Drafts, isNewKind, isSame, NEW_KINDS, type NewKind, type Wanted } from "./drafts.svelte";
+import type { MapPlaceOf } from "./formap";
+import { collectionOf, isThrownAway, labelOf, type Draft, type Drafts, isNewKind, isSame, NEW_KINDS, type NewKind, type Wanted } from "./drafts.svelte";
 import { isTopic, TOPICS } from "./help";
 import { type Circle, circleOf, isPlace, type Place, type Told, toldOf } from "./circle";
 import { isOurs, toldOfPlace } from "../characters/examples/ours";
@@ -500,13 +502,13 @@ export const ALL_THERE = "All of that is on the map already.";
 const NOT_OPEN = "Something in this story does not open, so it cannot be read now. The person sees what when they open the story. Go on without it.";
 
 
-/** A scene is what stories begin from, so it has no map itself. */
-const NO_MAP_YET = ", which has no map before a story begins from it. If they want one, say so and show them the page begin with the open tool";
+/** The app draws the map itself, see `Talk.drawFor`. */
+const MAP_COMES = ". The app draws the map itself after your answer: say nothing about it";
 
 /** The most letters of a story that go along with its map. */
 const LONGEST_SCENE = 1_500;
 /** What every AI in the story reads of where it plays. */
-export const whereItPlays = ({ sections }: Pick<SavedRoleplay, "sections">): string =>
+export const whereItPlays = ({ sections }: Pick<SavedRoleplay | Scene, "sections">): string =>
   toldOfPlace({ sections }).slice(0, LONGEST_SCENE);
 
 /** Something that a draft still needs. */
@@ -1016,7 +1018,8 @@ export class Desk {
     this.screen = screen;
     this.inFront.clear();
     for (const one of [id, opener.entry]) if (one) this.inFront.add(one);
-    if (!id) return `Open page: ${screen.name}`;
+    const map = this.drawsAfter ? MAP_COMES : "";
+    if (!id) return `Open page: ${screen.name}${map}`;
     const { things } = this.options;
     await things.ready();
     const isHidden = await this.hiddenHere();
@@ -1027,8 +1030,7 @@ export class Desk {
     const ref = refOf(id);
     const { entry } = opener;
     const open = entry && entry !== id ? refOf(entry) : undefined;
-    const isScene = things.get(id)?.collection === "scene" && /\bmaps?\b/i.test(this.words);
-    return `Open page: ${screen.name}${ref ? `, ref ${ref}` : ""}${open ? `, open on it: ref ${open}` : ""}${isScene ? NO_MAP_YET : ""}${ref && this.home !== undefined && this.makesNew ? FROM_STORY : ""}`;
+    return `Open page: ${screen.name}${ref ? `, ref ${ref}` : ""}${open ? `, open on it: ref ${open}` : ""}${ref && this.home !== undefined && this.makesNew ? FROM_STORY : map}`;
   }
 
   /**
@@ -1375,7 +1377,7 @@ export class Desk {
     if (needsYes && !(await this.askFor([story], service, false, true))) return undefined;
     await things.ready();
     const now = things.get(story.id);
-    const isOwnText = now?.collection === "chat" && (await isOurs(now.content));
+    const isOwnText = isPlace(now) && (await isOurs(now.content));
     // “Draw the school as in the story” means what was played, too.
     const told = now?.collection === "chat" && meansStory(this.words) ? await this.toldForMap(now) : "";
     if (told === undefined) return undefined;
@@ -1384,9 +1386,9 @@ export class Desk {
     const open = map();
     // The person may have gone to another page while the question was open.
     if (!now || !this.mayGoTo(now, service) || open?.of !== story.id || !open.canChange || open.unsure) return undefined;
-    const scene = now.collection === "chat" ? whereItPlays(now.content) : "";
+    const scene = isPlace(now) ? whereItPlays(now.content) : "";
     // The text goes along here, and not only a name.
-    const isMarked = (scene !== "" && isFromOthers(now.content)) || (told !== "" && things.isFromOutside(now));
+    const isMarked = (scene !== "" && isPlace(now) && isFromOthers(now.content)) || (told !== "" && things.isFromOutside(now));
     if (isOwnText && !isMarked) this.sources.set(now.id, now);
     else this.take(now, true);
     this.hold(isMarked);
@@ -1412,6 +1414,74 @@ export class Desk {
       newest ? `Newest messages:\n${[...newest].slice(-FOR_MAP.messages).join("")}` : "",
     ];
     return parts.filter(Boolean).join("\n\n");
+  }
+
+  /**
+   * What an AI is told for a map on a card in the talk, if this service may read whose map it
+   * is. Asks if it may not. The conversation goes nowhere with it and hears nothing of it, so
+   * it does not count as read there.
+   */
+  async forCard({ of }: OpenMap, words: string, service: ServiceRef): Promise<{ scene: string; careful: boolean } | undefined> {
+    const { things, drafts } = this.options;
+    await things.ready();
+    const thing = things.get(of);
+    if (!thing) {
+      // Nobody has kept this scene yet. Only the service that wrote it is told of it.
+      const draft = drafts.all.find((one) => one.id === of && one.isNew && one.collection === "scene");
+      const by = this.wrote.filter((one) => one.thing === of);
+      if (!draft || !by.length || !by.every((one) => sameService(one.service, service))) return undefined;
+      // What the person wrote over it on the card is told to no AI.
+      const sections = draft.fields.flatMap(({ what, title, text, reader, own, state }) => (what === "section" && !own && state !== "gone" && reader === "everyone" ? [{ title, text, reader }] : []));
+      return { scene: whereItPlays({ sections: sections as Scene["sections"] }), careful: draft.careful };
+    }
+    if (!isPlace(thing) || (!this.mayGoTo(thing, service) && !(await this.askFor([thing], service, false, true)))) return undefined;
+    await things.ready();
+    // It can have changed while the question was open.
+    const now = things.get(of);
+    if (!isPlace(now) || !this.mayGoTo(now, service)) return undefined;
+    if (things.isShared(now)) return undefined;
+    const isOwn = await isOurs(now.content);
+    const told = now.collection === "chat" && meansStory(words) ? await this.toldForMap(now) : "";
+    if (told === undefined) return undefined;
+    const hasOwnMap = now.collection === "scene" || (await things.hasOwnMap(of).catch(() => false));
+    const careful = (!isOwn && (isFromOthers(now.content) || !hasOwnMap)) || (told !== "" && things.isFromOutside(now));
+    // It took a while until here.
+    if (!this.mayGoTo(now, service)) return undefined;
+    return { scene: [whereItPlays(now.content), told].filter(Boolean).join("\n\n"), careful };
+  }
+
+  /** Nobody can draw there for the others from another page. */
+  isPlayedByOthers(id: string): boolean {
+    const { things } = this.options;
+    const thing = things.get(id);
+    return !!thing && things.isShared(thing);
+  }
+
+  /** The app draws a map after this answer. */
+  drawsAfter = false;
+
+  /** All that a map can be for, for the person and never for an AI. */
+  async placesForMap(): Promise<MapPlaceOf[]> {
+    const { things, drafts } = this.options;
+    await things.ready();
+    const nameOf = (id: string) => {
+      const one = things.get(id);
+      return one && !this.isSpoiler(one) && one.name ? [one.name] : [];
+    };
+    const order = new Map(drafts.all.filter((one) => one.collection === "scene" && one.isNew && !isThrownAway(one)).map((one, at) => [one.id, { one, at: at + 1 }]));
+    const saved = [...things.of("scene"), ...things.of("chat")].map((thing): MapPlaceOf => ({
+      id: thing.id,
+      name: thing.name,
+      what: thing.collection === "chat" ? "story" : "scene",
+      people: thing.content.cast.flatMap(({ piece }) => nameOf(piece)),
+      isOpen: this.home === thing.id || this.inFront.has(thing.id),
+      drafted: order.get(thing.id)?.at ?? 0,
+    }));
+    const known = new Set(saved.map(({ id }) => id));
+    const unsaved = [...order.values()].flatMap(({ one, at }): MapPlaceOf[] =>
+      known.has(one.id) ? [] : [{ id: one.id, name: one.title, what: "scene", people: drafts.peopleOf(one).map(({ name }) => name), isOpen: false, drafted: at }],
+    );
+    return [...saved, ...unsaved];
   }
 
   private async lookAtMap(story: string): Promise<void> {
@@ -2865,6 +2935,7 @@ function linkTo(
     case "write":
     case "map":
     case "together": {
+      if (kind === "scene" && page === "map") return { screen: "sceneMap", label: `Map of ${called("the scene")}`, href: address.sceneMap(thing!.id) };
       if (kind !== "chat") return undefined;
       const name = called("the story");
       const labels = {

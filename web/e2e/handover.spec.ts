@@ -369,3 +369,16 @@ test("whoever one plays can have a face too, which is saved with the rest and no
   await expectBegun(page);
   expect(await personas()).toEqual([expect.any(String)]);
 });
+
+test("a map that was drawn with the scene is in the story that begins", async ({ page }) => {
+  await enter(page, "computer");
+  ai.moves = [written(who("Mara Quill")), "Here is your story.", "INSIDE The Boathouse\nTaproom | large | fireplace, tables\nKitchen | usual | stove\nEND"];
+  await ask(page, "Make a scene on a quay with a ferrywoman and draw a map of it");
+  await expect(story(page)).toContainText("Its map comes along.");
+  await looksRight(page);
+  await picture(page, "with-map");
+  await story(page).getByRole("button", { name: "Begin", exact: true }).click();
+  await expectBegun(page);
+  await page.getByRole("link", { name: "Map", exact: true }).first().click();
+  await expect(page.locator("[data-mark]").filter({ hasText: "Taproom" }).first()).toBeVisible();
+});

@@ -38,8 +38,10 @@ import { type Thing, Things } from "./things";
 import { Voicings } from "./voicing.svelte";
 import type { Waiting } from "./waiting";
 import { isEmptied } from "./ownwords";
-import { inBrackets, isNobody, isPlainYes, offersToClear, saysDraft, wantsCleared, wantsTelling, withoutLines } from "./words";
+import { inBrackets, isNobody, isPlainYes, offersToClear, saysDraft, wantsCleared, wantsNew, wantsTelling, withoutLines } from "./words";
 import { LINE } from "./whole";
+import { labelsFor, meantBy, wantsMap } from "./formap";
+import { MapCard } from "./mapcard.svelte";
 
 /** One bubble on the screen. An answer is one or more: whatever comes later stands below
  * what is there, or it would push away what the person is about to press. */
@@ -55,14 +57,16 @@ export interface Said {
   drafts: readonly Draft[];
   /** What the person may want to delete. */
   clearings: readonly Clearing[];
+  /** Drawn here for a scene or story. They go when the page is loaded anew. */
+  maps: readonly MapCard[];
   /** Short answers to press. */
   answers: readonly string[];
 }
 
-const EMPTY = { found: [], published: [], links: [], drafts: [], clearings: [], answers: [] };
+const EMPTY = { found: [], published: [], links: [], drafts: [], clearings: [], maps: [], answers: [] };
 
 /** From the top of a bubble to its end. */
-const PARTS = ["text", "found", "published", "drafts", "clearings", "links"] as const;
+const PARTS = ["text", "found", "published", "drafts", "clearings", "maps", "links"] as const;
 
 /** Requests for one thing the person wrote. */
 const MOST_STEPS = 8;
@@ -94,6 +98,8 @@ const WHO_NOW = "\n[That is who {{user}} is. Draft the opening again with the re
 const MOST_WRITTEN = 2;
 /** Tools after which nothing of a draft shows. */
 const ONLY_READS = ["search", "read", "library", "explain", "open", "ages"];
+/** Scenes to pick from on buttons. */
+const MOST_TO_PICK = 6;
 const NOT_SHOWN = "[Nothing shows: words alone make no card. Call the tool for it now, with all of the text. If there is nothing to draft or change, say so in one sentence.]";
 const NO_CARD = "Nothing was drafted. Ask once more, or pick another AI.";
 const ON_SCREEN = "It is on the screen.";
@@ -575,6 +581,8 @@ export class Talk {
     this.busy = false;
     this.waiting = null;
     this.running = undefined;
+    this.whichMap = undefined;
+    for (const { maps } of this.said) for (const { map } of maps) map.close();
     this.said = [];
     this.coming = [];
     this.messages = [];
@@ -659,34 +667,128 @@ export class Talk {
   /** Gives back what `exchange` does. `ref` is something that the text is about. `given` is what
    * a page wrote into the box. */
   send(text: string, ref?: string, pressed = false, given = ""): Promise<string | undefined> {
+    const chosen = this.whichMap?.labels.get(text.trim());
+    // On the page of a map the changes go onto that one.
+    const isForMap = !given && !this.goesOn && !this.desk.adds && !ref && !onMap.map && wantsMap(text);
+    const { words: before = "" } = this.whichMap ?? {};
+    this.whichMap = undefined;
+    if (chosen) return this.exchange(text, pressed, given, (_, choice, desk, signal) => this.drawFor(before, undefined, choice, desk, signal, chosen));
+    if (isForMap && !wantsNew(text)) return this.exchange(text, pressed, given, (words, choice, desk, signal) => this.drawFor(words, words, choice, desk, signal));
     return this.exchange(text, pressed, given, async (words, choice, desk, signal) => {
-      const where = await desk.where(this.options.screen());
-      const about = ref ? `, the message is about ref ${ref}` : "";
-      // Its rules are long, so an AI without tools gets them only from the map.
-      const map = this.plain && onMap.map?.canChange ? ", the person can ask for changes of it in the line “Say what to change” on the map, not here" : "";
-      const kept = await desk.kept(choice.ref.service);
-      const isChange = !desk.awaitsDraft && !this.goesOn && this.mayChange(words);
-      const written = this.writtenOf(ref?.split(", ") ?? (isChange ? this.lastDrafted : []));
-      const how = () => {
-        if (this.goesOn) return `\n${REST_ONLY}\n${finishWith(desk.gaps, false, desk.asked, "")}`;
-        if (desk.awaitsDraft) return `${DRAFT_FIRST}${/\b(?:my|me|I)\b/.test(words.replace(FOR_ME, "")) ? WHO_I_AM : ""}`;
-        if (desk.adds) return desk.adds.isWho ? WHO_NOW : ADD_NOW;
-        return isChange ? CHANGE_NOW : "";
-      };
-      const asked: ChatMessage = {
-        role: "user",
-        content: `[${where}${kept && `, ${kept}`}${about}${map}${this.onlyAsks() ? WRITE_NOW : ""}]\n${written && `[${written}]\n`}${words}${how()}`,
-      };
-      const answered = await this.answerTo([...this.messages, asked], choice, desk, signal);
-      // Only what was said stays. Each later request would carry the rest again, and small
-      // models would do again what stood under it. `kept` says what became of the drafts.
-      const answer = spoken(answered.slice(this.messages.length + 1)).filter(({ role }) => role === "assistant").map(({ content }) => content);
-      return [
-        ...this.messages,
-        { role: "user", content: `[${where}${about}]\n${words}` },
-        { role: "assistant", content: answer.join("\n\n") || ON_SCREEN },
-      ];
+      const old = new Set(this.drafts.all);
+      desk.drawsAfter = isForMap;
+      const messages = await this.converse(words, ref, choice, desk, signal).finally(() => (desk.drawsAfter = false));
+      const scene = isForMap && !desk.waits ? this.drafts.all.findLast((one) => one.kind === "scene" && !old.has(one)) : undefined;
+      if (!scene) return messages;
+      // What was written stays, whatever becomes of the map.
+      this.messages = messages;
+      await this.drawFor(words, words, choice, desk, signal, scene.id).catch((error: unknown) => {
+        if (!(error instanceof NotAnswered)) throw error;
+        this.problem = `The scene is there, but not its map. ${error.message}`;
+      });
+      return messages;
     });
+  }
+
+  private async converse(words: string, ref: string | undefined, choice: Choice, desk: Desk, signal: AbortSignal): Promise<readonly ChatMessage[]> {
+    const where = await desk.where(this.options.screen());
+    const about = ref ? `, the message is about ref ${ref}` : "";
+    // Its rules are long, so an AI without tools gets them only from the map.
+    const map = this.plain && onMap.map?.canChange ? ", the person can ask for changes of it in the line “Say what to change” on the map, not here" : "";
+    const kept = await desk.kept(choice.ref.service);
+    const isChange = !desk.awaitsDraft && !this.goesOn && this.mayChange(words);
+    const written = this.writtenOf(ref?.split(", ") ?? (isChange ? this.lastDrafted : []));
+    const how = () => {
+      if (this.goesOn) return `\n${REST_ONLY}\n${finishWith(desk.gaps, false, desk.asked, "")}`;
+      if (desk.awaitsDraft) return `${DRAFT_FIRST}${/\b(?:my|me|I)\b/.test(words.replace(FOR_ME, "")) ? WHO_I_AM : ""}`;
+      if (desk.adds) return desk.adds.isWho ? WHO_NOW : ADD_NOW;
+      return isChange ? CHANGE_NOW : "";
+    };
+    const asked: ChatMessage = {
+      role: "user",
+      content: `[${where}${kept && `, ${kept}`}${about}${map}${this.onlyAsks() ? WRITE_NOW : ""}]\n${written && `[${written}]\n`}${words}${how()}`,
+    };
+    const answered = await this.answerTo([...this.messages, asked], choice, desk, signal);
+    // Only what was said stays. Each later request would carry the rest again, and small
+    // models would do again what stood under it. `kept` says what became of the drafts.
+    const answer = spoken(answered.slice(this.messages.length + 1)).filter(({ role }) => role === "assistant").map(({ content }) => content);
+    return [
+      ...this.messages,
+      { role: "user", content: `[${where}${about}]\n${words}` },
+      { role: "assistant", content: answer.join("\n\n") || ON_SCREEN },
+    ];
+  }
+
+  /** The map that was drawn for a new scene and is not kept yet. */
+  mapFor(scene: Draft): MapCard | undefined {
+    return this.said.flatMap(({ maps }) => maps).findLast(({ map }) => map.of === scene.id && map.draft);
+  }
+
+  /** The person was asked for which one the map is, and what they had asked for. */
+  private whichMap: { words: string; labels: ReadonlyMap<string, string> } | undefined;
+
+  /**
+   * Draws a map for a scene or story from any page, on a card of its own. The app finds out
+   * which one is meant, so no AI hears of the others. `said` is what the person
+   * just wrote, unless it is a name that stood on a button.
+   */
+  private async drawFor(words: string, said: string | undefined, choice: Choice, desk: Desk, signal: AbortSignal, id?: string): Promise<readonly ChatMessage[]> {
+    await desk.where(this.options.screen());
+    const all = await desk.placesForMap();
+    signal.throwIfAborted();
+    const those = id ? all.filter((one) => one.id === id) : meantBy(words, all);
+    // The conversation hears nothing of the map, or of what the person has.
+    const answered = said === undefined ? this.messages : [...this.messages, { role: "user", content: said } as ChatMessage, { role: "assistant", content: ON_SCREEN } as ChatMessage];
+    const [place] = those;
+    if (!place || those.length > 1) {
+      const some = [...(those.length ? those : all.filter(({ isOpen, drafted }) => isOpen || drafted))].slice(0, MOST_TO_PICK);
+      const labels = labelsFor(some);
+      this.whichMap = { words, labels };
+      const more = those.length > some.length ? " There are more than fit here, so you can also write more of its name." : "";
+      this.update(() => ({ text: place ? `Which one is the map for?${more}` : "Which scene or story is the map for? Write “a map for” and its name, or open it first.", answers: [...labels.keys()] }));
+      return answered;
+    }
+    const there = this.said.flatMap(({ maps }) => maps).findLast(({ map }) => map.of === place.id);
+    const card = there ?? (await MapCard.open(this.options.data, this.drafts, place));
+    const isStale = () => signal.aborted || this.closed;
+    if (!card || isStale()) {
+      if (!there) card?.map.close();
+      signal.throwIfAborted();
+      throw new NotAnswered(card ? STOPPED : "It does not open, so there can be no map of it.");
+    }
+    try {
+      const { map } = card;
+      if (desk.isPlayedByOthers(map.of)) throw new NotAnswered("Others play in this story. Ask for its map on the map itself.");
+      if (there) await map.renew();
+      if (map.unsure) throw new NotAnswered(NOT_OPEN);
+      if (!map.canChange) throw new NotAnswered(place.what === "story" ? "The map of this story cannot be changed here. It may be turned off in its settings." : "This map cannot be changed now.");
+      const may = async () => {
+        const told = await desk.forCard(map, words, readerOf(choice.target));
+        signal.throwIfAborted();
+        if (!told) throw new NotAnswered(desk.waits ? WAITS : card.waits ? "Another AI wrote this scene. Keep the scene first, then ask for its map." : `${choice.service} may not read this map.`);
+        return told;
+      };
+      const { scene, careful } = await may();
+      const { found, isCut } = await this.drawWith({
+        words,
+        // Nothing is there yet, so all of it is drawn.
+        whole: !map.isBegun && !map.draft,
+        told: { map: map.tell(), places: map.tellPlaces(), scene },
+        propose: (changes) => map.propose(changes, words, careful),
+        goOn: async () => void (await may()),
+        choice,
+        signal,
+      });
+      // Its card moves to where it was asked for, and never stands there twice.
+      if (map.draft) {
+        this.said = this.said.map((one) => ({ ...one, maps: one.maps.filter((other) => other !== card) }));
+        this.show("maps", [card]);
+      } else this.update(() => ({ text: found }));
+      if (isCut) this.problem = "The AI stopped before it was done.";
+      return answered;
+    } finally {
+      if (!this.said.some(({ maps }) => maps.includes(card))) card.map.close();
+    }
   }
 
   /**
@@ -703,52 +805,68 @@ export class Talk {
       const map = await desk.mapInWords(service);
       signal.throwIfAborted();
       if (map === undefined) throw refused();
-      const reply = Math.min(MOST_REPLY, Math.floor(contextOf(choice) / 4));
-      const planning = (): ChatMessage[] => [
-        { role: "system", content: planInstructions() },
-        { role: "user", content: planRequest(map.places, words, map.scene) },
-      ];
-      let isPlan = words === DRAW_PLACE;
-      let messages: ChatMessage[] = isPlan
-        ? planning()
-        : [
-            { role: "system", content: mapInstructions() },
-            { role: "user", content: mapRequest(map.map, words, map.scene) },
-          ];
       const asked: ChatMessage = { role: "user", content: words };
-      for (let isLast = false; ; ) {
-        const one = await this.oneReply(choice, { messages, params: { max_tokens: reply }, background: "form", context: choice.context_tokens }, signal, true);
-        const { text, reason } = one;
-        // Half of the changes would leave a map that nobody asked for.
-        if (one.broke) throw one.broke.why;
-        if (!text.trim()) throw new NotAnswered(one.thought && reason === "length" ? ONLY_THOUGHT : NO_WORDS);
-        const isTurning = !isPlan && wantsPlan(text);
-        const { said, changes } = readChanges(text);
-        const { shown, problems, isThere }: Proposed = isTurning ? { shown: 0, problems: [] } : desk.proposeOnMap(changes ?? text);
-        const isQuestion = !isTurning && !isPlan && changes === undefined && !shown;
-        const isDone = isPlan && !!isThere && !shown;
-        if (shown || isQuestion || isDone) {
-          const found = isDone ? ALL_THERE : "Look at the map.";
-          const answer = isQuestion ? text : [said, found].filter(Boolean).join("\n\n");
-          this.update(() => ({ text: answer }));
-          if (reason === "length") this.problem = "The AI stopped before it was done.";
-          return [...this.messages, asked, { role: "assistant", content: answer }];
-        }
-        if (isLast && !isTurning) throw new NotAnswered(NOT_READ);
-        // The answer can take a minute, and somebody may have joined the story meanwhile.
-        const mayGoOn = await desk.mayContinue(service);
-        signal.throwIfAborted();
-        if (!mayGoOn || desk.unsure) throw refused();
-        if (isTurning) {
-          isPlan = true;
-          messages = planning();
-          continue;
-        }
-        isLast = true;
-        const again = isPlan ? "Write the whole plan again, and nothing else." : "Write all changes again, between MAP and END.";
-        messages.push({ role: "assistant", content: text }, { role: "user", content: `None of it could be done. ${problems.join(" ")} ${again}` });
-      }
+      const { found, isCut } = await this.drawWith({
+        words,
+        whole: words === DRAW_PLACE,
+        told: map,
+        propose: (changes) => desk.proposeOnMap(changes),
+        goOn: async () => {
+          const mayGoOn = await desk.mayContinue(service);
+          signal.throwIfAborted();
+          if (!mayGoOn || desk.unsure) throw refused();
+        },
+        choice,
+        signal,
+      });
+      this.update(() => ({ text: found }));
+      if (isCut) this.problem = "The AI stopped before it was done.";
+      return [...this.messages, asked, { role: "assistant", content: found }];
     });
+  }
+
+  /** Asks the AI for a map, or for changes of one, until something could be drawn. */
+  private async drawWith({ words, whole, told: map, propose, goOn, choice, signal }: Drawing): Promise<{ found: string; isCut: boolean }> {
+    const reply = Math.min(MOST_REPLY, Math.floor(contextOf(choice) / 4));
+    const planning = (): ChatMessage[] => [
+      { role: "system", content: planInstructions() },
+      { role: "user", content: planRequest(map.places, words, map.scene) },
+    ];
+    let isPlan = whole;
+    let messages: ChatMessage[] = isPlan
+      ? planning()
+      : [
+          { role: "system", content: mapInstructions() },
+          { role: "user", content: mapRequest(map.map, words, map.scene) },
+        ];
+    for (let isLast = false; ; ) {
+      const one = await this.oneReply(choice, { messages, params: { max_tokens: reply }, background: "form", context: choice.context_tokens }, signal, true);
+      const { text, reason } = one;
+      // Half of the changes would leave a map that nobody asked for.
+      if (one.broke) throw one.broke.why;
+      if (!text.trim()) throw new NotAnswered(one.thought && reason === "length" ? ONLY_THOUGHT : NO_WORDS);
+      const isTurning = !isPlan && wantsPlan(text);
+      const { said, changes } = readChanges(text);
+      const { shown, problems, isThere }: Proposed = isTurning ? { shown: 0, problems: [] } : propose(changes ?? text);
+      const isQuestion = !isTurning && !isPlan && changes === undefined && !shown;
+      const isDone = isPlan && !!isThere && !shown;
+      if (shown || isQuestion || isDone) {
+        const found = isDone ? ALL_THERE : "Look at the map.";
+        const answer = isQuestion ? text : [said, found].filter(Boolean).join("\n\n");
+        return { found: answer, isCut: reason === "length" };
+      }
+      if (isLast && !isTurning) throw new NotAnswered(NOT_READ);
+      // The answer can take a minute, and somebody may have joined the story meanwhile.
+      await goOn();
+      if (isTurning) {
+        isPlan = true;
+        messages = planning();
+        continue;
+      }
+      isLast = true;
+      const again = isPlan ? "Write the whole plan again, and nothing else." : "Write all changes again, between MAP and END.";
+      messages.push({ role: "assistant", content: text }, { role: "user", content: `None of it could be done. ${problems.join(" ")} ${again}` });
+    }
   }
 
   /** Asks. Gives the text back if its AI cannot work for now, so that another one can be
@@ -1198,7 +1316,7 @@ export class Talk {
   }
 
   /** Puts something new under all that is there. */
-  private show<P extends "found" | "published" | "drafts" | "clearings" | "links">(part: P, more: readonly Said[P][number][]): void {
+  private show<P extends "found" | "published" | "drafts" | "clearings" | "maps" | "links">(part: P, more: readonly Said[P][number][]): void {
     if (!more.length) return;
     this.waitAnew();
     this.goBelow(part);
@@ -1246,6 +1364,18 @@ function finishWith(gaps: readonly Gap[], isAgain: boolean, asked: string, writt
 
 const sizeOfTools = ({ tools }: Pick<Chat, "tools">): number =>
   tools?.length ? sizeOf([{ role: "system", content: JSON.stringify(tools) }]) : 0;
+
+interface Drawing {
+  words: string;
+  /** The whole place at once, and not changes of what is there. */
+  whole: boolean;
+  told: { map: string; places: string; scene: string };
+  propose: (changes: string) => Proposed;
+  /** Looks again whether the AI may be asked once more. Throws if not. */
+  goOn: () => Promise<void>;
+  choice: Choice;
+  signal: AbortSignal;
+}
 
 interface Reply {
   text: string;

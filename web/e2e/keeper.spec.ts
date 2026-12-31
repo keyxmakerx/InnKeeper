@@ -1851,3 +1851,37 @@ test("a village that was just drawn is in sight with its roofs", async ({ page }
   await expect.poll(() => below("[data-mark]")).toBeGreaterThan(0);
   await expect.poll(() => below("g.thing")).toBeGreaterThan(10);
 });
+
+const BOATHOUSE = "INSIDE The Boathouse\nTaproom | large | fireplace, tables\nKitchen | usual | stove\nEND";
+for (const size of ["computer", "phone"] as const) {
+  test(`a map for a scene is drawn from any page, on a ${size}`, async ({ page }) => {
+    await page.setViewportSize(sizes[size]);
+    await enter(page);
+    await page.evaluate(() => (location.hash = "#/collection"));
+    await button(page, "Ask Keeper").click();
+    ai.moves = [BOATHOUSE];
+    await ask(page, "Make a map for Snowed In at the Lantern");
+    // A scene and a story have that name.
+    const choice = panel(page).getByRole("button", { name: /The scene “Snowed In at the Lantern”/ });
+    if (process.env.PICTURES) {
+      await expect(choice).toBeVisible();
+      await page.screenshot({ path: `${process.env.PICTURES}/map-which-${size}.png` });
+    }
+    expect(ai.asked).toHaveLength(0);
+    await choice.click();
+    const card = panel(page).getByRole("region", { name: "Map of Snowed In at the Lantern" });
+    const letIn = panel(page).getByRole("button", { name: "Let it read" });
+    await expect(card.or(letIn).first()).toBeVisible();
+    if (await letIn.isVisible()) await letIn.click();
+    await expect(card.locator("[data-mark]").filter({ hasText: "Taproom" })).toHaveCount(1);
+    await settled(page);
+    await expectAccessible(page);
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/map-card-${size}.png` });
+    expect(await cutOff(page)).toEqual([]);
+    await card.getByRole("button", { name: "Keep" }).click();
+    await expect(card).toContainText("The map is kept.");
+    await card.getByRole("link", { name: "Open the map" }).click();
+    await expect(page).toHaveURL(/#\/collection\/[^/]+\/map/);
+    await expect(page.getByRole("main").locator("[data-mark]").filter({ hasText: "Taproom" })).toBeVisible();
+  });
+}
