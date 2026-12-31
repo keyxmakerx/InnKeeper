@@ -29,6 +29,7 @@ const memory = (versions: ShownVersion[], rest: Partial<ShownMemory> = {}): Show
   unreadable: false,
   condensed: false,
   side: false,
+  lasting: false,
   untold: [],
   versions,
   held: [],

@@ -38,10 +38,7 @@ import { ASKS_NOTHING, asksFor, type AsksFor, goesOn, picks, LEVEL_NAMES, LEVELS
 import { traitIn } from "./traits";
 import { type Adds, onlyAdded } from "./more";
 import { lackingIn, meansOther, withoutPeople } from "./whole";
-import { exceptIn, givesNickname, goesOnClearing, inBrackets, isLeftAlone, isNamedIn, isNobody, nicknameIn, isPlayer, isRole, looksWide, noesIn, points, saysAll,
-  saysHome,
-  saysMany,
-  saysOneHome, wantsCleared, wantsNew, wantsSeveral, withoutNames } from "./words";
+import { exceptIn, givesNickname, goesOnClearing, howMany, inBrackets, isForScene, isLeftAlone, isNamedIn, isNobody, isPlayer, isRole, looksWide, meansThem, nicknameIn, noesIn, points, saysAll, saysHome, saysMany, saysOneHome, staysOutOfScene, wantsCleared, wantsNew, wantsSeveral, withoutNames } from "./words";
 import {
   kindForAi,
   lineForAi,
@@ -502,6 +499,8 @@ export class Desk {
   makesNew = false;
   /** Drafted before the person wrote last. */
   private older: ReadonlySet<Draft> = new Set();
+  /** The new people of the last answer that had some, for “a scene with them”. */
+  private lastMade: readonly Draft[] = [];
   /** They asked for something new, and no draft was begun since. */
   awaitsDraft = false;
   /** All that they wrote in this conversation. */
@@ -796,6 +795,8 @@ export class Desk {
     const { things } = this.options;
     const theirs = things.of("character").flatMap((one) => (this.isSpoiler(one) ? [] : [one.name]));
     const isNew = wantsNew(withoutNames(words, drafted), theirs);
+    const made = this.options.drafts.all.filter((one) => one.kind === "character" && one.isNew && !this.older.has(one));
+    if (made.length) this.lastMade = made;
     this.older = new Set(this.options.drafts.all);
     this.makesNew = isNew || (this.makesNew && !points(words) && !words.includes("?"));
     this.awaitsDraft = isNew || (this.awaitsDraft && this.makesNew);
@@ -1606,11 +1607,21 @@ export class Desk {
   /** A scene that had no name until now, or that waits for the same people, is no second one. */
   private sameScene({ cast }: Record<string, unknown>): Draft | undefined {
     const { all } = this.options.drafts;
-    const names = Array.isArray(cast) ? cast.flatMap((one) => nameIn(one) ?? []) : [];
+    const names = namesIn(cast).flatMap((one) => nameIn(one) ?? []);
     const waits = ({ awaited }: Draft) => awaited.length > 1 && awaited.every((one) => names.some((name) => isSame(name, one)));
     const isOpen = ({ kind, isNew, fields }: Draft) => kind === "scene" && isNew && fields.every(({ state }) => !state);
     // What was asked for before is something else.
     return all.findLast(hasNoName) ?? (/\bscenes\b/i.test(this.words) ? undefined : all.findLast((one) => !this.older.has(one) && isOpen(one) && waits(one)));
+  }
+
+  /** A scene under the ref of a character is a new scene, and must not write over them. So is
+   * somebody for whom a scene waits, under the ref of somebody else. */
+  private isOtherThing({ kind, name }: Record<string, unknown>, there: Draft["collection"] | undefined, draft: Draft | undefined): boolean {
+    if (!there || !isNewKind(kind) || !textIn(name)?.trim() || this.adds) return false;
+    const groupOf = (one: Draft["collection"]) => (one === "persona" ? "character" : one);
+    if (groupOf(there) !== groupOf(collectionOf(kind))) return true;
+    const called = String(name);
+    return kind === "character" && !!draft?.isNew && !draft.names.has(called) && !this.options.drafts.named("character", called) && this.missing.some((one) => isSame(one, called));
   }
 
   /** Whom a draft that came with the ref of this one is really about. */
@@ -1633,6 +1644,11 @@ export class Desk {
     let draft = drafts.byRef(ref);
     if (draft?.collection === "level") return notDrafted(ONLY_OWN_WORDS);
     let thing = id ? things.get(id) : undefined;
+    // Large models guess the ref of what they write next, and it is that of something else.
+    if (this.isOtherThing(wanted, draft?.collection ?? thing?.collection, draft)) {
+      const { ref: _, ...rest } = wanted;
+      return this.draft(rest, service);
+    }
     if (!draft && !thing) {
       const { kind } = wanted;
       if (!isNewKind(kind)) {
@@ -1765,6 +1781,26 @@ export class Desk {
     }
     this.besideScene(draft, home?.collection === "chat" ? undefined : open);
     return draft;
+  }
+
+  /** Whoever is written in the same answer as a new scene is in it, whether or not the AI names
+   * them there. So is somebody whom the person asks for later, for the scene of this talk. */
+  private bringIntoScene(draft: Draft): void {
+    const { drafts } = this.options;
+    if (this.adds || !["scene", "character"].includes(draft.kind ?? "") || !draft.isNew || staysOutOfScene(this.words)) return;
+    const isThere = (one: Draft) => one.isNew && one.fields.some(({ state }) => state !== "gone");
+    const scenes = drafts.all.filter((one) => one.kind === "scene" && isThere(one));
+    const fresh = scenes.filter((one) => !this.older.has(one));
+    // Of several only the AI can say which.
+    if (fresh.length > 1) return;
+    const scene = fresh[0] ?? (draft.kind === "character" && !draft.goes && isForScene(this.words) ? scenes.at(-1) : undefined);
+    if (!scene) return;
+    const means = scene === draft && isEmptyScene(scene) && meansThem(this.words) ? this.lastMade : [];
+    for (const one of drafts.all) {
+      if (one.kind !== "character" || (this.older.has(one) && !means.includes(one)) || !isThere(one) || drafts.scenesOf(one).length) continue;
+      const name = [...one.names].at(-1);
+      if (name) drafts.expect(scene, [name]);
+    }
   }
 
   /** Lore that is written with a new scene, or on the page of one, is lore of that scene. With a
@@ -2352,6 +2388,7 @@ export class Desk {
     }
     if (this.nameless.includes(draft)) problems.push(`“${inBrackets(draft.title)}” is no name. Give them one with this ref that somebody would have.`);
     if (hasNoName(draft)) problems.push("It has no name yet. Give it one with this ref.");
+    this.bringIntoScene(draft);
     // The same whether or not the person has somebody of that name.
     const missing = drafts.peopleOf(draft).flatMap(({ name, draft }) => (draft ? [] : [name]));
     if (missing.length) {
@@ -2386,7 +2423,7 @@ export class Desk {
     const cast = new Map<string, { id: string; name: string }>();
     const unknown: string[] = [];
     const fresh: string[] = [];
-    for (const ref of Array.isArray(refs) ? refs.slice(0, 50) : []) {
+    for (const ref of (isScene || Array.isArray(refs) ? namesIn(refs) : []).slice(0, 50)) {
       const { things, drafts } = this.options;
       const id = typeof ref === "string" ? (this.refs.get(ref) ?? drafts.byRef(ref)?.id ?? this.called(ref)) : undefined;
       const thing = id ? things.get(id) : undefined;
@@ -2401,7 +2438,7 @@ export class Desk {
       if (isScene && name && isPlayer(name)) continue;
       if (!isScene || !name || (drafted && drafted.kind !== "character")) {
         unknown.push(`No character ${String(ref).slice(0, 40)}, or it is not kept yet.`);
-      } else if (fresh.length < MOST_NEW_PEOPLE) fresh.push(name);
+      } else if (fresh.length < Math.max(MOST_NEW_PEOPLE, howMany(this.words))) fresh.push(name);
       else unknown.push(`${name} is one too many at once. Ask the person first whether they want more people.`);
     }
     return { cast: [...cast.values()], unknown, fresh };
@@ -2594,6 +2631,18 @@ const sayingOf = ({ name, text }: Pick<SavedMessage, "name" | "text">) => `${nam
 
 const textIn = (value: unknown): string | undefined =>
   typeof value === "string" ? value : typeof value === "number" ? String(value) : undefined;
+
+/** Whom a scene is given. Some models write one text, or an object for each, or say beside a
+ * name who that is. */
+function namesIn(cast: unknown): unknown[] {
+  const all = typeof cast === "string" ? cast.split(/[,;\n]/) : Array.isArray(cast) ? cast : [];
+  return all.flatMap((one: unknown) => {
+    const { ref, name } = (typeof one === "object" && one ? one : { name: one }) as Record<string, unknown>;
+    const text = typeof ref === "string" ? ref : name;
+    if (typeof text !== "string") return [one];
+    return text.replace(/\s*(?:\(.*|\s[-–—]\s.*|:\s.*|,\s.*)$/su, "").trim() || [];
+  });
+}
 
 /** Somebody's name, and nothing that is meant as a ref or an id. */
 function nameIn(value: unknown): string | undefined {

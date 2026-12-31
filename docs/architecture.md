@@ -1099,8 +1099,12 @@ without a lorebook, so Keeper and other stories never find it. The chat doesn't 
 it begins.
 
 An event can also bring out a **secret** (`Plan.reveals`): a section of somebody that only
-they and the narrator read. As it begins, the text becomes something to remember, known
-to whoever heard that message and is still there after it. No AI is asked, and the section keeps its
+they and the narrator read. Once it has been told, the text becomes something to remember,
+known to whoever heard the message that told it and is still there after it. That is a
+passage of the narrator's while the event runs, and not one right after a no or a stop. If
+several events wait, each passage tells the one that has waited longest. Only where nobody
+narrates by themselves it is what whoever has the secret says next (`told_so_far` in
+`scene.rs`). Until then nobody remembers it, and their page says that it has not come out. No AI is asked, and the section keeps its
 reader. The event has no words of its own: it says what stands in that section now, and its
 name is always "A secret" (`say_the_secret` in `own.rs`, for everybody who asks what is in a
 story). If the section is gone, empty or for no AI, the event doesn't begin, not by hand
@@ -1110,8 +1114,9 @@ until then it is in nobody's way. A rewind takes back what came out.
 Until then the engine writes below that section, for whoever plays them, that they keep it
 to themselves and tell what the others believe already. When it begins, the narrator's
 closing words ask for somebody or something from outside that says it aloud, and below the
-section stands who knows it now: whoever heard the message with which it began and was
-still there for the next one. Without a narrator only the character is told.
+section stands who knows it now: whoever heard the message that told it, or until then the
+one with which it began, and was still there for the next one. Whoever has it keeps it until
+the narrator has told it, and right after a no or a stop the narrator does too. Without a narrator only the character is told.
 
 "Surprise me" lets an AI make up three such events. It is one request for each press, to the
 model that answers beside the story, because it reads the whole story with its secrets. The
@@ -2193,6 +2198,13 @@ same assistant with the open card in view.
   themselves only if every AI service that reads it may read all that the
   assistant knew when it wrote them, and nobody else plays there. New lore gets a
   lorebook outside of the story for the same reason.
+- **Whoever is drafted in the same answer as a new scene is in that scene**, whether or
+  not the AI names them in its cast, unless the person's words say otherwise. So is
+  somebody asked for later "for the scene". If the answer has two new scenes, only the
+  AI can say which. The AI also guesses refs: a scene under the ref of a character is a
+  new scene and never written over them.
+- **An answer that only says it drafts something** puts no card on the screen. The app
+  asks the AI for the draft once more, and tells the person if none comes.
 - **Lore that is drafted with a new scene, or on a scene's page, belongs to that scene.**
   It goes into a lorebook that only this scene uses. If there is none, one is made under
   the scene's name when the first piece is kept, and the scene gets it once both are kept

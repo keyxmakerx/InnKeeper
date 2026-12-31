@@ -336,12 +336,19 @@ test("Keeper finds its own surprises after “Start over”, and those of nobody
   // It hears that they are covered, and the screen names neither.
   expect(told.match(/say nothing about them/g)).toHaveLength(2);
   const shown = () => answerOf(talk).found.map(({ thing }) => talk.drafts.nameOf(thing));
-  expect(shown()).toEqual(["A surprise", "A surprise"]);
+  expect(shown()).toEqual(["A surprise (1)", "A surprise (2)"]);
+  // The number would tell it how many others there are, so it hears none.
+  const second = answerOf(talk).found[1]!.thing;
+  ai.asked.length = 0;
+  ai.moves = ["Thank you."];
+  await talk.handOver(second);
+  expect(JSON.stringify(ai.asked)).toContain("You may read “A surprise” now.");
+  expect(JSON.stringify(ai.asked)).not.toContain("A surprise (");
   ai.asked.length = 0;
   ai.moves = [{ read: { ref: "lore-1" } }, { open: { page: "change", ref: "lore-1" } }, "Done."];
   await talk.send("Change the first event");
   expect(toolAnswers()).toContain("say nothing about them");
-  expect(answerOf(talk).links.map(({ label }) => label)).toEqual(["Open A surprise"]);
+  expect(answerOf(talk).links.map(({ label }) => label)).toEqual(["Open A surprise (1)"]);
 
   // Nothing of it is stored, so with a new page they are covered for it too.
   talk.startOver();

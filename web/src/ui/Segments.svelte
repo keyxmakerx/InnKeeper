@@ -34,6 +34,8 @@
     display: inline-flex;
     min-width: 0;
     max-width: 100%;
+    /* What scrolls may be squeezed to nothing, as in a dialog that is too long for the screen. */
+    min-height: 44px;
     overflow-x: auto; /* many choices scroll sideways on a phone */
     scrollbar-width: none;
     padding: 3px;

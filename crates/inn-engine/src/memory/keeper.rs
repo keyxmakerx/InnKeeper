@@ -189,6 +189,8 @@ pub struct ShownMemory {
     /// A short version for characters who missed part of the story. The narrator
     /// is told the whole story instead.
     pub side: bool,
+    /// What an event brought out, and not how one ended.
+    pub lasting: bool,
     /// Ids of those who know this summary and are told another one in its place.
     pub untold: Vec<String>,
     /// Oldest first, undone ones included. The last that is not undone counts.
@@ -633,6 +635,7 @@ impl Keeper {
                     unreadable: memory.unreadable,
                     condensed: condensed.contains(memory.id) && !view.is_side(memory.id),
                     side: view.is_side(memory.id),
+                    lasting: memory.lasting,
                     untold: untold(memory.id),
                     versions: memory.versions.iter().map(show).collect(),
                     held: held(memory.id),

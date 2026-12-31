@@ -94,8 +94,8 @@
   );
   const plan = $derived(piece.plan && planValue(piece.plan));
   /** Its secrets that come out some time, or have. */
-  const secrets = $derived(inside?.told ? secretsIn(id, inside.lore, inside.told, inside.remembered) : []);
-  const hasSecrets = $derived(!!inside && secretsIn(id, inside.lore, [], []).length > 0);
+  const secrets = $derived(inside?.secretsTold ? secretsIn(id, inside.lore, inside.secretsTold, inside.remembered) : []);
+  const hasSecrets = $derived(!!inside && secretsIn(id, inside.lore, {}, []).length > 0);
   function secretLine({ knows }: Secret): string {
     if (!knows) return "This secret has not come out yet.";
     if (knows === "everyone") return "Came out. Everyone knows.";

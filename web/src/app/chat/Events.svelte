@@ -10,8 +10,8 @@
   import Row from "../../ui/Row.svelte";
   import { dayParts, isOver, whenInStory } from "../../ui/plan";
   import { planValue } from "../characters/story/values";
-  import { comesSomeTime, isOnlyHere, isSurprise, LONGEST, mayHaveSecrets, takeOut, titleOf, WHEN, type When, whenOf, wishFor } from "./encounters";
-  import { addEvents, eventsIn, hasNothingToSay, todayIn, waitsFor } from "./happens";
+  import { comesSomeTime, isOnlyHere, isSurprise, LONGEST, mayHaveSecrets, surpriseName, surpriseNumbers, takeOut, titleOf, WHEN, type When, whenOf, wishFor } from "./encounters";
+  import { addEvents, eventsIn, hasNothingToSay, todayIn, toldIn, versionsOf, waitsFor } from "./happens";
   import type { Playing } from "./playing.svelte";
   import { storyOf } from "./scene";
   import SurpriseMe from "./SurpriseMe.svelte";
@@ -20,6 +20,7 @@
   let { playing }: { playing: Playing } = $props();
   const { story } = $derived(playing);
   const events = $derived(eventsIn(story));
+  const numbers = $derived(surpriseNumbers(events));
   const newest = $derived(story.branch.findLast(({ hidden }) => !hidden));
   const states = $derived.by(() => {
     try {
@@ -41,6 +42,11 @@
   };
 
   const hasEnded = (piece: Piece) => stateOf(piece) !== "not_started" && !isRunning(piece);
+
+  const told = $derived(now ? toldIn(now) : {});
+  /** A secret that is over. If nobody told it, it can still begin again. */
+  const isOut = (piece: Piece) =>
+    !!piece.plan?.reveals && hasEnded(piece) && (!!told[piece.id] || versionsOf(piece.id, playing.memory.shown()).length > 0);
 
   /** Surprises that an AI made up for this story, and none of them is still to come. */
   const allOver = $derived.by(() => {
@@ -77,6 +83,8 @@
   let busy = $state(false);
   let unsaved = $state(false);
   let undo = $state<() => Promise<void>>();
+  /** The last wish was saved, and no other has been begun since. */
+  let waits = $state(false);
   /** The wish that is being written. The answer to a saving can get lost, and a second try
    * must not make another. */
   let writing = { about: "", as: crypto.randomUUID() };
@@ -112,8 +120,12 @@
       wish = "";
       about = "";
       undo = undefined;
+      waits = true;
     });
-  const remove = (piece: Piece) => save(async () => void (undo = await takeOut(story, piece)));
+  const remove = (piece: Piece) => save(async () => {
+      undo = await takeOut(story, piece);
+      waits = false;
+    });
   const bringBack = () =>
     save(async () => {
       await undo?.();
@@ -153,7 +165,8 @@
   <div><Button look="main" disabled={!wish.trim() || !newest} {busy} onclick={keep}>Leave it to the story</Button></div>
   <p role="status">
     {#if unsaved}That could not be saved. Try it again.
-    {:else if undo}Taken out. <Button small icon="undo" onclick={bringBack}>Undo</Button>{/if}
+    {:else if undo}Taken out. <Button small icon="undo" onclick={bringBack}>Undo</Button>
+    {:else if waits && !wish}It waits now, under “What is planned”.{/if}
   </p>
 
   <SurpriseMe {playing} {allOver} />
@@ -173,8 +186,8 @@
       </p>
     {/if}
     <div>
-      {#each events as piece, at (piece.id)}
-        <Row title={isSecret(piece) ? `A surprise (${at + 1})` : titleOf(piece) || "Without a name"} line={line(piece)}>
+      {#each events as piece (piece.id)}
+        <Row title={isSecret(piece) ? surpriseName(numbers.get(piece.id)) : titleOf(piece) || "Without a name"} line={line(piece)}>
           <div class="in">
             {#if isSecret(piece)}
               <p>It is marked as a spoiler, to be found out by playing.</p>
@@ -190,7 +203,7 @@
                   </Button>
                 {/each}
                 <Button small onclick={() => set(piece, { ended: { outcome: null } })}>It is over</Button>
-              {:else}
+              {:else if !isOut(piece)}
                 {#if hasNothingToSay(piece)}<p>It can’t come out, because the secret is gone or no AI may read it.</p>
                 {:else if missing(piece)}<p>It waits until {missing(piece)} is there.</p>{/if}
                 <Button small disabled={!newest || hasNothingToSay(piece) || !!missing(piece)} onclick={() => set(piece, "started")}>Begin now</Button>

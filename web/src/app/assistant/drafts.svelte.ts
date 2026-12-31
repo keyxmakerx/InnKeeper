@@ -14,6 +14,7 @@ import { newPersona } from "../characters/personas";
 import { isPersonality } from "../characters/traits";
 import { whyNot } from "../characters/story/words";
 import { besideCast } from "../chat/begin";
+import { surpriseName } from "../chat/encounters";
 import { inTurnFor } from "../chat/one-by-one";
 import { Story } from "../chat/story.svelte";
 import type { Data } from "../data";
@@ -331,6 +332,8 @@ export class Drafts {
     private readonly loreStaysOut: (draft: Draft) => Promise<void> = async () => {},
     /** Stories, scenes and people that use a lorebook. */
     private readonly usersOf: (book: string) => Promise<readonly string[]> = async () => [],
+    /** The number of a covered event in its lorebook. */
+    private readonly surpriseNumber: (id: string) => number | undefined = () => undefined,
   ) {}
 
   /** Once all that was pressed until now is saved. */
@@ -366,7 +369,7 @@ export class Drafts {
   }
   /** What the screen calls it. */
   nameOf(thing: Pick<Thing, "id" | "name" | "content">): string {
-    return this.isCovered(thing) ? "A surprise" : thing.name;
+    return this.isCovered(thing) ? surpriseName(this.surpriseNumber(thing.id)) : thing.name;
   }
 
   byRef(ref: string): Draft | undefined {
