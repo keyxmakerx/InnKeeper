@@ -14,6 +14,9 @@ test("every address leads to its own screen", () => {
   expect(screenAt(address.map(story))).toEqual({ name: "map", story });
   expect(screenAt(address.map(story, "write"))).toEqual({ name: "map", story, from: "write" });
   expect(screenAt(address.map(story, story))).toEqual({ name: "map", story, map: story });
+  expect(screenAt(address.mindmap(story))).toEqual({ name: "mindmap", of: story });
+  expect(screenAt(address.mindmap(story, story))).toEqual({ name: "mindmap", of: story, middle: story });
+  expect(screenAt(`${address.mindmap(story)}/Greywether`)).toEqual({ name: "missing" });
   expect(screenAt(address.libraryMaps)).toEqual({ name: "library", page: { at: "browse", only: "maps" } });
   expect(screenAt(address.libraryPublishMap(story, story))).toEqual({
     name: "library",

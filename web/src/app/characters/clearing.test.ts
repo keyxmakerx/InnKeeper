@@ -129,6 +129,17 @@ test("a lorebook that somebody else has too stays", async () => {
   expect(store.items.has(book.id)).toBe(true);
 });
 
+test("the window can say that a name stays in the connections of somebody who stays", async () => {
+  const { data, who, content, store } = await inn();
+  const going: Going = { id: who.Pim.character, name: "Pim", what: "character" };
+  expect((await planFor(data, [going])).named).toBe(false);
+  const marta = content<Piece>(who.Marta.character);
+  const ties = [{ id: crypto.randomUUID(), to: going.id, name: "Pim", what: "sister", line: "", reader: "everyone" as const }];
+  await store.saveAll([{ id: marta.id, collection: "character", content: { ...marta, ties } }]);
+  expect((await planFor(data, [going])).named).toBe(true);
+  expect((await planFor(data, [going, { ...going, id: marta.id }])).named).toBe(false);
+});
+
 test("while something does not open, nobody is offered", async () => {
   const { data, going, store } = await inn(false);
   const closed = { id: crypto.randomUUID(), collection: "chat", parent: null, synced: true, state: "damaged" } as unknown as Item;

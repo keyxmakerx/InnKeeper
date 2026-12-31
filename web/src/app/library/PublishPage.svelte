@@ -68,6 +68,7 @@
   } from "./publish";
   import { readable } from "../characters/filled-in";
   import { thingsWaiting } from "../chat/waiting";
+  import TieTicks from "../characters/TieTicks.svelte";
   import StoryView from "./StoryView.svelte";
   import { isAbove, whyNotPublished } from "./words";
 
@@ -229,6 +230,9 @@
   let summary = $state("");
   let tags = $state<string[]>([]);
   let books = $state<string[]>([]);
+  /** Ties that go along though whom they lead to does not, and those that could. */
+  let ties = $state<string[]>([]);
+  let others = $state.raw<Draft["tiesLeftOut"]>([]);
   let note = $state("");
   let ages = $state<Record<number, number>>({});
   /** Names that give way to whoever plays, and finds that may stay. */
@@ -265,6 +269,8 @@
     made = undefined;
     sure = false;
     const offered = booksOf(next, owned.all).map(({ book }) => book.id);
+    ties = [];
+    others = first.tiesLeftOut;
     books = (link?.books ?? []).filter((id) => offered.includes(id));
     creator = before?.entry.creator.id ?? (mine?.creators.length === 1 ? mine.creators[0]!.id : "");
     if (before) {
@@ -281,7 +287,7 @@
   /** The fields as `choose` left them, to tell whether the person has changed one since. */
   let asChosen = "";
   const fields = () =>
-    JSON.stringify([painting, creator, level, themes, adults, name, summary, tags, books, note, ages, without, left]);
+    JSON.stringify([painting, creator, level, themes, adults, name, summary, tags, books, ties, note, ages, without, left]);
   askBeforeLeaving(() => source !== undefined && sent === undefined && fields() !== asChosen);
 
   const unread = $derived(own ? unreadIn(own, owned.all, books) : []);
@@ -341,7 +347,7 @@
   $effect(() => {
     if (!own) return;
     // Everything that the readable copy is made from.
-    void [mineChanged, owned.all, own, withCard, painting, books.length, name, summary, tags, without.length, JSON.stringify(ages)];
+    void [mineChanged, owned.all, own, withCard, painting, books.length, ties.length, name, summary, tags, without.length, JSON.stringify(ages)];
     current = false;
     const run = ++runs;
     const wait = setTimeout(() => void untrack(() => make(run)), untrack(() => made) ? 350 : 0);
@@ -381,7 +387,9 @@
     if (!own) return;
     problem = "";
     try {
-      const next = draft(own, owned.all, books, changedWords(), link?.numbers);
+      const next = draft(own, owned.all, books, changedWords(), link?.numbers, ties);
+      // Those that are ticked keep their row, to be taken out again.
+      others = [...next.tiesLeftOut, ...others.filter(({ id }) => ties.includes(id))].toSorted((a, b) => a.label.localeCompare(b.label));
       // Whoever said that they looked, saw something else.
       const card = await withPicture(next);
       if (run !== runs || gone) return;
@@ -1064,6 +1072,7 @@
           />
         </div>
       {/each}
+      {#if others.length && !isMap}<div class="own"><TieTicks ties={others} bind:ticked={ties} /></div>{/if}
       {#if made && isMap}
         <Row
           icon="lock"
@@ -1081,7 +1090,7 @@
             </p>
           {/if}
           {#if made.leftOut.length}<p>Texts for no AI: <Shown text={made.leftOut.join(", ")} /></p>{/if}
-          {#if made.tiesLeftOut.length}<p>Connections to somebody who doesn’t come along: <Shown text={made.tiesLeftOut.join("; ")} /></p>{/if}
+          {#if made.tiesLeftOut.length}<p>Connections to somebody who doesn’t come along: <Shown text={made.tiesLeftOut.map(({ label }) => label).join("; ")} /></p>{/if}
         </Row>
       {:else if made && (made.leftOut.length || made.tiesLeftOut.length || begins || hasNote || waiting)}
         {const kept = $derived([
@@ -1095,7 +1104,7 @@
         ])}
         <Row icon="lock" title="Stays with you" line={kept.filter(Boolean).join(", ")}>
           {#if made.leftOut.length}<p>Texts for no AI: <Shown text={made.leftOut.join(", ")} /></p>{/if}
-          {#if made.tiesLeftOut.length}<p>Connections to somebody who doesn’t come along: <Shown text={made.tiesLeftOut.join("; ")} /></p>{/if}
+          {#if made.tiesLeftOut.length}<p>Connections to somebody who doesn’t come along: <Shown text={made.tiesLeftOut.map(({ label }) => label).join("; ")} /></p>{/if}
           {#if begins}
             <p>What characters begin a new story with in the Ledger, and their outfits.</p>
           {/if}

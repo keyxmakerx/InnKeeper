@@ -87,6 +87,7 @@
     followed: Followed,
     library: Library,
     map: StoryMap,
+    mindmap: MindMap,
     services: Services,
     share: Share,
     together: Together,
@@ -134,6 +135,7 @@
     joined: "Story",
     seat: "Story",
     map: "Map",
+    mindmap: "Mind map",
     changed: "Changed in two places",
     collection: "Yours",
     somebody: "Somebody new",
@@ -155,7 +157,10 @@
   const arrived = $derived(asked || (Followed !== undefined && isFollowed()));
   const seated = $derived(Seat !== undefined && screen.name === "seat" && !arrived);
   const playing = $derived((Play !== undefined && screen.name === "play" && !arrived) || seated);
-  const mapping = $derived(StoryMap !== undefined && screen.name === "map" && !arrived);
+  /** A map of the places, or of who belongs to whom. */
+  const mapping = $derived(
+    ((StoryMap !== undefined && screen.name === "map") || (MindMap !== undefined && screen.name === "mindmap")) && !arrived,
+  );
   const writing = $derived(Write !== undefined && screen.name === "write" && !arrived);
   /** It uses the whole window, and says itself what stands in the way of saving. */
   const full = $derived(playing || writing || mapping);
@@ -170,6 +175,7 @@
     if (screen.name === "somebody" || screen.name === "change" || screen.name === "likes") return "collection";
     if (screen.name === "worth" && screen.story) return "start";
     if (screen.name === "share") return screen.what === "story" ? "start" : "collection";
+    if (screen.name === "mindmap") return played ? "start" : "collection";
     const inStories = ["begin", "new", "bring", "changed", "together", "joined"].includes(screen.name);
     if (full || inStories) return "start";
     return ["security", "services", "taste", "tired", "levels", "worth"].includes(screen.name) ? "settings" : screen.name;
@@ -188,7 +194,8 @@
     // A private link or an invitation that was followed takes the whole page anyway.
     if (!leaving.moved(arrived)) return;
     screen = screenAt(location.hash);
-    const isOver = screen.name === "map" && screen.story === played;
+    const isOver =
+      (screen.name === "map" && screen.story === played) || (screen.name === "mindmap" && screen.of === played);
     if (!isOver) played = screen.name === "play" ? screen.story : undefined;
     // A link that was just followed has left the address empty.
     if (location.hash) {
@@ -268,16 +275,20 @@
     {#key screen.place}<Seat {...inside} place={screen.place} map={screen.map} />{/key}
   {:else if screen.name === "write" && Write}
     {#key screen.story}<Write {...inside} story={screen.story} piece={screen.piece} />{/key}
-  {:else if (screen.name === "play" || screen.name === "map") && Play && StoryMap}
+  {:else if (screen.name === "play" || screen.name === "map" || screen.name === "mindmap") && Play && StoryMap}
     {#if played}
       {#key played}
-        <div class="played" hidden={screen.name === "map"}>
-          <Play {...inside} story={played} under={screen.name === "map"} />
+        <div class="played" hidden={screen.name !== "play"}>
+          <Play {...inside} story={played} under={screen.name !== "play"} />
         </div>
       {/key}
     {/if}
     {#if screen.name === "map"}
       {#key screen.story}<StoryMap {...inside} story={screen.story} from={screen.from} map={screen.map} />{/key}
+    {:else if screen.name === "mindmap" && MindMap}
+      {#key `${screen.of} ${screen.middle}`}
+        <MindMap {...inside} of={screen.of} {...(screen.middle && { middle: screen.middle })} playing={played === screen.of} />
+      {/key}
     {/if}
   {:else}
     <div class="missing">
@@ -291,7 +302,7 @@
     {#if inside && LastStory && !full && !arrived && current !== "start"}<LastStory {...inside} />{/if}
   {/snippet}
   {#snippet helper()}
-    {#if data}<Keeper {data} {screen} {has} unseen={playing} lone={mapping} />{/if}
+    {#if data}<Keeper {data} {screen} {has} unseen={playing} lone={mapping && screen.name === "map"} />{/if}
   {/snippet}
 </Frame>
 <Dialog title="Leave this page?" open={!!leaving.asking} onclose={() => leaving.stay()}>
