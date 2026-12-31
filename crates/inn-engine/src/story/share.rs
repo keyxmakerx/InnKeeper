@@ -58,7 +58,7 @@ pub struct Shared {
     pub share: Share,
     /// The private pictures to redraw and add, in the order of their numbers.
     pub pictures: Vec<Uuid>,
-    /// Sections that stay behind because no AI may read them. The screen says so.
+    /// Sections and ties that stay behind because no AI may read them. The screen says so.
     pub left_out: Vec<Uuid>,
     /// See [`Published::ties_left_out`](super::Published::ties_left_out).
     pub ties_left_out: Vec<Uuid>,
@@ -105,10 +105,18 @@ pub(crate) fn hidden(sections: &[Section]) -> impl Iterator<Item = Uuid> {
     nobodys.map(|section| section.id)
 }
 
+pub(super) fn hidden_ties(piece: &Piece) -> impl Iterator<Item = Uuid> {
+    let nobodys = piece.ties.iter().filter(|tie| tie.reader == Reader::Nobody);
+    nobodys.map(|tie| tie.id)
+}
+
+/// Sections and ties that stay behind because no AI may read them.
 pub(crate) fn for_no_ai<'a>(
     pieces: impl IntoIterator<Item = &'a Piece>,
 ) -> impl Iterator<Item = Uuid> {
-    pieces.into_iter().flat_map(|piece| hidden(&piece.sections))
+    pieces
+        .into_iter()
+        .flat_map(|piece| hidden(&piece.sections).chain(hidden_ties(piece)))
 }
 
 /// A share of a whole story. Its settings for characters and lore become their

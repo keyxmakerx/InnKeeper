@@ -7,7 +7,7 @@ export type ExportedBook = { lorebook: Lorebook,
  */
 only_here: Array<string>, 
 /**
- * Sections that are not in the file at all. The screen says this too.
+ * Sections and ties for no AI that are not in the file at all. The screen says this too.
  */
 left_out: Array<string>, 
 /**

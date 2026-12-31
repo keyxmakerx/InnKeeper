@@ -85,7 +85,7 @@ pub use taste::{
     DueTaste, TasteKind, TasteLine, TasteOffer, ask_about_taste, read_about_taste, taste_due,
     taste_offers,
 };
-pub use ties::{WHOEVER_PLAYS, leads_to_whoever_plays};
+pub use ties::{Home, LIVES_HERE, WHOEVER_PLAYS, home_of, leads_to_whoever_plays};
 pub use together::{
     Arrived, Behind, Ids, Opened, SecretNotes, SharedMessage, TogetherError, ViewedStory, Views,
     Went, cast_of, met_in, persona_to_send, shared_messages, shared_story, stamps_to_hear,

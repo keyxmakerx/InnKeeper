@@ -31,7 +31,7 @@ pub struct Prepared {
     pub pictures: Vec<Uuid>,
     /// Keep them with the user's encrypted data, for the next revision.
     pub numbers: Numbers,
-    /// Sections that stay behind because no AI may read them.
+    /// Sections and ties that stay behind because no AI may read them.
     pub left_out: Vec<Uuid>,
     /// Ties to somebody who is not in the item. They stay behind unless they are ticked.
     pub ties_left_out: Vec<Uuid>,

@@ -50,6 +50,19 @@ pub fn built_in_kind(kind: &str) -> Answer {
     write(&story::built_in_kind(read::<BuiltInKind>(kind)?))
 }
 
+/// Where somebody lives, or null. `homes` are those on the map of the story, if it is
+/// asked for one, and `pieces` what it holds.
+#[wasm_bindgen(js_name = homeOf)]
+pub fn home_of(piece: &str, homes: &str, pieces: &str) -> Answer {
+    let pieces: Vec<Piece> = read(pieces)?;
+    let pieces: Vec<&Piece> = pieces.iter().collect();
+    write(&story::home_of(
+        &read(piece)?,
+        &read::<Vec<_>>(homes)?,
+        &pieces,
+    ))
+}
+
 /// The moods that the AI is told how to show.
 #[wasm_bindgen(js_name = moodList)]
 pub fn mood_list() -> Answer {

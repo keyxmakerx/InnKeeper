@@ -13,6 +13,7 @@ use uuid::Uuid;
 
 use super::kept::{Carried, EXTENSION, Field, Kept, same, take_text, to_map};
 use super::renew_ids;
+use super::share::hidden_ties;
 use super::ties::going_along;
 use crate::{Entry, Lorebook, decorators, lenient};
 
@@ -107,7 +108,7 @@ pub struct ExportedBook {
     pub lorebook: Lorebook,
     /// Sections and ties that only InnKeeper will find in the file. The screen says so.
     pub only_here: Vec<Uuid>,
-    /// Sections that are not in the file at all. The screen says this too.
+    /// Sections and ties for no AI that are not in the file at all. The screen says this too.
     pub left_out: Vec<Uuid>,
     /// Ties to somebody who is not in the file, which are not in it either.
     pub ties_left_out: Vec<Uuid>,
@@ -160,7 +161,11 @@ impl<'a> InFile<'a> {
     /// The piece without its sections for nobody and its ties to somebody else.
     pub fn shareable(&mut self, piece: &Piece) -> Piece {
         let mut piece = piece.clone();
-        piece.ties = going_along(&piece, &self.pieces, self.include, &mut self.ties_left_out);
+        let include = self.include;
+        let kept = hidden_ties(&piece).filter(|tie| !include.contains(tie));
+        self.left_out.extend(kept);
+        let (there, others) = (&self.pieces, &mut self.ties_left_out);
+        piece.ties = going_along(&piece, there, include, include, others);
         piece.sections.retain(|section| {
             let stays = section.reader != Reader::Nobody || self.include.contains(&section.id);
             if !stays {

@@ -236,22 +236,23 @@
     }
   }
 
+  const allPieces = $derived(
+    all ? [...[...all.pieces, ...all.cast].map(({ piece }) => piece), ...all.books.flatMap((one) => one.pieces)] : [],
+  );
   /** The titles of what stays behind. */
   const leftOut = $derived.by(() => {
-    if (!all || !shared) return [];
+    if (!shared) return [];
     const ids = new Set(shared.left_out);
-    const pieces = [...all.pieces, ...all.cast].map(({ piece }) => piece);
-    const lore = all.books.flatMap((one) => one.pieces);
-    return [
-      ...(story?.sections ?? []).map((one) => ({ ...one, of: "" })),
-      ...[...pieces, ...lore].flatMap((one) => one.sections.map((s) => ({ ...s, of: one.name }))),
-    ].flatMap(({ id, title, of }) => (ids.has(id) ? [[title || "Untitled", of].filter(Boolean).join(", ")] : []));
+    const sections = [
+      ...(story?.sections ?? []).map(({ id, title }) => ({ id, title, of: "" })),
+      ...allPieces.flatMap((one) => one.sections.map(({ id, title }) => ({ id, title, of: one.name }))),
+    ];
+    const titles = sections.flatMap(({ id, title, of }) =>
+      ids.has(id) ? [[title || "Untitled", of].filter(Boolean).join(", ")] : [],
+    );
+    return [...titles, ...tiesOf(allPieces, shared.left_out)];
   });
-  const tiesLeftOut = $derived(
-    all && shared
-      ? tiesOf([...[...all.pieces, ...all.cast].map(({ piece }) => piece), ...all.books.flatMap((one) => one.pieces)], shared.ties_left_out)
-      : [],
-  );
+  const tiesLeftOut = $derived(shared ? tiesOf(allPieces, shared.ties_left_out) : []);
   /** Someone in the copy has a starting page in the Ledger, which no copy takes along. */
   const beginWith = $derived(
     [...(all?.pieces ?? []), ...(all?.cast ?? [])].some(
@@ -499,7 +500,7 @@
             </Notice>
           {/if}
           {#if leftOut.length}
-            <Notice title="These notes of yours stay behind, because no AI reads them">
+            <Notice title="These of yours stay behind, because no AI reads them">
               <ul class="dots">{#each leftOut as one}<li><Shown text={one} /></li>{/each}</ul>
             </Notice>
           {/if}

@@ -290,7 +290,7 @@ impl Publisher<'_> {
     }
 
     fn ties(&mut self, piece: &Piece) -> Result<Vec<PublicTie>, PublishError> {
-        let going = going_along(piece, &self.pieces, self.ties, &mut self.ties_left_out);
+        let going = going_along(piece, &self.pieces, self.ties, &[], &mut self.ties_left_out);
         let mut public = Vec::new();
         for tie in &going {
             let Tie {
@@ -575,7 +575,6 @@ fn texts(all: &[Private<String>]) -> Vec<Private<String>> {
     all.iter().map(text).collect()
 }
 
-/// Whether it goes into the item at all.
 fn public_reader(reader: Reader) -> Option<PublicReader> {
     Some(match reader {
         Reader::Everyone => PublicReader::Everyone,
@@ -585,6 +584,7 @@ fn public_reader(reader: Reader) -> Option<PublicReader> {
     })
 }
 
+/// Whether it goes into the item at all.
 fn is_public(section: &&Section) -> bool {
     section.reader != Reader::Nobody
 }
@@ -825,6 +825,8 @@ mod tests {
             [example.lore[0].name.expose().as_str(), WHOEVER_PLAYS]
         );
         made.story.check(false, made.pictures.len()).unwrap();
+        // What stays because no AI may read it is named with the sections.
+        assert!(super::super::share::for_no_ai(&example.cast).any(|one| one == id(105)));
 
         let mut last = 500;
         let copied = copy_story(&made.story, "", &[], &mut || {

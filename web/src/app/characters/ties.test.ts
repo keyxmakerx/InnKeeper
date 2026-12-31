@@ -46,3 +46,12 @@ test("a file holds only the ties that the person leaves in", () => {
   expect([all.tiesLeftOut, all.onlyHere]).toEqual([[TOBIAS], [GUEST]]);
   expect(writeCharacter(without(vera, [GUEST]), undefined, [TOBIAS]).onlyHere).toEqual([TOBIAS]);
 });
+
+test("a tie for no AI is named wherever it stays behind, and a file can hold it", () => {
+  const hidden: Piece = { ...vera, ties: [{ ...tie, id: OTHER, name: "{{user}}", what: "her last hope", reader: "nobody" }] };
+  const made = prepareItem({ character: hidden }, [], [], []);
+  expect(JSON.stringify(made.story)).not.toContain("last hope");
+  expect(tiesOf([hidden], made.left_out)).toEqual(["Vera: {{user}}, her last hope"]);
+  expect(writeCharacter(hidden, undefined, []).leftOut).toEqual([OTHER]);
+  expect(writeCharacter(hidden, undefined, [OTHER])).toMatchObject({ leftOut: [], onlyHere: [OTHER] });
+});

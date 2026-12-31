@@ -16,7 +16,7 @@ pictures: Array<string>,
  */
 numbers: Numbers, 
 /**
- * Sections that stay behind because no AI may read them.
+ * Sections and ties that stay behind because no AI may read them.
  */
 left_out: Array<string>, 
 /**

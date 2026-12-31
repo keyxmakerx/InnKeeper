@@ -28,7 +28,7 @@ pub struct ExportedCard {
     pub card: Card,
     /// Sections and ties that only InnKeeper will find in the file. The screen says so.
     pub only_here: Vec<Uuid>,
-    /// Sections that are not in the file at all. The screen says this too.
+    /// Sections and ties for no AI that are not in the file at all. The screen says this too.
     pub left_out: Vec<Uuid>,
     /// Ties to somebody who is not in the file, which are not in it either.
     pub ties_left_out: Vec<Uuid>,
@@ -656,6 +656,19 @@ mod tests {
         let ticked = import(&export_with(&character, &[id(102)]).card);
         assert_eq!(ticked.piece.ties[1].to, None);
         assert_eq!(ticked.piece.ties[1].name.expose(), "PRIVATE");
+
+        // One for no AI is named like a section for no AI, and goes along only if picked.
+        character.piece.ties = vec![inn_protocol::Tie {
+            reader: Reader::Nobody,
+            ..tie(104, Some(2), "Quay", "PRIVATE")
+        }];
+        let exported = export(&character);
+        assert_eq!(
+            (exported.left_out, exported.ties_left_out),
+            (vec![id(104)], vec![])
+        );
+        let picked = import(&export_with(&character, &[id(104)]).card);
+        assert_eq!(picked.piece.ties[0].line.expose(), "PRIVATE");
 
         // Alone in the file, only a tie tells that this is more than a plain card.
         let mut plain = piece(1, "Wren");

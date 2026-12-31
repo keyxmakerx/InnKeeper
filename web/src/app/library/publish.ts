@@ -13,6 +13,7 @@ import type { Piece } from "../../protocol/Piece";
 import type { Publish } from "../../protocol/Publish";
 import type { Published } from "../../protocol/Published";
 import type { PublicStory } from "../../protocol/PublicStory";
+import type { PublicTie } from "../../protocol/PublicTie";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Scene } from "../../protocol/Scene";
 import type { Trait } from "../../protocol/Trait";
@@ -193,7 +194,7 @@ export interface Draft {
   /** The private pictures, by their numbers in the story. */
   pictures: string[];
   numbers: Numbers;
-  /** Titles of sections that stay behind, because no AI may read them. */
+  /** Titles of sections, and ties, that stay behind, because no AI may read them. */
   leftOut: string[];
   /** Who the ties lead to that stay behind, because these are not in the item. */
   tiesLeftOut: string[];
@@ -225,6 +226,13 @@ export function replaceNames(at: object, names: readonly string[]): void {
         one.name = names.reduce(withPlayer, one.name);
         one.text = names.reduce(withPlayer, one.text);
       }
+    } else if (key === "ties") {
+      for (const one of value as PublicTie[]) {
+        one.what = names.reduce(withPlayer, one.what);
+        one.line = names.reduce(withPlayer, one.line);
+        // A tie leads to whoever plays, or to somebody else whose name only holds it.
+        if (one.to === null && names.includes(one.name.trim())) one.name = "{{user}}";
+      }
     } else if (typeof value === "object" && value) replaceNames(value, names);
   }
 }
@@ -246,6 +254,14 @@ function nameWithin({ body, books }: PublicStory) {
   const { name, maps } = body.map;
   if (maps[0]) maps[0].name ||= mapName(name);
   for (const book of books) book.name ||= name;
+}
+
+/** The front may have another name in the library than the person's own has. */
+function nameTies(story: PublicStory) {
+  const names = new Map(piecesOf(story).map(({ number, name }) => [number, name]));
+  for (const { ties = [] } of piecesOf(story)) {
+    for (const tie of ties) if (tie.to !== null) tie.name = names.get(tie.to) ?? tie.name;
+  }
 }
 
 /** The readable copy, before anything is sent. Throws an `EngineError`. */
@@ -276,6 +292,7 @@ export function draft(
   const { ages = {}, without = [], ...front } = words;
   Object.assign(frontOf(story), front);
   if (own.kind === "map") nameWithin(story);
+  nameTies(story);
   for (const piece of piecesOf(story)) piece.age = ages[piece.number] ?? piece.age;
   if (without.length) replaceNames(story, without);
   const sections = [
@@ -288,12 +305,18 @@ export function draft(
     ...books.flatMap(({ pieces }) => pieces.flatMap(({ sections }) => sections)),
   ];
   const left = new Set(made.left_out);
+  const people = [
+    ...(own.kind === "character" ? [own.content] : []),
+    ...(own.kind === "map" ? piecesIn(own.content) : []),
+    ...cast,
+    ...books.flatMap(({ pieces }) => pieces),
+  ];
   return {
     story,
     pictures: made.pictures,
     numbers: made.numbers,
-    leftOut: sections.flatMap(({ id, title }) => (left.has(id) ? [title || "Untitled"] : [])),
-    tiesLeftOut: tiesOf([...(own.kind === "character" ? [own.content] : []), ...cast, ...books.flatMap(({ pieces }) => pieces)], made.ties_left_out),
+    leftOut: [...sections.flatMap(({ id, title }) => (left.has(id) ? [title || "Untitled"] : [])), ...tiesOf(people, made.left_out)],
+    tiesLeftOut: tiesOf(people, made.ties_left_out),
     tagsLeftOut: words.tags ? [] : made.tags_left_out,
     beside,
   };

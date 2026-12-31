@@ -110,6 +110,15 @@
     ),
   );
 
+  /** All that a ticked tie gives away beside its name, by its id. */
+  const saying = $derived(
+    new Map(
+      [...(piece ? [piece] : []), ...(book?.pieces ?? [])].flatMap(({ ties = [] }) =>
+        ties.map(({ id, line, reader }) => [id, [line, readerNames[reader]].filter(Boolean).join(" · ")] as const),
+      ),
+    ),
+  );
+
   const change = (list: string[], section: string, add: boolean) =>
     add ? [...list, section] : list.filter((one) => one !== section);
 
@@ -233,6 +242,7 @@
         <Switch
           look="box"
           label="Put in: {titles.get(section) ?? 'a note'}"
+          hint={saying.get(section)}
           bind:checked={() => include.includes(section), (on) => (include = change(include, section, on))}
         />
       {/each}
@@ -243,6 +253,7 @@
         <Switch
           look="box"
           label="Put in: {titles.get(tie) ?? 'a connection'}"
+          hint={saying.get(tie)}
           bind:checked={() => include.includes(tie), (on) => (include = change(include, tie, on))}
         />
       {/each}
@@ -253,6 +264,7 @@
         <Switch
           look="box"
           label="Put in: {titles.get(section) ?? 'a section'}"
+          hint={saying.get(section)}
           bind:checked={
             () => !exclude.includes(section), (on) => (exclude = change(exclude, section, !on))
           }

@@ -162,3 +162,17 @@ test("everyone who needs an adult age is asked about", () => {
   story.books[0]!.pieces[0]!.age = null;
   expect(names()).toEqual(["Wren"]);
 });
+
+test("a tie that only its character knows, or to somebody hidden, is a secret in a scene", () => {
+  const tie = { to: null, name: "Tobias", what: "sister", line: "He does not know.", reader: "character" as const };
+  const lines = (story: ReturnType<typeof full>) => partsOf(story).flatMap((part) => part.lines);
+  const scene = full();
+  if (typeof scene.body === "string" || !("scene" in scene.body)) throw new Error("a scene");
+  const own = scene.body.scene.cast[0]!.piece;
+  own.ties!.push(tie);
+  const secretOf = (story: ReturnType<typeof full>, label: string) => lines(story).find((one) => one.label === label)?.secret;
+  expect(secretOf(scene, "Tobias, brother")).toBe(false);
+  expect(secretOf(scene, "Tobias, sister")).toBe(true);
+  expect(secretOf(scene, "The flood, saw it come")).toBe(true);
+  expect(secretOf({ body: { character: { ...own, links: [], ties: [tie] } }, kinds: [], books: [] }, "Tobias, sister")).toBe(false);
+});

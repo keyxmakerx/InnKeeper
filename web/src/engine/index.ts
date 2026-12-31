@@ -29,6 +29,8 @@ import type { DirectorQuestion } from "./types/DirectorQuestion";
 import type { BuiltInStart } from "./types/BuiltInStart";
 import type { ExportedBook } from "./types/ExportedBook";
 import type { ExportedCard } from "./types/ExportedCard";
+import type { Home } from "./types/Home";
+import type { MapHome } from "../protocol/MapHome";
 import type { ImportedBook } from "./types/ImportedBook";
 import type { ImportedCharacter } from "./types/ImportedCharacter";
 import type { Copied } from "./types/Copied";
@@ -595,6 +597,13 @@ export const openKind = (saved: unknown) => answer<Kind>(() => core.openKind(jso
 /** How a built-in kind looks and what a new piece of it starts with. */
 export const builtInKind = (kind: BuiltInKind) =>
   answer<BuiltInStart>(() => core.builtInKind(json(kind)));
+
+/**
+ * Where somebody lives, by their connections. In a story its map counts first, so give
+ * the usual places there as `homes`.
+ */
+export const homeOf = (piece: Piece, homes: readonly MapHome[], pieces: readonly Piece[]) =>
+  answer<Home | null>(() => core.homeOf(json(piece), json(homes), json(pieces)));
 
 /** A new piece without a name. `kinds` are the user's own. */
 export const newPiece = (kind: KindRef, kinds: readonly Kind[]) =>

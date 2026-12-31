@@ -12,7 +12,7 @@ share: Share,
  */
 pictures: Array<string>, 
 /**
- * Sections that stay behind because no AI may read them. The screen says so.
+ * Sections and ties that stay behind because no AI may read them. The screen says so.
  */
 left_out: Array<string>, 
 /**
