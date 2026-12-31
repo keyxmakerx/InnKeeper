@@ -294,17 +294,23 @@ test("the time is the server's, and without an answer there is none", async () =
   phone = await Device.open(person, phone.storage);
   phone.network = offline;
   await away(phone.data, [book]);
+  let ahead = 5 * 3_600_000;
   phone.network = async (send) => {
     const answer = await send();
     const headers = new Headers(answer.headers);
-    headers.set("date", "Fri, 01 Jan 2100 00:00:00 GMT");
+    headers.set("date", new Date(Date.now() + ahead).toUTCString());
     return new Response(answer.status === 204 ? null : await answer.arrayBuffer(), { status: answer.status, headers });
   };
   await phone.data.sync();
   await away(phone.data, [vera]);
   const at = new Map((await phone.data.lying()).map(({ trash }) => [trash.things[0]!.id, trash.at]));
   expect(at.get(book)).toBeNull();
-  expect(new Date(at.get(vera)!).getUTCFullYear()).toBe(2100);
+  expect(at.get(vera)! - Date.now()).toBeGreaterThan(4 * 3_600_000);
+  // More than a day apart, one of the two clocks is wrong, and nobody can say which.
+  for (ahead of [400 * 86_400_000, -400 * 86_400_000]) {
+    await phone.data.sync();
+    expect(phone.data.serverNow()).toBeNull();
+  }
 });
 
 test("what was changed since is known, on this device or by an older version elsewhere", async () => {

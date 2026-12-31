@@ -467,6 +467,7 @@
     <Button small onclick={() => (picking = true)}>Choose several</Button>
   {/if}
   <Button small icon="share" onclick={() => (links = true)}>Private links</Button>
+  <Button small icon="remove" href={address.trash}>Trash can</Button>
   </div>
 
   {#if bare}

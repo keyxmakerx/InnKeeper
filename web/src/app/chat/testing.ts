@@ -57,6 +57,8 @@ export function pretendData() {
       tell(saved);
       return saved.map(({ id }) => id);
     },
+    /** Nothing lies in the trash can of a test that does not say so. */
+    lying: async () => [],
     remove: async (id: string) => {
       const item = items.get(id);
       items.delete(id);

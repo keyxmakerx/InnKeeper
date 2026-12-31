@@ -693,11 +693,11 @@ export class Desk {
     // The same whatever is in it: not how many, not which, and not that there was nothing.
     if (isGroup) {
       if (card) this.clearing = card;
-      return { note: "The person sees a card with what the app found, or that there is nothing. You are not told which. Nothing is deleted yet.", ...(problems.length ? { problems } : {}) };
+      return { note: "The person sees a card with what the app found, or that there is nothing. You are not told which. Nothing is deleted yet. What they delete waits in the trash can for 30 days.", ...(problems.length ? { problems } : {}) };
     }
     if (!card) return { problem: ["No card was shown.", ...problems].join(" ") };
     this.clearing = card;
-    return { note: "The person sees the card and decides. Nothing is deleted yet.", ...(problems.length ? { problems } : {}) };
+    return { note: "The person sees the card and decides. Nothing is deleted yet. What they delete waits in the trash can for 30 days.", ...(problems.length ? { problems } : {}) };
   }
 
   /**

@@ -10,11 +10,12 @@ import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import { peopleOf, sourcesOf } from "../chat/sources";
 import { ApiError, type Data, type Draft, type Item } from "../data";
 import { leaveScenes } from "./cast";
+import { isNeededThere, isOriginal } from "./trash/lying";
 import { mayUseMore, whatStoriesUse } from "./using";
 
 type Store = Pick<
   Data,
-  "get" | "list" | "saveAll" | "sync" | "loadPicture" | "savePicture" | "remove"
+  "get" | "list" | "saveAll" | "sync" | "loadPicture" | "savePicture" | "remove" | "lying" | "getLying" | "listLying"
 >;
 
 /** A story that does not open here, or not all of it. */
@@ -29,6 +30,9 @@ export class StoriesClosed extends Error {
 
 /** Nothing was deleted, because more kept coming from another device. */
 export class StillArriving extends Error {}
+
+/** A story or scene in the trash can has it. Only the trash can may have it then. */
+export class NeededThere extends Error {}
 
 /** How often it looks again before it gives up. */
 const MOST_ROUNDS = 5;
@@ -51,8 +55,14 @@ export function whyNotRemoved(error: unknown): string {
     const may = error.stories.length === 1 ? "It may use this, and" : "They may use this, and each";
     return `${whichAreClosed(error.stories)} ${may} could not keep a copy of its own. So nothing was deleted.`;
   }
+  if (error instanceof NeededThere) {
+    return "A story or scene in the trash can still needs it, and could not come back whole without it. Let it go into the trash can too, or delete that one for good first.";
+  }
   if (error instanceof StillArriving) {
     return "Your stories are still arriving from another device. So nothing was deleted. Try again in a moment.";
+  }
+  if (error instanceof ApiError && error.code === "storage_full") {
+    return "Your space on this server is full, and the stories that use it need room for a copy of their own. So nothing was deleted. Delete a story first.";
   }
   if (error instanceof EngineError || (error instanceof ApiError && error.code === "too_large")) {
     return "A story that uses it has no room left for a copy of its own. So it was not deleted.";
@@ -74,8 +84,25 @@ export async function removeOriginal(
   id: string,
   losing: readonly string[] = [],
 ): Promise<void> {
+  if (await isNeededThere(data, id)) throw new NeededThere("something in the trash can needs it");
+  await keepCopies(data, id, losing);
+  await data.remove(id);
+  // It is deleted either way. A scene that keeps the empty place says so on its page.
+  await leaveScenes(data, id).catch(() => undefined);
+}
+
+/**
+ * Has every story that uses this keep it as it is, so that the original can go. Those in
+ * `leaving` go too, and need none. It throws as `removeOriginal` does.
+ */
+export async function keepCopies(
+  data: Store,
+  id: string,
+  losing: readonly string[] = [],
+  leaving: ReadonlySet<string> = new Set(),
+): Promise<void> {
   const check = async () => {
-    const closed = (await closedFor(data, id)).filter((story) => !losing.includes(story.id));
+    const closed = (await closedFor(data, id)).filter((story) => !losing.includes(story.id) && !leaving.has(story.id));
     if (closed.length > 0) throw new StoriesClosed(closed);
   };
   const settled = new Set<string>();
@@ -84,12 +111,8 @@ export async function removeOriginal(
     await check();
     // The original may have changed too.
     const going = await goingWith(data, id);
-    const { versions, isNew } = going.length > 0 ? await keepAll(data, going, copies, losing) : NOTHING;
-    if (!isNew && versions.every((one) => settled.has(one.id))) {
-      await data.remove(id);
-      // It is deleted either way. A scene that keeps the empty place says so on its page.
-      return leaveScenes(data, id).catch(() => undefined);
-    }
+    const { versions, isNew } = going.length > 0 ? await keepAll(data, going, copies, losing, leaving) : NOTHING;
+    if (!isNew && versions.every((one) => settled.has(one.id))) return;
     await data.sync();
     for (const version of versions) {
       await keepPicture(data, version, going);
@@ -123,10 +146,11 @@ async function keepAll(
   going: Going[],
   copies: Copies,
   losing: readonly string[],
+  leaving: ReadonlySet<string>,
 ): Promise<Kept> {
   const all: Kept[] = [];
   for (const chat of await data.list<SavedRoleplay>("chat")) {
-    if (chat.state !== "open") continue;
+    if (chat.state !== "open" || leaving.has(chat.id)) continue;
     try {
       all.push(await keepIn(data, openRoleplay(JSON.stringify(chat.content)), going, copies));
     } catch (error) {
@@ -209,8 +233,7 @@ async function keepIn(
   for (const id of remove) await data.remove(id);
   // Those of an earlier try, whose picture may be missing.
   const ids = new Set(used.map(({ piece }) => piece.id));
-  const isKept = (one: OwnPiece) => one.from === null && one.turn === 0 && one.own_picture;
-  const stay = own.filter((one) => ids.has(one.piece) && isKept(one) && !remove.includes(one.id));
+  const stay = own.filter((one) => ids.has(one.piece) && isOriginal(one) && !remove.includes(one.id));
   const savedNow = new Set(save.map(({ id }) => id));
   const versions = [...save, ...stay.filter(({ id }) => !savedNow.has(id))];
   return { versions, isNew: save.length > 0 };

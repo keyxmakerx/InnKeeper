@@ -18,6 +18,7 @@ import type { Change, Conflict, Data, Item } from "../data";
 import { standFor } from "./homes";
 import { Kinds } from "./kinds/kinds.svelte";
 import { removeOriginal } from "./removing";
+import { throwOne } from "./trash/throwing";
 import { whatStoriesUse } from "./using";
 import { merge, same } from "./story/merge";
 
@@ -522,10 +523,11 @@ export abstract class Editing {
     this.change(front ? "front" : `${id}/picture`, this.with(id, { picture }));
   }
 
-  /** Deletes a record for good. Not a step of Undo. See `removeOriginal` for `losing`. */
-  async remove(id: string, losing: readonly string[] = []): Promise<void> {
+  /** Puts a record into the trash can, or deletes it for good. Not a step of Undo. See
+   * `removeOriginal` for `losing`. */
+  async remove(id: string, losing: readonly string[] = [], forGood = false): Promise<void> {
     await this.flush();
-    await removeOriginal(this.data, id, losing);
+    await (forGood ? removeOriginal : throwOne)(this.data, id, losing);
     // A change that could not be saved would bring it back, or lore without its lorebook.
     for (const one of id === this.id ? [...this.dirty] : [id]) {
       this.dirty.delete(one);

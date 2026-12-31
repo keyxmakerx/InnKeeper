@@ -329,7 +329,7 @@ test("a persona says what goes with it, and a story counts its messages", async 
   store.put("persona", { ...newPersona("Robin", "Wet boots."), id, limits: [{ id: crypto.randomUUID(), text: "No storms.", firmness: "never" }], wishes: [wish] } as unknown as Piece);
   const shown = (await card("Delete all of Robin", "robin"))!;
   expect(shown.rows.find((one) => one.id === id)?.uses).toEqual(["the story “Robin's Harbour”"]);
-  expect(shown.rows.find((one) => one.id === id)?.loses).toBe("Its limits stay in that story, and its secret wishes are deleted.");
+  expect(shown.rows.find((one) => one.id === id)?.loses).toBe("Its limits stay in that story, and its secret wishes go with it.");
   expect(shown.rows.find(({ id }) => id === saved.id)).toMatchObject({ what: "story", size: "0 messages" });
 });
 

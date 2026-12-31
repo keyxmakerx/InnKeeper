@@ -15,7 +15,7 @@ import {
   type OldRecords,
   OldVaults,
 } from "./old";
-import { isTrash, Lying, settled, type Trash, without } from "./trash";
+import { isTrash, Lying, settled, type Trash, without, withPlaces } from "./trash";
 
 export type Item<T = unknown> = {
   id: string;
@@ -158,6 +158,7 @@ export interface DataOptions {
   indexedDB?: IDBFactory;
 }
 
+const A_DAY = 86_400_000;
 const SYNC_EVERY_MS = 20_000;
 /** The server takes 200 writes and 8 MB at once. */
 const BATCH_WRITES = 200;
@@ -415,7 +416,7 @@ export class Data {
     { chosen, places, books }: Pick<Trash, "chosen" | "places" | "books">,
     drafts: readonly Draft[] = [],
   ): Promise<void> {
-    const at = this.clock.now();
+    const at = this.serverNow();
     const rows = await this.locally(async () => {
       const hidden = await this.lies.now();
       const things: Trash["things"] = [];
@@ -439,12 +440,49 @@ export class Data {
     const rows = await this.locally(async () => {
       const edits = await this.takenOut(ids, back);
       if (back.size === 0) return [];
-      const all = [...edits, ...drafts];
+      const all = [...(await this.counted(edits, drafts)), ...drafts];
       return this.write(all, all.map((draft) => draft.id ?? crypto.randomUUID()));
     });
     if (rows.length > 0) await this.changed(rows);
     await this.dropEmpty();
     return [...back];
+  }
+
+  /**
+   * Another device put them into a scene when they lay here already. `drafts` are those
+   * scenes without them, and the places are noted, so that they can still go back there.
+   */
+  async leaveLater({ places, books }: Pick<Trash, "places" | "books">, drafts: readonly Draft[]): Promise<void> {
+    const rows = await this.locally(async () => {
+      await this.lies.now();
+      const edits = this.lies.all().flatMap(({ id, trash }): Draft[] => {
+        const has = (one: string) => trash.things.some((thing) => thing.id === one && thing.sum !== 0);
+        const content = withPlaces(trash, places.filter(({ member }) => has(member.piece)), books.filter(({ book }) => has(book)));
+        return content === trash ? [] : [{ id, collection: "settings", content }];
+      });
+      const all = [...edits, ...drafts];
+      return this.write(all, all.map((draft) => draft.id!));
+    });
+    if (rows.length > 0) await this.changed(rows);
+  }
+
+  /** `edits` and the other records of the trash can, so that saving `drafts` does not look
+   * like a change that somebody made to what lies there. Call it inside `locally`. */
+  private async counted(edits: readonly Draft[], drafts: readonly Draft[]): Promise<Draft[]> {
+    const next = new Map<string, number>();
+    for (const { id } of drafts) {
+      // What waits already keeps its version.
+      if (!id || (await this.local.find(id)).pending) continue;
+      const sum = await this.sumOf(id);
+      if (sum > 0) next.set(id, sum);
+    }
+    const edited = new Map(edits.map((one) => [one.id, one.content as Trash]));
+    return this.lies.all().flatMap(({ id, trash }): Draft[] => {
+      const now = edited.get(id) ?? trash;
+      const things = now.things.map((one) => (next.get(one.id) === one.sum ? { ...one, sum: one.sum + 1 } : one));
+      const isSame = now === trash && things.every((one, at) => one === trash.things[at]);
+      return isSame ? [] : [{ id, collection: "settings", content: { ...now, things } }];
+    });
   }
 
   /** The records of the trash can without these. Call it inside `locally`. */
@@ -483,7 +521,14 @@ export class Data {
     await this.lies.now();
     let any = false;
     for (const { id, trash } of this.lies.all()) {
-      const going = trash.things.filter(({ sum }) => sum === 0).map((one) => one.id);
+      // Two devices can have thrown away the same, and one of them deleted it for good.
+      const there = await this.local.findAll(trash.things.map((one) => one.id));
+      const lost = [...there].flatMap(([one, { pending, confirmed }]) => ((pending ?? confirmed)?.blob ? [] : [one]));
+      if (lost.length > 0) {
+        await this.strike(id, new Set(lost));
+        any = true;
+      }
+      const going = trash.things.filter((one) => one.sum === 0 && !lost.includes(one.id)).map((one) => one.id);
       if (going.length === 0) continue;
       const { pending, confirmed } = await this.local.find(id);
       // Without room the server may never take the record. If it never had it, no other
@@ -527,6 +572,39 @@ export class Data {
       for (const one of await this.local.in(collection, id)) sum += place(one).version;
     }
     return sum;
+  }
+
+  /**
+   * What time it is by the server's clock, in milliseconds. Null before its first answer,
+   * and while that is more than a day away from what this device says: one of the two is
+   * wrong, as after a start without a network, and nothing may be cleared by that.
+   */
+  serverNow(): number | null {
+    const now = this.clock.now();
+    return now !== null && Math.abs(now - Date.now()) < A_DAY ? now : null;
+  }
+
+  /** Counts the time from now for these, and takes them as they are now. */
+  async layAnew(ids: readonly string[]): Promise<void> {
+    const at = this.serverNow();
+    const rows = await this.locally(async () => {
+      await this.lies.now();
+      const drafts: Draft[] = [];
+      for (const { id, trash } of this.lies.all()) {
+        const again = trash.things.filter((one) => one.sum !== 0 && ids.includes(one.id));
+        if (again.length === 0) continue;
+        const moves = new Set(again.map((one) => one.id));
+        const stays = trash.things.filter((one) => !moves.has(one.id));
+        const things: Trash["things"] = [];
+        for (const one of again) things.push({ id: one.id, sum: (await this.sumOf(one.id)) || one.sum });
+        const content = { ...without(trash, new Set(stays.map((one) => one.id))), at, things };
+        // The rest goes on counting from its own day.
+        drafts.push({ ...(stays.length ? {} : { id }), collection: "settings", content });
+        if (stays.length) drafts.push({ id, collection: "settings", content: without(trash, moves) });
+      }
+      return this.write(drafts, drafts.map((draft) => draft.id ?? crypto.randomUUID()));
+    });
+    if (rows.length > 0) await this.changed(rows);
   }
 
   /** Which of these were changed since they went in, by their ids. */

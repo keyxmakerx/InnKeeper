@@ -11,6 +11,8 @@
   import { withCapital } from "./made";
   import { whichAreClosed } from "./removing";
   import { NAME } from "../assistant/name";
+  import ForGood from "./trash/ForGood.svelte";
+  import { NO_ROOM, NO_ROOM_NOW, NoRoom, throwAway } from "./trash/throwing";
   import Shown from "./Shown.svelte";
 
   type Props = {
@@ -19,10 +21,10 @@
     going: readonly Going[];
     /** Nothing was deleted, or the person has read what could not be. */
     onclose: () => void;
-    /** With each that is gone. */
-    ongone?: (id: string) => void;
+    /** With each that is gone. `forGood` if it does not lie in the trash can. */
+    ongone?: (id: string, forGood: boolean) => void;
     /** All of it is gone, and the window closes. */
-    ondone?: () => void;
+    ondone?: (forGood: boolean) => void;
     /** Text by somebody else may have led to this list. */
     careful?: boolean;
     /** How many more there are than one list holds. */
@@ -54,7 +56,9 @@
     return found && { ...found, offered: found.along.filter(({ id }) => !asked.has(id)) };
   });
   let busy = $state(false);
-  let failed = $state(false);
+  let failed = $state<string>();
+  /** Not into the trash can. */
+  let forGood = $state(false);
   let kept = $state.raw<readonly Kept[]>();
 
   untrack(() => planner(data, going)).then(
@@ -69,6 +73,8 @@
   const scenes = $derived(has("scene"));
   const homes = $derived(stories || scenes);
   const others = $derived(has("character", "lorebook", "lore"));
+  /** They end for the others too, and nobody could bring that back. */
+  const shared = $derived(chosen.filter(({ id }) => looked?.isShared(id)));
 
   /** A lorebook stays with somebody who stays. */
   const heldBy = ({ of }: Along) => plan?.along.find(({ id }) => of.includes(id) && spared.has(id));
@@ -193,20 +199,27 @@
     if (!plan || waits || !chosen.length) return;
     busy = true;
     gone = 0;
-    failed = false;
+    failed = undefined;
     try {
       if (!(await isAsShown())) return;
-      const left = await clear(data, chosen, along, (id) => {
+      const lasts = new Set(shared.map(({ id }) => id));
+      const [all, forever] = [[...chosen, ...along], forGood];
+      const went = (id: string) => {
         gone++;
-        ongone?.(id);
-      });
+        ongone?.(id, forever || lasts.has(id));
+      };
+      const left = forever ? await clear(data, chosen, along, went) : await throwAway(data, chosen, along);
+      if (!forever) for (const { id } of all) if (!left.some((one) => one.id === id)) went(id);
       if (left.length) kept = left;
       else {
         onclose();
-        ondone?.();
+        ondone?.(forever || shared.length === all.length);
       }
-    } catch {
-      failed = true;
+    } catch (error) {
+      const ended = error instanceof NoRoom ? error.ended : [];
+      for (const id of ended) ongone?.(id, true);
+      if (error instanceof NoRoom) failed = ended.length ? NO_ROOM_NOW : NO_ROOM;
+      else failed = "That did not work. Try again.";
     } finally {
       busy = false;
     }
@@ -216,7 +229,7 @@
     one ? `Delete “${one.name || "No name"}”?` : many === 0 ? "Delete which of these?" : many === 1 ? "Delete this one?" : `Delete these ${many}?`,
   );
   const label = $derived(
-    one && many < 2 ? (one.what === "story" ? "Delete the story" : "Delete for good") : many ? `Delete ${many}` : "Delete",
+    one && many < 2 ? (one.what === "story" ? "Delete the story" : forGood ? "Delete for good" : "Delete it") : many ? `Delete ${many}` : "Delete",
   );
 </script>
 
@@ -297,8 +310,7 @@
     {/if}
     {#if stories}
       <p>
-        {chosen.length === 1 ? "The story, all its messages and its pictures are" : "The stories, all their messages and their pictures are"}
-        gone for good, on every device.
+        {chosen.length === 1 ? "The story goes with all its messages and pictures" : "The stories go with all their messages and pictures"}, on every device.
       </p>
     {/if}
     {#if scenes}
@@ -320,26 +332,34 @@
         So nobody can tell what is only in {chosen.length === 1 ? "it" : "them"}.
       </Notice>
     {/if}
-    {#if plan && (stories || many > 10)}
+    {#if shared.length && !forGood}
+      <Notice look="warning" title={shared.length === 1 ? "One story is played with others" : `${shared.length} stories are played with others`}>
+        <Shown text={listed.format(shared.map(({ name }) => `“${name || "No name"}”`))} /> {shared.length === 1 ? "ends for them too, so it does" : "end for them too, so they do"} not go into the trash can. {shared.length === 1 ? "It is" : "They are"} gone for good.
+      </Notice>
+    {/if}
+    {#if plan && forGood && (stories || many > 10)}
       <p class="hint"><a href={address.security}>Save a copy of everything first</a>, if you may want some of it back.</p>
     {/if}
     {#if unplanned || failed}
       <Notice look="problem">
-        {unplanned ? "Your things could not be looked through, so nothing can be deleted now." : "That did not work."} Try again.
+        {failed ?? "Your things could not be looked through, so nothing can be deleted now. Try again."}
       </Notice>
     {/if}
     {#if plan}
       {#key round}
       <!-- Whoever goes from box to box with the keyboard gets here too. -->
       <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-      <p tabindex={many > 1 ? 0 : undefined} onfocus={() => (isAtEnd = true)} {@attach end}>This cannot be undone.</p>
+      <div role="group" aria-label="What becomes of them" tabindex={many > 1 ? 0 : undefined} onfocusin={() => (isAtEnd = true)} {@attach end}>
+        {#if !many || shared.length < many}<ForGood bind:checked={forGood} many={many > 1} disabled={busy} />
+        {:else}<p>This cannot be undone.</p>{/if}
+      </div>
       {/key}
       {#if careful}<div>{@render all()}</div>{/if}
     {/if}
     {#snippet actions()}
       {#if many > 1}
         <p class="told" role="status">
-          {#if busy}{gone} of {many} deleted{:else if waits}Scroll to the end first, then you can delete.{/if}
+          {#if busy}{forGood ? `${gone} of ${many} deleted` : "Deleting…"}{:else if waits}Scroll to the end first, then you can delete.{/if}
         </p>
       {/if}
       <Button disabled={busy} onclick={onclose}>Keep {one ? "it" : "them"}</Button>

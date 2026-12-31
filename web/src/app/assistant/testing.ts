@@ -32,6 +32,7 @@ export class Store {
     this.tell([]);
   }
   get = async (id: string) => this.items.get(id);
+  lying = async () => [];
   count = async (collection: Collection, parent: string | null = null) => (await this.list(collection, parent)).length;
   list = async (collection: Collection, parent: string | null = null) =>
     [...this.items.values()].filter((one) => one.collection === collection && one.parent === parent);

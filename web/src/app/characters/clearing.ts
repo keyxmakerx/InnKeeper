@@ -76,6 +76,8 @@ export interface Planner {
   /** What tells a story or scene from others: who is in it, and whether another one with
    * its name stays while these go. Empty if there is nothing to say. */
   tellApart: (id: string, going: readonly Going[]) => { whom: string; twins: string };
+  /** Whether others play in it too. */
+  isShared: (id: string) => boolean;
   /** When somebody was made. Empty for the rest, and for whoever is older than the date. */
   whenMade: (id: string) => string;
   /** All that somebody would look at again if it changed, for each line by its id. */
@@ -113,6 +115,7 @@ export async function planner(
       const goes = new Set(going.map((one) => one.id));
       return { whom: withWhom(home), twins: staysToo(home, namesakes(home, homes).filter((one) => !goes.has(one.id))) };
     },
+    isShared: (id) => homes.some((one) => one.id === id && one.shared),
     whenMade: (id) => {
       const item = [...characters, ...personas].find((one) => one.id === id);
       return item?.state === "open" ? whenMade(item.content.made) : "";
@@ -305,14 +308,14 @@ export async function clear(
   return kept;
 }
 
-const STAYS = "A story or scene that it belongs to is still there.";
+export const STAYS = "A story or scene that it belongs to is still there.";
 
 /**
  * Why nobody may go along, if so. Another device may have a story that uses them, or may
  * have played on in one that was just deleted, which can then come back. Whoever is gone
  * would be missing there for good, so the server has to have the last word.
  */
-async function whyAllStay(data: Data, gone: readonly Going[]): Promise<string | undefined> {
+export async function whyAllStay(data: Data, gone: readonly Going[]): Promise<string | undefined> {
   try {
     await data.sync();
   } catch (error) {
@@ -326,16 +329,17 @@ async function whyAllStay(data: Data, gone: readonly Going[]): Promise<string | 
     : undefined;
 }
 
-const USED = "Something else uses it now, or may use it.";
+export const USED = "Something else uses it now, or may use it.";
 
-/** Those that are still for a story, and that nothing uses now. The others are added to `kept`. */
-async function stillFree(data: Data, along: readonly Along[], kept: Kept[]): Promise<Along[]> {
-  const [homes, characters, books, personas] = await Promise.all([
+/** Those that are still for a story, and that nothing uses but what is `leaving`. The others are added to `kept`. */
+export async function stillFree(data: Data, along: readonly Along[], kept: Kept[], leaving: ReadonlySet<string> = new Set()): Promise<Along[]> {
+  const [all, characters, books, personas] = await Promise.all([
     homesOf(data),
     data.list<Piece>("character"),
     data.list<Book>("lorebook"),
     data.list<Piece>("persona"),
   ]);
+  const homes = all.filter(({ id }) => !leaving.has(id));
   const now = new Map([...characters, ...books].map((one) => [one.id, one]));
   /** Why it stays, if it does. */
   const why = ({ id }: Along): string | undefined => {

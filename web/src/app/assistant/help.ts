@@ -48,7 +48,7 @@ export const TOPICS = {
   pictures:
     "Every character, piece of lore and story can have a picture. The person takes one of their own, or has an AI paint one, if they have a service that makes pictures. “Picture of this moment” under a message paints the scene. Many services charge for each picture. This assistant makes no pictures.",
   collection:
-    "The collection holds every character, lorebook and scene of the person, and under “You play” whom they play. “New character” and “New lorebook” make one there, and “Change” in what is open changes it for every story that has no version of its own. A scene, under “Scenes”, is a beginning that several stories can start from: its situation, its people and its first message. A story that this assistant wrote is saved there, and shows on the start page once it has begun. A scene can be changed before that. What is open there can also be saved as a file, shared privately or deleted. To delete many at once: “Choose several”, “All”, then “Delete”, here and on the start page. The window lists them, and anything unticked there stays.",
+    "The collection holds every character, lorebook and scene of the person, and under “You play” whom they play. “New character” and “New lorebook” make one there, and “Change” in what is open changes it for every story that has no version of its own. A scene, under “Scenes”, is a beginning that several stories can start from: its situation, its people and its first message. A story that this assistant wrote is saved there, and shows on the start page once it has begun. A scene can be changed before that. What is open there can also be saved as a file, shared privately or deleted. To delete many at once: “Choose several”, “All”, then “Delete”, here and on the start page. The window lists them, and anything unticked there stays. What is deleted waits in the “Trash can” of the collection for 30 days, unless “Delete for good now” is ticked. There the person can bring it back. This assistant cannot see it there.",
   bringing_in:
     "“Bring in files” in the collection takes character cards (PNG or JSON) and lorebooks from SillyTavern and other programs. “Bring in a chat from SillyTavern” on the start page makes a story of a saved chat. The file does not say who was there, so everybody in it counts as having heard all of it, and memory begins after it, unless the person has it read. The other way round, characters and lorebooks are saved as files from the collection, and a story with “Save as text” in its menu on the start page. Such files are not locked.",
   sharing:
@@ -94,6 +94,7 @@ export const TOPIC_OF: Readonly<Record<Screen["name"], Topic>> = {
   seat: "together",
   changed: "two_devices",
   collection: "collection",
+  trash: "collection",
   somebody: "characters",
   change: "characters",
   likes: "likes_and_limits",
@@ -130,7 +131,7 @@ const WORDS: Readonly<Record<Topic, readonly string[]>> = {
   likes_and_limits: ["like", "limit", "wish", "hint", "want"],
   reading_aloud: ["voice", "aloud", "speak", "sound", "listen", "hear"],
   pictures: ["picture", "image", "paint", "portrait"],
-  collection: ["collection", "lorebook", "scene", "delete"],
+  collection: ["collection", "lorebook", "scene", "delete", "trash", "bring back"],
   bringing_in: ["bring", "import", "export", "sillytavern", "card", "file", "save as"],
   sharing: ["share", "send", "link"],
   library: ["library", "publish", "nsfw", "sfw", "edge", "pen name"],

@@ -88,7 +88,7 @@ async function rowOf(data: Data, id: string, kind: string, homes: readonly Home[
   // The same as the window on its own page says (`collection/Look.svelte`).
   const stories = users.filter(({ what }) => what === "story").length;
   const stay = limits.length && stories ? `Its limits stay in ${stories === 1 ? "that story" : "those stories"}` : "";
-  const loses = wishes.length ? (stay ? `${stay}, and its secret wishes are deleted.` : "Its secret wishes are deleted.") : stay && `${stay}.`;
+  const loses = wishes.length ? (stay ? `${stay}, and its secret wishes go with it.` : "Its secret wishes go with it.") : stay && `${stay}.`;
   const { name, summary } = content as Piece | Book | Scene | SavedRoleplay;
   return {
     id, name, what, kind, line: summary, size, uses,
@@ -121,6 +121,8 @@ export class Clearing {
   gone = $state.raw<readonly string[]>([]);
   /** How many went that belonged to them. */
   goneAlong = $state(0);
+  /** They do not lie in the trash can. */
+  isForGood = $state(false);
   busy = $state(false);
   hasFailed = $state(false);
 
@@ -182,7 +184,8 @@ export class Clearing {
     }
   }
 
-  went(id: string): void {
+  went(id: string, forGood = false): void {
+    this.isForGood = forGood;
     const row = this.rows.find((one) => one.id === id);
     if (row) this.gone = [...this.gone, row.name || "No name"];
     else this.goneAlong++;

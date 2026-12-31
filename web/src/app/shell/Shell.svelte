@@ -9,6 +9,7 @@
   import { AccountNews, nameThisDevice, Security, sessionEnded, signOut, vaultMoved } from "../account";
   import { keepCount } from "../ai/uses.svelte";
   import Keeper from "../assistant/Keeper.svelte";
+  import { keepTrash } from "../characters/trash/keeping";
   import { Data, type Problem } from "../data";
   import { isFollowed, putAside } from "../share/link.svelte";
   import { invited, isInvited, putInviteAside } from "../together/link.svelte";
@@ -34,6 +35,7 @@
   onMount(() => {
     let gone = false;
     let stopCount = () => {};
+    let stopTrash = () => {};
     const wait = setTimeout(() => (slow = true), 4000);
     Data.open({ user: account.user, vault }).then(
       (opened) => {
@@ -55,6 +57,7 @@
         data = opened;
         conflicts = new Conflicts(opened);
         stopCount = keepCount(opened);
+        stopTrash = keepTrash(opened);
         // Only a name in a list, so a failure can wait for the next time.
         nameThisDevice(opened).catch(() => {});
       },
@@ -65,6 +68,7 @@
       gone = true;
       clearTimeout(wait);
       stopCount();
+      stopTrash();
       conflicts?.close();
       data?.close();
     };
@@ -77,6 +81,7 @@
     play: Play,
     write: Write,
     collection: Collection,
+    trash: TrashPage,
     change: Change,
     somebody: Somebody,
     likes: Likes,
@@ -137,6 +142,7 @@
     sceneMap: "Map",
     changed: "Changed in two places",
     collection: "Yours",
+    trash: "Trash can",
     somebody: "Somebody new",
     change: "Yours",
     likes: "Yours",
@@ -168,7 +174,7 @@
   );
   const current = $derived.by(() => {
     if (arrived) return "";
-    if (["somebody", "change", "likes", "sceneMap"].includes(screen.name)) return "collection";
+    if (["trash", "somebody", "change", "likes", "sceneMap"].includes(screen.name)) return "collection";
     if (screen.name === "worth" && screen.story) return "start";
     if (screen.name === "share") return screen.what === "story" ? "start" : "collection";
     const inStories = ["begin", "new", "bring", "changed", "together", "joined"].includes(screen.name);
@@ -241,6 +247,7 @@
   {:else if screen.name === "settings"}<Settings {...inside} page={screen.page} />
   {:else if screen.name === "changed" && conflicts}<Changed data={inside.data} {conflicts} />
   {:else if screen.name === "collection" && Collection}<Collection {...inside} />
+  {:else if screen.name === "trash" && TrashPage}<TrashPage {...inside} />
   {:else if screen.name === "security"}<Security {account} data={inside.data} {vault} back={address.settings} />
   {:else if screen.name === "library" && Library}<Library {...inside} page={screen.page} />
   {:else if screen.name === "services" && Services}<Services {...inside} />

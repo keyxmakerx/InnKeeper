@@ -27,6 +27,8 @@ export type Screen =
   /** What was changed in two places. */
   | { name: "changed" }
   | { name: "collection" }
+  /** What was deleted and can still come back. */
+  | { name: "trash" }
   /** Making a character in a few steps. */
   | { name: "somebody" }
   /** A character, a persona, a lorebook or a scene, changed outside of any story. */
@@ -75,6 +77,7 @@ export const address = {
   seatMap: (place: string) => `#/together/${place}/map`,
   changed: "#/changed",
   collection: "#/collection",
+  trash: "#/collection/trash",
   somebody: "#/collection/new",
   change: (thing: string) => `#/collection/${thing}/change`,
   sceneMap: (scene: string, map?: string) => `#/collection/${scene}/map${map ? `/${map}` : ""}`,
@@ -110,6 +113,7 @@ export function screenAt(hash: string): Screen {
   if (hash === address.bring) return { name: "bring" };
   if (hash === address.changed) return { name: "changed" };
   if (hash === address.collection) return { name: "collection" };
+  if (hash === address.trash) return { name: "trash" };
   if (hash === address.somebody) return { name: "somebody" };
   if (hash === address.services) return { name: "services" };
   if (hash === address.settings) return { name: "settings" };
