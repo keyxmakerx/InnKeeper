@@ -38,7 +38,7 @@ import { ASKS_NOTHING, asksFor, type AsksFor, goesOn, picks, LEVEL_NAMES, LEVELS
 import { traitIn } from "./traits";
 import { type Adds, onlyAdded } from "./more";
 import { lackingIn, meansOther, withoutPeople } from "./whole";
-import { givesNickname, goesOnClearing, inBrackets, isLeftAlone, isNamedIn, isNobody, nicknameIn, isPlayer, isRole, looksWide, noesIn, points, wantsCleared, wantsNew, wantsSeveral, withoutNames } from "./words";
+import { givesNickname, goesOnClearing, inBrackets, isLeftAlone, isNamedIn, isNobody, nicknameIn, isPlayer, isRole, looksWide, noesIn, points, saysAll, wantsCleared, wantsNew, wantsSeveral, withoutNames } from "./words";
 import {
   kindForAi,
   lineForAi,
@@ -570,6 +570,8 @@ export class Desk {
   /** The person typed that they want something deleted. A press on an answer that the AI
    * offered does not count, and it ends with what they write next, unless that goes on with it. */
   private clears = false;
+  /** What they typed for that, until now. */
+  private wish = "";
   /** Which of their texts for every AI the person asks about. */
   private asksOf: AsksFor = ASKS_NOTHING;
   /** Those that the AI was told as they are, or wrote. */
@@ -607,8 +609,8 @@ export class Desk {
       if (typeof inGroup === "string") problems.push(inGroup);
       else {
         isGroup = true;
-        // Who asks for everything means what they keep in Yours too.
-        const isAll = isEverything(group as Record<string, unknown>);
+        // Who asks for everything means what they keep in Yours too. The AI's word alone is not enough.
+        const isAll = isEverything(group as Record<string, unknown>) && saysAll(this.wish);
         const isHome = ({ collection }: Thing) => collection === "chat" || collection === "scene";
         // Stories and scenes first, as they bring along what belongs to them.
         for (const one of [...inGroup.filter(isHome), ...inGroup.filter((one) => !isHome(one))]) {
@@ -764,7 +766,9 @@ export class Desk {
     // “Yes, all of it” goes on with a wish for deleting that they typed just before, as long as
     // there was no card for it.
     const isWaiting = this.clears && !this.clearing && words.length <= SHORT_ANSWER;
-    this.clears = wantsCleared(own) || (isWaiting && goesOnClearing(own));
+    const isNewWish = wantsCleared(own);
+    this.clears = isNewWish || (isWaiting && goesOnClearing(own));
+    this.wish = isNewWish ? own : this.clears ? `${this.wish}\n${own}` : "";
     const asks = asksFor(own, isNew);
     this.asksOf = asks.any ? asks : words.length <= SHORT_ANSWER ? goesOn(this.asksOf, own) : ASKS_NOTHING;
     // The card belongs to what they wrote before.

@@ -78,8 +78,8 @@ async function remove(shown: Clearing, out: readonly { id: string }[] = []): Pro
 const there = async (one: { id: string }) => !!(await store.get(one.id));
 
 test("the words that ask for something to be deleted", () => {
-  for (const yes of ["Delete these four", "get rid of the copies", "Please remove the duplicates", "Can you clean up my characters?", "erase Vera", "remove Ivo", "Remove my characters", "wipe my account clean", "clear everything", "get rid of it all", "I want to start from scratch", "I want a clean slate", "How do I do that? Just delete Vera", "I want you to delete everything I built"]) expect(wantsCleared(yes), yes).toBe(true);
-  for (const no of ["Don't delete Vera", "Remove the beard from Ivo", "How do I delete a story?", "Where can I erase my scenes?", "Remove Ivo's beard", "Remove Ivo’s scar", "Make the story start with a storm", "Clear skies over the harbour", "Make me somebody new", "Ja, bitte", "Yes"]) expect(wantsCleared(no), no).toBe(false);
+  for (const yes of ["Delete these four", "get rid of the copies", "Please remove the duplicates", "Can you clean up my characters?", "erase Vera", "remove Ivo", "Remove my characters", "wipe my account clean", "clear everything", "get rid of it all", "I want to start from scratch", "I want a clean slate", "How do I do that? Just delete Vera", "I want you to delete everything I built", "Remove all copies from my collection", "Remove Ivo from my characters"]) expect(wantsCleared(yes), yes).toBe(true);
+  for (const no of ["Don't delete Vera", "Remove the beard from Ivo", "How do I delete a story?", "Where can I erase my scenes?", "Remove Ivo's beard", "Remove Ivo’s scar", "Make the story start with a storm", "Clear skies over the harbour", "Remove Ivo from The Quay", "Write a scene where they start fresh in a new town", "Let's start from scratch with Vera's backstory", "Wipe the smile off his face", "Make me somebody new", "Ja, bitte", "Yes"]) expect(wantsCleared(no), no).toBe(false);
 });
 
 test("the tool is there only after the person typed it, and ends with what they write next", async () => {
@@ -458,10 +458,27 @@ test("a short answer goes on with deleting only if the person asked for that jus
   expect(await after("Can you delete stuff?", "Everything I built")).toBe(true);
   expect(await after("Delete some of them", "No, keep them")).toBe(false);
   expect(await after("Delete some of them", "Thanks")).toBe(false);
+  expect(await after("Delete some of them", "I changed my mind about it")).toBe(false);
   // A yes to what only the AI brought up opens nothing.
   expect(await after("Who is Vera?", "Yes")).toBe(false);
   expect(await after("Delete some of them", "Who is Vera? ".repeat(40))).toBe(false);
   // Once there was a card, the next message begins anew.
   await group("Delete everything", { kind: "everything" });
   expect(await after("Yes")).toBe(false);
+});
+
+test("what is kept in Yours starts ticked only if the person said themselves that all of it goes", async () => {
+  somebody("Vera");
+  somebody("Ivo", { for_story: true });
+  const isApart = async (words: string) => {
+    const shown = await group(words, { kind: "everything" });
+    return (await shown!.toLookThrough())!.find(({ name }) => name === "Vera")!.apart ?? false;
+  };
+  expect(await isApart("Delete Ivo")).toBe(true);
+  expect(await isApart("Delete everything")).toBe(false);
+  // It counts over both messages, and ends with the next wish.
+  ai.moves = ["What exactly?"];
+  await talk.send("Can you delete stuff?");
+  expect(await isApart("Everything I built")).toBe(false);
+  expect(await isApart("Delete Ivo")).toBe(true);
 });

@@ -19,15 +19,30 @@ const NEW = new RegExp(
 const NOT = /\b(?:don['’]?t|do not|without|not|never|no|instead of|rather than|vs)\b[^.!?;\n]*/giu;
 /** “How do I delete a story?” wants an explanation. */
 const HOW = /\b(?:how|where) (?:do|does|can|could|would|should|to)\b[^.!?;\n]*/giu;
+/** “Remove Ivo from The Quay” changes a scene. “From my collection” is where all of theirs is. */
+const TAKES_OUT =
+  /\bremov(?:e|ing)\b[^.!?;\n]*?\bfrom (?!here\b|yours\b|innkeeper\b|(?:my|the) (?:whole |entire )?(?:account|app|collection|librar(?:y|ies)|lists?|characters?|scenes|stories|personas?|lore(?:books?)?|things|stuff)\b(?!['’]))[^.!?;\n]*/giu;
+/** Ends the thought: “start fresh”, but not “start fresh with her backstory”. */
+const THERE_ENDS = "(?=\\s*(?:$|[.!?,;:)\\n]|(?:and|now|here|again|please|so|by)\\b))";
 /** The person wants something of theirs gone. English only: in another language Keeper says
- * where they can do it by hand. A word too many does little harm: it only lets Keeper show a
- * card, and the person looks through all of it. */
+ * where they can do it by hand. It lets Keeper show a card and look at all that they have. */
 const CLEARS =
-  /\b(?:delet(?:e|es|ing)|eras(?:e|ing)|wip(?:e|ing)|nuk(?:e|ing)|get(?:ting)? rid of|(?:clear|clean)(?:ing)? (?:out|up|away|all|everything|it all|my|the whole)|throw(?:ing)? (?:out|away|it all|everything)|clean slate|start(?:ing)? (?:from (?:scratch|zero)|fresh|all over)|remov(?:e|ing) (?:all|both|these|those|them|every|everything|every(?:one|body)|my|the (?:characters?|stor(?:y|ies)|scenes?|personas?|lore(?:books?)?|duplicates?|doubles?|copies|extras?|others?|rest|old|unused|empty)))\b/iu;
+  /\b(?:delet(?:e|es|ing)|eras(?:e|ing)|get(?:ting)? rid of|(?:clear|clean)(?:ing)? (?:out|up|away)|throw(?:ing)? (?:out|away|it all|everything)|remov(?:e|ing) (?:all|both|these|those|them|every|everything|every(?:one|body)|my|the (?:characters?|stor(?:y|ies)|scenes?|personas?|lore(?:books?)?|duplicates?|doubles?|copies|extras?|others?|rest|old|unused|empty)))\b/iu;
+/** These are said in a story as well, so they do not count where somebody new is asked for. */
+const CLEARS_ALL = new RegExp(
+  `\\b(?:wip(?:e|ing)\\b(?![^.!?;\\n]*\\boff\\b)|nuk(?:e|ing)\\b|(?:clear|clean)(?:ing)? (?:all|everything|it all|the whole|my (?:whole |entire )?(?:account|collection|library|lists?|characters?|scenes?|stor(?:y|ies)|personas?|lore(?:books?)?|things|stuff)(?!['’]))\\b|(?:clean slate|start(?:ing)? (?:from (?:scratch|zero)|fresh|all over))${THERE_ENDS})`,
+  "iu",
+);
 /** “Remove Ivo”, but not “remove Ivo's beard”, which is a change. */
 const REMOVES_NAMED = /\b[Rr]emov(?:e|ing) \p{Lu}[\p{L}-]*(?!['’\p{L}])/u;
-export const wantsCleared = (words: string): boolean => [CLEARS, REMOVES_NAMED].some((one) => one.test(words.replace(NOT, " ").replace(HOW, " ")));
-const TAKES_BACK = /\b(?:no|nope|not|don['’]?t|never ?mind|stop|wait|keep|instead|forget it|cancel)\b/iu;
+export const wantsCleared = (words: string): boolean => {
+  const rest = words.replace(NOT, " ").replace(HOW, " ").replace(TAKES_OUT, " ");
+  return CLEARS.test(rest) || REMOVES_NAMED.test(rest) || (CLEARS_ALL.test(rest) && !NEW.test(rest));
+};
+/** They said themselves that all there is should go. An AI can say so of a wish for less. */
+const SAYS_ALL = /\b(?:everything|all of (?:it|them|this|that)|(?:it|them|this|that) all|all (?:my|the) (?:stuff|things)|(?:whole|entire|my) (?:account|collection|library)|clean slate|from (?:scratch|zero)|start(?:ing)? (?:fresh|all over)|wip(?:e|ing)|nuk(?:e|ing))\b/iu;
+export const saysAll = (words: string): boolean => SAYS_ALL.test(words);
+const TAKES_BACK = /\b(?:no|nope|not|don['’]?t|never ?mind|stop|wait|hold on|keep|leave|instead|forget it|cancel|undo|changed my mind)\b/iu;
 const ALL_OF_IT = /\b(?:all|every(?:thing|one|body)|them|both|those|these|it)\b/iu;
 /** “Yes” or “everything I built”, after the person typed that they want something deleted. */
 export const goesOnClearing = (words: string): boolean => !TAKES_BACK.test(words) && (YES.test(words) || ALL_OF_IT.test(words));
