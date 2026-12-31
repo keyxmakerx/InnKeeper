@@ -4,6 +4,8 @@ import type { Piece } from "../../protocol/Piece";
 import type { Tie } from "../../protocol/Tie";
 import { newPiece } from "../../engine";
 import { newTie, WHOEVER_PLAYS } from "../characters/ties";
+import { openRoleplay } from "../../engine/saved";
+import { newPersona } from "../characters/personas";
 import { emptyBook } from "../characters/records";
 import { loadVault } from "../data/testing";
 import type { Screen } from "../shell/address";
@@ -229,4 +231,82 @@ test("what a text says", () => {
   expect(["make Tobias her brother", "who is related to whom", "where does she live? She lives in the mill"].map(isAboutTies)).toEqual([true, true, true]);
   expect(["a red coat", "change the opening"].map(isAboutTies)).toEqual([false, false]);
   expect([isTooYoung({ what: "crush", line: "" }, [{ age: 17 }]), isTooYoung({ what: "friend", line: "Bea is in love with Pip." }, [{ age: 17 }]), isTooYoung({ what: "sister", line: "" }, [{ age: 9 }]), isTooYoung({ what: "wife", line: "" }, [{ age: null }, { age: 40 }])]).toEqual([true, true, false, false]);
+});
+
+const robin = (age: number | null) => {
+  const piece = { ...newPersona("Robin", ""), age };
+  store.put("persona", piece);
+  return piece;
+};
+const storyWith = (piece: Piece, cast: Piece) => {
+  const one = openRoleplay(JSON.stringify({ id: crypto.randomUUID(), name: "Fog", personas: [{ id: piece.id, kind: "persona" }], playing: piece.id, narrator: { style: "voices_everyone" }, seed: 1, readers: [{ own: HOME }], cast: [{ piece: cast.id, place: "stage" }] }));
+  store.put("chat", one);
+  return one;
+};
+const inLove = { who: "{{user}}", what: "neighbour", line: "Marta is in love with {{user}}." };
+
+test("nobody is in love with whoever is played, if that can be somebody under 18", async () => {
+  robin(30);
+  const young = robin(16);
+  add("Marta");
+  // The service may read that persona, so it hears why.
+  await say("Marta is a neighbour of mine", read("marta"), { read: { ref: "Marta" } }, { more_of_them: { ref: "Marta", ties: [inLove] } }, "No.");
+  expect(answerOf(talk).drafts).toEqual([]);
+  expect(JSON.stringify(ai.results.at(-1))).toContain("under 18");
+  await say("Then only a neighbour, no relation", { more_of_them: { ref: "Marta", ties: [{ who: "{{user}}", what: "neighbour" }] } }, "Here.");
+  const draft = draftOf("Marta");
+  const { id } = draft.fields[0]!;
+  talk.drafts.change(draft, id, "neighbour: Marta is in love with {{user}}.");
+  await talk.drafts.keep(draft, id);
+  expect(draft.problem).toContain("Write it another way");
+  const older = { ...young, age: 19 };
+  store.put("persona", older);
+  await talk.drafts.keep(draft, id);
+  expect(draft.problem).toBe("");
+  expect(draft.fields[0]!.state).toBe("kept");
+});
+
+test("in a story only whom the person plays there counts", async () => {
+  const [grown, young] = [robin(30), robin(16)];
+  const marta = add("Marta");
+  for (const [persona, isKept] of [[grown, true], [young, false]] as const) {
+    const story = storyWith(persona, marta);
+    talk.startOver();
+    screen = { name: "write", story: story.id };
+    opener.entry = marta.id;
+    const tied = [{ who: "{{user}}", what: "neighbour" }];
+    await say("Marta is a neighbour of mine", { read: { ref: "character-2" } }, { more_of_them: { ref: "character-2", ties: tied } }, "Here.");
+    const draft = draftOf("Marta");
+    expect(draft.only?.id).toBe(story.id);
+    const { id } = draft.fields[0]!;
+    talk.drafts.change(draft, id, "crush");
+    await talk.drafts.keep(draft, id);
+    expect([draft.problem.includes("under 18"), draft.fields[0]!.state]).toEqual(isKept ? [false, "kept"] : [true, undefined]);
+  }
+});
+
+test("with a scene that was just drafted, whom the person picked to play counts", async () => {
+  const [grown, young] = [robin(30), robin(16)];
+  await say("Make a scene at a fair with two people", { draft: fair, "draft#2": whole("Mara Quill", { ties: [{ who: "{{user}}", what: "neighbour" }] }), "draft#3": whole("Tomas Reed") });
+  const mara = draftOf("Mara Quill");
+  const { id } = mara.fields.find(({ what }) => what === "tie")!;
+  talk.drafts.change(mara, id, "lover");
+  draftOf("The Fair").plays = young.id;
+  await talk.drafts.keep(mara, id);
+  expect(mara.problem).toContain("under 18");
+  draftOf("The Fair").plays = grown.id;
+  await talk.drafts.keep(mara, id);
+  expect(mara.problem).toBe("");
+});
+
+test("a name that was kept with love does not lead to somebody under 18", async () => {
+  await say("Make Mara, whose wife is Pip", { draft: whole("Mara", { ties: [{ who: "Pip", what: "wife" }] }) }, "Here.");
+  const mara = draftOf("Mara");
+  await talk.drafts.keepAll(mara);
+  await say("Now make a child called Pip, a friend", { draft: whole("Pip", { age: 12 }) }, "Here.");
+  await talk.drafts.settled();
+  expect(draftOf("Pip")).toBeDefined();
+  expect(await tiesIn_(mara.id)).toMatchObject([{ to: null, name: "Pip" }]);
+  // Nor does the other side come onto the child's card.
+  expect(partsOf(draftOf("Pip"))).toEqual([]);
 });

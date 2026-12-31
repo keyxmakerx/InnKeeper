@@ -20,6 +20,7 @@ import type { MapPlaceOf } from "./formap";
 import { pageOf } from "./sights.svelte";
 import { collectionOf, isThrownAway, labelOf, type Draft, type DraftedTie, type Drafts, isNewKind, isSame, NEW_KINDS, type NewKind, type Wanted } from "./drafts.svelte";
 import { isTopic, TOPICS } from "./help";
+import { agesOf } from "./played";
 import { isAboutTies, isTooYoung, tieText, tiesForAi, tiesIn } from "./tied";
 import { bondOf, sortByWord, suggested, WHOEVER_PLAYS } from "../characters/ties";
 import type { Reader } from "../../protocol/Reader";
@@ -3001,7 +3002,7 @@ export class Desk {
     // Not before it is written, or nobody could answer again after an answer that broke off.
     if (adds?.isWho && (fitting.opening || fitting.sections.length)) draft.knowsYou = true;
     // Nor would the list of drafts, by what is on it: a part shows only where it changes something.
-    const { ties: tied, others, unfit: untied } = this.tiesOf(draft, wanted.ties, service, all.name);
+    const { ties: tied, others, unfit: untied } = await this.tiesOf(draft, wanted.ties, service, all.name);
     const ties = !adds ? tied : adds.isWho || adds.only ? [] : tied.filter(({ to, title }) => !standing(now.content, { what: "tie", title, ...(to ? { to } : {}) } as Field) && !draft.fields.some((one) => one.what === "tie" && one.state !== "gone" && (to ? one.to === to : isSame(one.title, title))));
     const isBlind = isUnread && (!!fitting.beside?.length || !!ties.length || !!fitting.traits?.some(({ off }) => off));
     const seen = isBlind ? { ...fitting, beside: [], traits: fitting.traits?.filter(({ off }) => !off) ?? [] } : fitting;
@@ -3123,10 +3124,17 @@ export class Desk {
    * Whom the connections in an answer lead to. A name that it was never told of, or that leads to
    * somebody it may not read, stays a name, and it hears nothing of that.
    */
-  private tiesOf(draft: Draft, wanted: unknown, service: ServiceRef, called = draft.nameForAi): { ties: DraftedTie[]; others: TiedBack[]; unfit: string[] } {
+  private async tiesOf(draft: Draft, wanted: unknown, service: ServiceRef, called = draft.nameForAi): Promise<{ ties: DraftedTie[]; others: TiedBack[]; unfit: string[] }> {
     const { things, drafts } = this.options;
     const [ties, others, unfit]: [DraftedTie[], TiedBack[], string[]] = [[], [], []];
     const all = tiesIn(wanted);
+    // Of whom it may not read it hears nothing. The press on Keep looks at everybody.
+    const played = all.some(({ who }) => isPlayer(who))
+      ? (await agesOf(things, drafts, draft)).flatMap(({ id }) => {
+          const one = drafts.all.find((other) => other.id === id) ?? things.get(id);
+          return one && !("content" in one && this.isSpoiler(one)) ? [this.ageToldOf(one, service)] : [];
+        })
+      : [];
     // What was said of them before they were written.
     const waiting = this.untied.filter(({ name, from }) => from !== draft && draft.isNew && (isSame(name, called) || drafts.named(draft.kind!, name) === draft));
     this.untied = this.untied.filter((one) => !waiting.includes(one) && drafts.all.includes(one.from));
@@ -3148,7 +3156,7 @@ export class Desk {
         continue;
       }
       const title = isYou ? WHOEVER_PLAYS : isFound ? (drafted?.nameForAi ?? thing!.name) : one.who;
-      const ages = [this.ageToldOf(draft, service), isFound ? this.ageToldOf(drafted ?? thing!, service) : null].map((age) => ({ age }));
+      const ages = [this.ageToldOf(draft, service), ...(isFound ? [this.ageToldOf(drafted ?? thing!, service)] : isYou ? played : [])].map((age) => ({ age }));
       if (!one.off && isTooYoung(one, ages)) {
         unfit.push(`No tie of love to “${inBrackets(title)}”: one of the two is under 18.`);
         continue;

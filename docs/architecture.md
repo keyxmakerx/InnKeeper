@@ -2445,7 +2445,9 @@ same assistant with the open card in view.
   - A connection to somebody hidden, or whom the service may not read, is left out of
     what the assistant reads, without a word. A name that leads to them stays a name.
   - One that no AI may read is never told, and never written over.
-  - No word about love goes to anybody under 18. That is checked again when it is kept.
+  - No word about love goes to anybody under 18, nor to whoever is played if that can be
+    somebody under 18: whom the person plays in the story or picked for the scene, else each of
+    their own (`played.ts`). That is checked again when it is kept.
 - Steps and tokens per request are limited.
 - It works with models that cannot call tools, with fewer abilities.
 

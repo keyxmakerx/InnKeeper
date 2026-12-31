@@ -41,6 +41,7 @@ import {
 } from "./apply";
 import { BESIDE, type BesidePart, besideParts, GONE } from "./beside";
 import { isTooYoung, tieIn, tieOf } from "./tied";
+import { type Age, ageOn } from "./played";
 import { TIE_LIMITS, WHOEVER_PLAYS } from "../characters/ties";
 import type { Decided, KeptDraft } from "./kept";
 import { eventsOf, isPlannedAs, planned, withoutWait } from "./events";
@@ -363,6 +364,8 @@ export class Drafts {
     private readonly usersOf: (book: string) => Promise<readonly string[]> = async () => [],
     /** The number of a covered event in its lorebook. */
     private readonly surpriseNumber: (id: string) => number | undefined = () => undefined,
+    /** How old whoever a connection leads to is. Without an id it is whom the person plays. */
+    private readonly agesOf: (draft: Draft, to?: string) => Promise<readonly Age[]> = async () => [],
   ) {}
 
   /** Once all that was pressed until now is saved. */
@@ -817,22 +820,26 @@ export class Drafts {
   }
 
   /** Whom the connections among these lead to, as they are called now and how old they are. */
-  private async whoIsMeant(draft: Draft, parts: readonly Field[]): Promise<Map<string, { field: Field; age: number | null }>> {
-    const all = new Map<string, { field: Field; age: number | null }>();
+  private async whoIsMeant(draft: Draft, parts: readonly Field[]): Promise<Map<string, { field: Field; ages: readonly Pick<Age, "age">[] }>> {
+    const all = new Map<string, { field: Field; ages: readonly Pick<Age, "age">[] }>();
     for (const part of parts) {
       if (part.what !== "tie") continue;
+      if (!part.to) {
+        all.set(part.id, { field: part, ages: part.title === WHOEVER_PLAYS ? await this.agesOf(draft) : [] });
+        continue;
+      }
       const other = this.all.find((one) => one.id === part.to && !one.only) ?? this.all.find(({ id }) => id === part.to);
-      if (part.to && other?.isNew && !other.exists && isThrownAway(other)) {
+      if (other?.isNew && !other.exists && isThrownAway(other)) {
         // Nobody will be there, so the name stands alone.
         const { to: _, ...alone } = part;
         this.set(draft, part.id, ({ to: _, ...one }) => one);
-        all.set(part.id, { field: alone, age: ageOn(other) });
+        all.set(part.id, { field: alone, ages: [{ age: ageOn(other) }] });
         continue;
       }
-      const item = part.to && !(other?.isNew && !other.exists) ? await this.data.get(part.to).catch(() => undefined) : undefined;
+      const item = !(other?.isNew && !other.exists) ? await this.data.get(part.to).catch(() => undefined) : undefined;
       const there = (item?.state === "open" ? item.content : other?.start) as Partial<Piece> | undefined;
       const called = other?.isNew && !other.exists ? other.title : there?.name;
-      all.set(part.id, { field: { ...part, ...(called ? { called } : {}) }, age: (other && ageOn(other)) ?? there?.age ?? null });
+      all.set(part.id, { field: { ...part, ...(called ? { called } : {}) }, ages: [{ age: other ? ageOn(other) : null }, { age: there?.age ?? null }, ...(await this.agesOf(draft, part.to))] });
     }
     return all;
   }
@@ -842,9 +849,12 @@ export class Drafts {
     if (!one.isNew || one.kind === null || !["character", "persona", "place"].includes(one.kind!)) return;
     for (const draft of this.all) {
       if (draft === one) continue;
-      for (const { id, what, to, title, state, off, home } of draft.fields) {
+      for (const { id, what, to, title, text, state, off, home } of draft.fields) {
         if (what !== "tie" || to || off || title === WHOEVER_PLAYS || this.named(one.kind!, title) !== one) continue;
         const isLore = one.collection === "lore";
+        // What was kept under a name alone stays with the name, if it is not for them.
+        const says = state === "kept" ? tieIn(text) : undefined;
+        if (says && isTooYoung(says, [{ age: ageOn(one) }])) continue;
         this.set(draft, id, (field) => ({ ...field, to: one.id, ...(isLore ? { links: true } : {}) }));
         if (state !== "kept") continue;
         const change = (now: Content): Content => {
@@ -885,7 +895,7 @@ export class Drafts {
       const tie = ties.get(part.id);
       const says = tie && !part.off ? tieIn(part.text) : undefined;
       const mine = pieceOf(content);
-      if (says && mine && isTooYoung(says, [mine, { age: ageOn(draft) }, { age: tie!.age }])) throw new NotApplied("too_young");
+      if (says && mine && isTooYoung(says, [mine, { age: ageOn(draft) }, ...tie!.ages])) throw new NotApplied("too_young");
       return keep(content, tie?.field ?? part);
     }, now), undefined, async () => void (ties = await this.whoIsMeant(draft, parts)));
     // They come with the scene, as its card says. After a stranger's text each needs a look.
@@ -1400,12 +1410,6 @@ export class Drafts {
   }
 }
 
-/** The age on the card, if there is one. */
-const ageOn = ({ fields }: Draft): number | null => {
-  const text = fields.find(({ what, state }) => what === "age" && state !== "gone")?.text.trim();
-  return text && /^\d+$/.test(text) ? Number(text) : null;
-};
-
 /** What a kept part says now. Undefined if it is gone or no AI may read it. */
 function standsIn(now: Content, one: Field): string | undefined {
   if (one.what === "section") {
@@ -1595,7 +1599,7 @@ const REASONS: Record<string, string> = {
   not_as_speaks_up: "That goes from 0% to 100%.",
   not_as_importance: "Say “Minor”, “Supporting”, “Standard”, “Important” or “Critical”.",
   not_as_tie: `A connection is a word of up to ${TIE_LIMITS.what} letters, then a colon and a line of up to ${TIE_LIMITS.line}. A page has room for ${TIE_LIMITS.ties}.`,
-  too_young: "No word about love goes here, because one of the two is under 18.",
+  too_young: "One of the two is under 18, and this reads like love. Write it another way, or change the age.",
   not_as_tags: "There is room for 100 tags, with a comma between them.",
 };
 /** Why something was not saved. */

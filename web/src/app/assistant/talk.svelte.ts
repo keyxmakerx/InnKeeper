@@ -48,6 +48,7 @@ import { type OutfitWish, saveOutfit, takeOutfit, type Worn } from "./worn";
 import { labelsFor, meantBy, wantsMap } from "./formap";
 import { isOnMap, pageOf, Sights } from "./sights.svelte";
 import { MapCard, OTHERS_PLAY } from "./mapcard.svelte";
+import { agesOf } from "./played";
 
 /** One bubble on the screen. An answer is one or more: whatever comes later stands below
  * what is there, or it would push away what the person is about to press. */
@@ -364,6 +365,7 @@ export class Talk {
         return this.things.usersOf(book);
       },
       (id) => this.things.surpriseNumber(id),
+      (draft, to) => agesOf(this.things, this.drafts, draft, to),
     );
     this.drafts.hasOwnCard = this.hasOwnCard;
     this.desk = this.newDesk();
