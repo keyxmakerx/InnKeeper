@@ -1265,7 +1265,8 @@ export class Desk {
     ];
   }
 
-  /** Whether a character is in play: on the open page, read, drafted, or named by the person. */
+  /** Whether a character is in play: on the open page, found, read or drafted. That
+   * the person wrote a name is not enough: the tool would tell that they have somebody of it. */
   private get hasSomebody(): boolean {
     const { things, drafts } = this.options;
     const isOne = (thing: Thing | undefined) => !!thing && !this.isSpoiler(thing) && isPerson(thing);
@@ -1274,8 +1275,7 @@ export class Desk {
       !!this.placeOn(this.screen) ||
       drafts.all.some(({ collection }) => collection === "character" || collection === "persona") ||
       [...this.sources.values()].some(isOne) ||
-      [...this.inFront].some((id) => isOne(things.get(id))) ||
-      things.list().some((one) => isOne(one) && isNamedIn(one.name, this.words))
+      [...this.inFront].some((id) => isOne(things.get(id)))
     );
   }
 
@@ -2340,8 +2340,11 @@ export class Desk {
     const fitting = adds ? onlyAdded(texts, draft, now.content, adds) : texts;
     // Not before it is written, or nobody could answer again after an answer that broke off.
     if (adds?.isWho && (fitting.opening || fitting.sections.length)) draft.knowsYou = true;
-    const unfit = drafts.fill(draft, now.content, { ...fitting, cast: adds?.isWho ? [] : cast }, known?.content);
-    const problems = [...unknown, ...(isUnread && unfit.length ? [NOT_ALL_FITS] : unfit)];
+    // Nor would the list of drafts, by what is on it: a part shows only where it changes something.
+    const isBlind = isUnread && (!!fitting.beside?.length || !!fitting.traits?.some(({ off }) => off));
+    const seen = isBlind ? { ...fitting, beside: [], traits: fitting.traits?.filter(({ off }) => !off) ?? [] } : fitting;
+    const unfit = drafts.fill(draft, now.content, { ...seen, cast: adds?.isWho ? [] : cast }, known?.content);
+    const problems = [...unknown, ...(isBlind || (isUnread && unfit.length) ? [NOT_ALL_FITS] : unfit)];
     if (names.some(({ how }) => !how)) problems.push("Give only nicknames that the person wrote themselves.");
     if (names.some(({ how }) => how === "hidden")) problems.push("Everybody hears a nickname. A secret or false name belongs in “Secrets”.");
     const happening = this.happens(draft, events, service);

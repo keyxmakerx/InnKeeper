@@ -81,10 +81,13 @@ test("the tool is there once somebody is in play, and somebody new can have them
   await talk.send("What can you do?");
   expect(offers()).toBe(false);
   store.put("character", person("Wren"));
-  ai.moves = ["Yes."];
+  ai.moves = [{ search: { words: "wren" } }, "Yes."];
   await talk.send("Is Wren any good?");
+  // The name alone offers nothing, or the tool would tell that there is somebody of it.
+  expect(offers(-2)).toBe(false);
   expect(offers()).toBe(true);
   ai.moves = ["Yes."];
+  talk.startOver();
   await talk.send("Do people have outfits here?");
   expect(offers()).toBe(false);
   expect(JSON.stringify(ai.asked.at(-1)!.tools)).toContain('"outfits"');
