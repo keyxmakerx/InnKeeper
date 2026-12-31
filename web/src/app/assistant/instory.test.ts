@@ -6,7 +6,8 @@ import type { Story } from "../chat/story.svelte";
 import { playInn } from "../chat/testing";
 import { uncovered } from "../chat/uncovered.svelte";
 import { loadVault } from "../data/testing";
-import { splitGroup } from "../../engine";
+import { openScene, splitGroup } from "../../engine";
+import { besideCast } from "../chat/begin";
 import { StoryLedger } from "../chat/ledger.svelte";
 import { MemoryPage } from "../memory/view";
 import { StoryMemory, WITHOUT_AI } from "../memory/memory.svelte";
@@ -729,4 +730,33 @@ test("what a careful conversation puts into the Ledger marks the story, and a sw
   await talk.drafts.keep(draft!, draft!.fields[0]!.id);
   expect(draft!.problem).toBe("");
   expect((store.items.get(story.id) as unknown as { content: object }).content).toMatchObject({ drafted_from_outside: true });
+});
+
+test("a scene that may be deleted names nobody who is hidden in the open story, and nobody the question left out", async () => {
+  const { story, marta, osric, data } = await inn();
+  await story.changeHere(marta, (now) => ({ ...now, spoiler: true }));
+  const cast = [marta, osric].map((piece) => ({ piece, importance: null, group: null }));
+  const quay = { ...openScene({ id: crypto.randomUUID(), name: "The Quay", narrator: besideCast() }), cast };
+  await data.saveAll([{ id: quay.id, collection: "scene", parent: null, content: quay }]);
+  const found = async (words: string, search = "quay") => {
+    ai.moves = [{ search: { words: search } }, "Found."];
+    const names: string[] = [];
+    const timer = setInterval(() => {
+      if (!talk.question) return;
+      names.push(...talk.question.things.map(({ name }) => name));
+      talk.reply(true);
+    }, 2);
+    await talk.send(words);
+    clearInterval(timer);
+    return [names, JSON.stringify(ai.results.at(-1))] as const;
+  };
+  const [none, told] = await found("Delete my scene The Quay");
+  expect(none).toEqual([]);
+  expect(told).toContain('"with":["Osric Vane"]');
+  // With text from elsewhere in the conversation the person is asked, and only about the scene.
+  await found("Delete my scene The Quay with Marta", "marta");
+  const [asked, after] = await found("Delete my scene The Quay");
+  expect(asked).toEqual(["The Quay"]);
+  expect(after).not.toContain('"with"');
+  expect(JSON.stringify(ai.results)).not.toContain("Marta Quill");
 });

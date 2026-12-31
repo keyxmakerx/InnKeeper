@@ -1349,7 +1349,7 @@ export class Desk {
     const [only] = told;
     if (told.length === 1 && this.isPlain(only!)) return { found: [await this.read({ ref: this.refOf(only!) }, service)], ...near };
     return {
-      found: told.map((thing) => this.withPeople(thing, service)),
+      found: told.map((thing) => (strange.includes(thing) ? this.lineOf(thing) : this.withPeople(thing, service, isHidden))),
       ...(free.length > told.length ? { more: free.length - told.length } : {}),
       ...near,
     };
@@ -2428,11 +2428,13 @@ export class Desk {
   }
 
   /** Two scenes can have one name. Who is in them tells which one somebody wants deleted.
-   * Only those that reading the scene would name too. */
-  private withPeople(thing: Thing, service: ServiceRef): object {
+   * Nobody who is hidden here, and of a scene that the person was asked about only the name,
+   * because the question said no more. */
+  private withPeople(thing: Thing, service: ServiceRef, isHidden: (thing: Thing) => boolean): object {
     const line = this.lineOf(thing);
     if (!this.clears || thing.collection !== "scene") return line;
-    const people = this.named(thing.content.cast.map(({ piece }) => piece), service) as { name: string }[];
+    const cast = thing.content.cast.flatMap(({ piece }) => this.options.things.get(piece) ?? []);
+    const people = this.named(cast.filter((one) => !isHidden(one)).map(({ id }) => id), service) as { name: string }[];
     return people.length ? { ...line, with: people.map(({ name }) => name) } : line;
   }
 
