@@ -868,8 +868,8 @@ export class Talk {
     let cuts = 0;
     /** It called something that puts a card or buttons there, or hears why not. */
     let tried = false;
-    /** It was told that nothing shows. */
-    let asksAgain = false;
+    /** What it wrote before it was told that nothing shows. */
+    let spoken: string | undefined;
     const isOfEvents = ({ what }: Gap) => what === "events" || what === "known";
     const isMissing = ({ what }: Gap) => what === "who" || what === "cast";
     /** What it may still be told to finish. Once, but small models draft one of the people of a
@@ -962,14 +962,16 @@ export class Talk {
         signal.throwIfAborted();
         // Others only say that they draft something, and the person looks for a card in vain.
         if (!this.plain && !isCut && !tried && this.wantsDraft(text, desk)) {
-          if (asksAgain) this.problem = NO_CARD;
+          if (spoken !== undefined) this.problem = NO_CARD;
           else {
-            asksAgain = true;
+            spoken = text.trim();
             this.update((one) => ({ text: one.text.replace(text.trim(), () => "").trim() }));
             now.push({ role: "assistant", content: text }, { role: "user", content: NOT_SHOWN });
             continue;
           }
         }
+        // It may only have spoken of cards, and what it wrote then was the answer.
+        if (spoken && !tried && !this.problem) this.update((one) => ({ text: `${spoken}\n\n${one.text}`.trim() }));
         this.update((one) => (this.answers.some(({ drafts }) => drafts.length) ? { text: withoutCodes(one.text) } : {}));
         if (reason === "length") this.problem = "The AI stopped before it was done.";
         return [...now, { role: "assistant", content: text }];
