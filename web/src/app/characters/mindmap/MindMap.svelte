@@ -426,7 +426,8 @@
     margin-top: 4px;
     padding: 1px 4px 2px;
     border-radius: var(--r-tag);
-    background: color-mix(in srgb, var(--bg) 86%, #0000);
+    /* No line shows through the words. */
+    background: var(--bg);
     line-height: 1.2;
   }
   .tag b,
