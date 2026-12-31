@@ -177,6 +177,15 @@ test("no word about love where one of the two is under 18, also after a change o
   expect(draft.fields[0]!.state).toBeUndefined();
 });
 
+test("an age that comes with the same answer counts for the word about love too", async () => {
+  add("Marta");
+  await say("Make Pip, who is close to Marta, and to Tomas", { search: { words: "marta" } }, { draft: whole("Pip", { age: 15, ties: [{ who: "Marta", what: "lover", back: "lover" }] }) }, "Here.");
+  expect(draftOf("Pip").fields.filter(({ what }) => what === "tie")).toEqual([]);
+  // Nor from the other side, if that one was written first.
+  await say("Make Bea and her friend", { draft: whole("Bea", { ties: [{ who: "Tomas", what: "lover", back: "lover" }] }), "draft#2": whole("Tomas", { age: 16 }) }, "Here.");
+  expect(draftOf("Tomas").fields.filter(({ what }) => what === "tie")).toEqual([]);
+});
+
 test("somebody who was there is changed only if the person speaks of such things", async () => {
   add("Marta");
   await say("Look for Marta", read("marta"), "There.");
@@ -231,6 +240,7 @@ test("what a text says", () => {
   expect(["make Tobias her brother", "who is related to whom", "where does she live? She lives in the mill"].map(isAboutTies)).toEqual([true, true, true]);
   expect(["a red coat", "change the opening"].map(isAboutTies)).toEqual([false, false]);
   expect([isTooYoung({ what: "crush", line: "" }, [{ age: 17 }]), isTooYoung({ what: "friend", line: "Bea is in love with Pip." }, [{ age: 17 }]), isTooYoung({ what: "sister", line: "" }, [{ age: 9 }]), isTooYoung({ what: "wife", line: "" }, [{ age: null }, { age: 40 }])]).toEqual([true, true, false, false]);
+  expect(isTooYoung({ what: "secretly in love with her", line: "" }, [{ age: 17 }])).toBe(true);
 });
 
 const robin = (age: number | null) => {

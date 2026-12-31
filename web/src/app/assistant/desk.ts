@@ -3002,9 +3002,9 @@ export class Desk {
     // Not before it is written, or nobody could answer again after an answer that broke off.
     if (adds?.isWho && (fitting.opening || fitting.sections.length)) draft.knowsYou = true;
     // Nor would the list of drafts, by what is on it: a part shows only where it changes something.
-    const { ties: tied, others, unfit: untied } = await this.tiesOf(draft, wanted.ties, service, all.name);
+    const { ties: tied, others, unfit: untied } = await this.tiesOf(draft, wanted.ties, service, all.name, all.age);
     const ties = !adds ? tied : adds.isWho || adds.only ? [] : tied.filter(({ to, title }) => !standing(now.content, { what: "tie", title, ...(to ? { to } : {}) } as Field) && !draft.fields.some((one) => one.what === "tie" && one.state !== "gone" && (to ? one.to === to : isSame(one.title, title))));
-    const isBlind = isUnread && (!!fitting.beside?.length || !!ties.length || !!fitting.traits?.some(({ off }) => off));
+    const isBlind = isUnread && (!!fitting.beside?.length || (!adds?.isWho && !adds?.only && !!tied.length) || !!fitting.traits?.some(({ off }) => off));
     const seen = isBlind ? { ...fitting, beside: [], traits: fitting.traits?.filter(({ off }) => !off) ?? [] } : fitting;
     let stands = {};
     const had = JSON.stringify(draft.fields);
@@ -3088,7 +3088,7 @@ export class Desk {
     if (hasNoName(draft)) problems.push("It has no name yet. Give it one with this ref.");
     this.bringIntoScene(draft);
     drafts.lead(draft);
-    const theirs = isBlind ? { problems: [], shown: [] } : await this.tieBack(draft, others, service);
+    const theirs = isBlind || adds?.only ? { problems: [], shown: [] } : await this.tieBack(draft, others, service);
     problems.push(...theirs.problems);
     // The same whether or not the person has somebody of that name.
     const missing = drafts.peopleOf(draft).flatMap(({ name, draft }) => (draft ? [] : [name]));
@@ -3124,15 +3124,19 @@ export class Desk {
    * Whom the connections in an answer lead to. A name that it was never told of, or that leads to
    * somebody it may not read, stays a name, and it hears nothing of that.
    */
-  private async tiesOf(draft: Draft, wanted: unknown, service: ServiceRef, called = draft.nameForAi): Promise<{ ties: DraftedTie[]; others: TiedBack[]; unfit: string[] }> {
+  private async tiesOf(draft: Draft, wanted: unknown, service: ServiceRef, called = draft.nameForAi, aged?: string): Promise<{ ties: DraftedTie[]; others: TiedBack[]; unfit: string[] }> {
     const { things, drafts } = this.options;
+    const isHidden = await this.hiddenHere();
+    // The age can come with the same answer.
+    const ownAge = aged !== undefined && /^\d+$/.test(aged.trim()) ? Number(aged) : this.ageToldOf(draft, service);
     const [ties, others, unfit]: [DraftedTie[], TiedBack[], string[]] = [[], [], []];
     const all = tiesIn(wanted);
     // Of whom it may not read it hears nothing. The press on Keep looks at everybody.
     const played = all.some(({ who }) => isPlayer(who))
       ? (await agesOf(things, drafts, draft)).flatMap(({ id }) => {
-          const one = drafts.all.find((other) => other.id === id) ?? things.get(id);
-          return one && !("content" in one && (this.isSpoiler(one) || this.isLeftAlone(one))) ? [this.ageToldOf(one, service)] : [];
+          const thing = things.get(id);
+          const one = drafts.all.find((other) => other.id === id) ?? thing;
+          return one && !(thing && (isHidden(thing) || this.isLeftAlone(thing))) ? [this.ageToldOf(one, service)] : [];
         })
       : [];
     // What was said of them before they were written.
@@ -3148,7 +3152,7 @@ export class Desk {
         continue;
       }
       const thing = id === undefined ? undefined : things.get(id);
-      const mayRead = !thing || (!this.isSpoiler(thing) && !this.isLeftAlone(thing) && this.mayGoTo(thing, service));
+      const mayRead = !thing || (!isHidden(thing) && !this.isLeftAlone(thing) && this.mayGoTo(thing, service));
       const collection = drafted?.collection ?? thing?.collection;
       const isFound = id !== undefined && mayRead && (collection === "character" || collection === "persona" || collection === "lore");
       if (!isFound && !isYou && /^\p{L}+-\d{1,3}$/u.test(one.who)) {
@@ -3156,9 +3160,9 @@ export class Desk {
         continue;
       }
       const title = isYou ? WHOEVER_PLAYS : isFound ? (drafted?.nameForAi ?? thing!.name) : one.who;
-      const ages = [this.ageToldOf(draft, service), ...(isFound ? [this.ageToldOf(drafted ?? thing!, service)] : isYou ? played : [])].map((age) => ({ age }));
+      const ages = [ownAge, ...(isFound ? [this.ageToldOf(drafted ?? thing!, service)] : isYou ? played : [])].map((age) => ({ age }));
       if (!one.off && isTooYoung(one, ages)) {
-        unfit.push(`No tie of love to “${inBrackets(title)}”: one of the two is under 18.`);
+        unfit.push(`No tie of love to “${inBrackets(one.who)}”: one of the two is under 18.`);
         continue;
       }
       ties.push({ title, text: tieText(one), ...(isFound ? { to: id! } : {}), ...(one.knows ? { reader: one.knows } : {}), ...(collection === "lore" && isFound ? { isLore: true } : {}), ...(one.off ? { off: true } : {}) });
@@ -3173,6 +3177,7 @@ export class Desk {
     }
     for (const { from, back, knows } of waiting) {
       if (from.id === draft.id || ties.some(({ to }) => to === from.id)) continue;
+      if (isTooYoung(back, [{ age: ownAge }, { age: this.ageToldOf(from, service) }])) continue;
       ties.push({ to: from.id, title: from.nameForAi, text: tieText(back), ...(knows ? { reader: knows } : {}) });
     }
     return { ties, others, unfit };
@@ -3194,7 +3199,11 @@ export class Desk {
       const isNew = "fields" in to && to.isNew;
       if (!isNew && !this.speaksOfTies) continue;
       const thing = "fields" in to ? this.options.things.get(to.id) : to;
-      const other = "fields" in to ? to : await this.beginFor(to, await this.homeFor(to, service));
+      const home = isNew || !thing ? undefined : "fields" in to ? this.homeOf(thing, to) : await this.homeFor(thing, service);
+      // As they are there, this service may not read them yet. What is said of their page would
+      // tell of it.
+      if (!isNew && thing && (await this.whomToAsk(thing, home, service)).length) continue;
+      const other = "fields" in to ? to : await this.beginFor(to, home);
       if (!other || other === draft) continue;
       const there = other.fields.some((one) => one.what === "tie" && one.to === draft.id) ||
         (thing && this.mayGoTo(thing, service) && "ties" in thing.content && thing.content.ties?.some((tie) => tie.to === draft.id && tie.reader !== "nobody"));

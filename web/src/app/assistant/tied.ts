@@ -65,7 +65,7 @@ export function withTied(piece: Piece, field: TieField & Pick<Field, "id" | "hom
 const IN_LOVE = /\b(in love with|lovers?|crush on|dating|engaged to|married|sleeps with|kiss(?:es|ed)?)\b/iu;
 /** No word about love where one of the two is under 18. */
 export const isTooYoung = ({ what, line }: Pick<Tie, "what" | "line">, two: readonly Pick<Piece, "age">[]): boolean =>
-  (bondOf(what, "people") === "love" || IN_LOVE.test(line)) && hasMinors(two);
+  (bondOf(what, "people") === "love" || IN_LOVE.test(what) || IN_LOVE.test(line)) && hasMinors(two);
 
 const FAMILY = /\b(?:connect(?:s|ed|ions?)?|relat(?:es?|ed|ions?|ionships?|ives?)|famil(?:y|ies)|kin|siblings?|brothers?|sisters?|(?:grand|step|god)?(?:mothers?|fathers?|parents?|sons?|daughters?|child(?:ren)?)|mum|mom|dad|aunts?|uncles?|cousins?|nieces?|nephews?|twins?|wife|wives|husbands?|spouses?|partners?|married|girlfriend|boyfriend|lovers?|exe?s?|friends?|rivals?|enem(?:y|ies)|bosse?s?|neighbou?rs?|mentors?|apprentices?|colleagues?|room-?mates?|lives? (?:in|at|with|on)|where .{1,40} lives?|home|know each other|knows? (?:her|him|them)|owes?|belongs? (?:to|with))\b/iu;
 /** Whether words are about who belongs to whom. */

@@ -1394,11 +1394,17 @@ export class Drafts {
   /** What the person decided, for the AI. Says only what it wrote itself, and what
    * `toldName` gives for something that was there before. */
   state(toldName: (id: string) => string | undefined): string {
+    // Whom a connection leads to can be hidden by now.
+    const tied = (one: Field | Decided): Pick<Field, "what" | "title"> => {
+      const to = "to" in one ? one.to : undefined;
+      if (one.what !== "tie" || ("id" in one && !to) || this.all.some(({ id, isNew }) => isNew && id === to)) return one;
+      return { what: one.what, title: (to && toldName(to)) ?? "somebody" };
+    };
     return this.all
       .map(({ ref, id, kind, names, fields, decided, lineForAi: line }) => {
         const name = inBrackets([...names].at(-1) ?? "");
         const those = (state: Field["state"]) =>
-          [...decided, ...fields].filter((one) => one.state === state).map((one) => inBrackets(labelOf(one))).join(", ");
+          [...decided, ...fields].filter((one) => one.state === state).map((one) => inBrackets(labelOf(tied(one)))).join(", ");
         const parts = (
           [
             ["kept", those("kept")],
