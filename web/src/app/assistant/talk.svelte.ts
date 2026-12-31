@@ -656,7 +656,7 @@ export class Talk {
     await this.drafts.settled();
     return this.closed ? [] : this.desk.lacking(screen);
   }
-  /** The person said “Not now” in this conversation. */
+  /** The person pressed “Leave empty” in this conversation. */
   isFull = $state(false);
 
   /** The person wants those parts drafted. */

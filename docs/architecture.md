@@ -2334,7 +2334,7 @@ same assistant with the open card in view.
   - what is empty on a page is found by plain code, and no model is asked until the
     person presses "Fill in". Whoever is hidden from the person is not named there, a
     section that no AI may read counts as filled, and only what is empty can change.
-    "Not now" stands as `left_empty` on the original. No model is told of it, and it
+    "Leave empty" stands as `left_empty` on the original. No model is told of it, and it
     leaves with no share, publication, copy or file;
   - a draft shows every changed field in full, with invisible characters
     revealed. A long one is a list of titles, first words and readers that opens,

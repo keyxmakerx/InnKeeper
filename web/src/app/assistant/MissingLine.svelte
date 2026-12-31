@@ -21,7 +21,7 @@
   <div class="missing" role="group" aria-label="What is still empty">
     <p>{shown.map(saidOf).join(" ")}</p>
     <Button small onclick={() => talk.fillIn(shown)}>Fill in</Button>
-    <Button small onclick={() => talk.leaveEmpty(shown)}>Not now</Button>
+    <Button small onclick={() => talk.leaveEmpty(shown)}>Leave empty</Button>
   </div>
 {/if}
 

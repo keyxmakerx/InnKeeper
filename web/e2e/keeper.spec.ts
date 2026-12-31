@@ -500,7 +500,7 @@ for (const size of ["computer", "phone"] as const) {
     if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/missing-card-${size}.png` });
     await card.getByRole("button", { name: /^Keep/ }).first().click();
     await expect(line).toContainText("Ida Vance has no Personality yet.");
-    await line.getByRole("button", { name: "Not now" }).click();
+    await line.getByRole("button", { name: "Leave empty" }).click();
     await expect(line).toHaveCount(0);
     await panel(page).getByRole("button", { name: "Start over" }).click();
     await expect(panel(page).getByText("What is missing here?")).toBeVisible();

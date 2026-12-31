@@ -158,7 +158,7 @@ test("what the person keeps to themselves is not told, also not that it is there
   expect(ai.sent).toContain("Missing there: section “Appearance”");
 });
 
-test("“Not now” is remembered on the character, and says nothing more in this conversation", async () => {
+test("“Leave empty” is remembered on the character, and says nothing more in this conversation", async () => {
   const one = tim();
   begin([one, tim({ name: "Una" }), tim({ name: "Vic" }), tim({ name: "Wim" })]);
   const all = await talk.lacking();
