@@ -1,13 +1,17 @@
 // @vitest-environment node
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { StoryMap } from "../../protocol/StoryMap";
-import { openScene } from "../../engine";
+import { newPiece, openScene } from "../../engine";
+import { openRoleplay } from "../../engine/saved";
+import { emptyBook } from "../characters/records";
+import { newPersona } from "../characters/personas";
 import { besideCast } from "../chat/begin";
 import { loadVault } from "../data/testing";
 import type { Screen } from "../shell/address";
 import { type Move, PretendAi } from "./pretendAi";
 import { Talk } from "./talk.svelte";
-import { answerOf, EVENTS, modelsOf, section, Store, WHOLE } from "./testing";
+import { answerOf, EVENTS, modelsOf, person, section, Store, WHOLE } from "./testing";
+import { Things } from "./things";
 
 loadVault();
 
@@ -35,15 +39,16 @@ function scene(name: string, text = "A boathouse on stilts.") {
   store.put("scene", one);
   return one;
 }
-async function say(words: string, ...moves: Move[]): Promise<void> {
+const say = (words: string, ...moves: Move[]) => tell(words, moves);
+async function tell(words: string, moves: Move[], { yes = true, pressed = false } = {}): Promise<void> {
   ai.asked.length = 0;
   ai.moves = moves;
   let isOver = false;
-  const sent = talk.send(words).finally(() => (isOver = true));
+  const sent = talk.send(words, undefined, pressed).finally(() => (isOver = true));
   while (!isOver) {
     if (talk.question) {
       asked++;
-      talk.reply(true);
+      talk.reply(yes);
     }
     await new Promise((done) => setTimeout(done, 2));
   }
@@ -134,4 +139,160 @@ test("a scene stays when its map cannot be drawn, and its words do not come back
   expect(talk.drafts.all.some(({ kind }) => kind === "scene")).toBe(true);
   expect(answerOf(talk).maps).toEqual([]);
   expect(talk.problem).toContain("The scene is there, but not its map.");
+});
+
+function story(name: string) {
+  const robin = newPersona("Robin", "");
+  store.put("persona", robin);
+  const one = openRoleplay(
+    JSON.stringify({ id: crypto.randomUUID(), name, personas: [{ id: robin.id, kind: "persona" }], playing: robin.id, narrator: { style: "voices_everyone" }, seed: 1, readers: [{ own: HOME }], cast: [] }),
+  );
+  store.put("chat", one);
+  return one;
+}
+const ticked = () => answerOf(talk).maps[0]!.map.draft!.lines.map(({ on }) => on);
+
+test("another AI is told of places that an AI named on a scene's map only after a yes", async () => {
+  story("Fog");
+  scene("The Quay");
+  await say("Make a map for The Quay", "MAP\nadd place: Old Chapel\nEND");
+  await answerOf(talk).maps[0]!.keep();
+  const away = ai.choice("b81d0c5e-1f0a-4b7e-8c22-5a9e7d3f6c02", "Away");
+  const other = new Talk({ data: store.data, models: modelsOf([away]), has: () => true, screen: () => screen, onsignedout: () => {} });
+  talk.close();
+  talk = other;
+  const mill = "MAP\nadd place: Mill\nEND";
+  await tell("Change the map of The Quay so that it has a mill", [mill], { yes: false });
+  expect(asked).toBe(1);
+  expect(ai.asked).toHaveLength(0);
+  await say("Change the map of The Quay so that it has a mill", mill);
+  expect(asked).toBe(2);
+  expect(sent()).toContain("Old Chapel");
+  // One yes is enough.
+  await say("Change the map of The Quay so that it has a barn", "MAP\nadd place: Barn\nEND");
+  expect(asked).toBe(2);
+});
+
+test("a map is not kept on the card once others play in the story", async () => {
+  const fog = story("Fog");
+  await say("Make a map for Fog", PLAN);
+  const [card] = answerOf(talk).maps;
+  const shared = vi.spyOn(Things.prototype, "isShared").mockImplementation(({ id }) => id === fog.id);
+  await card!.keep();
+  expect(card!.map.problem).toContain("Others play in this story");
+  expect(await maps(fog.id)).toEqual([]);
+  shared.mockRestore();
+});
+
+test("nothing is ticked if somebody else may have had a say in it", async () => {
+  const quay = scene("The Quay");
+  store.put("character", person("Gull", { creator: "Somebody" }));
+  await say("Look at Gull", { search: { words: "gull" } }, "A bird.");
+  await tell("Make a map for The Quay", [PLAN], { pressed: true });
+  expect(ticked()).toEqual([false]);
+  await say("Make a map for The Quay", PLAN);
+  expect(ticked()).toEqual([true]);
+  const book = { ...emptyBook(), name: "Harbour" };
+  const pier = { ...newPiece({ built_in: "place" }, []), name: "Long Pier", creator: "Somebody" };
+  await store.saveAll([
+    { id: book.id, collection: "lorebook", parent: null, content: book },
+    { id: pier.id, collection: "lore", parent: book.id, content: pier },
+    { id: quay.id, collection: "scene", parent: null, content: { ...quay, books: [book.id] } },
+  ]);
+  await say("Make a map for The Quay", "MAP\nadd place: Mill\nEND");
+  expect(ticked()).toEqual([false]);
+});
+
+const AWAY = "b81d0c5e-1f0a-4b7e-8c22-5a9e7d3f6c02";
+/** The same person, with an AI that may read no story of theirs. */
+function withAway(): void {
+  talk.close();
+  talk = new Talk({ data: store.data, models: modelsOf([ai.choice(AWAY, "Away")]), has: () => true, screen: () => screen, onsignedout: () => {} });
+}
+
+test("the name on a button is told to no AI, also after a no", async () => {
+  story("Fog");
+  story("Fog");
+  withAway();
+  await say("Make a map for Fog");
+  const [label] = talk.said.at(-1)!.answers;
+  expect(label).toBe("The story “Fog”");
+  await tell(label!, [PLAN], { yes: false });
+  expect(talk.problem).toContain("may not read this map");
+  await say("Thanks", "You are welcome.");
+  expect(sent()).toContain("Thanks");
+  expect(sent()).not.toContain("The story “Fog”");
+});
+
+test("a place that was drafted from something private is told for a scene's map only after a yes", async () => {
+  story("Fog");
+  const book = { ...emptyBook(), name: "Harbour" };
+  const crypt = { ...newPiece({ built_in: "place" }, []), name: "Old Crypt", drafted_from_private: true };
+  const plain = person("Marta");
+  const marta = { ...plain, voice: { ...plain.voice!, books: [book.id] } };
+  store.put("lorebook", book);
+  store.put("lore", crypt, book.id);
+  store.put("character", marta);
+  withAway();
+  // Not kept yet, and then kept.
+  await say("Make a scene in a castle with Marta", { search: { words: "marta" } }, { draft: { ...drafted("The Quay"), cast: ["Marta"] } }, "Here it is.");
+  await tell("Now make a map for it", [PLAN], { yes: false });
+  expect([asked, ai.asked.length]).toEqual([1, 0]);
+  const quay = scene("The Mill");
+  store.put("scene", { ...quay, books: [book.id] } as { id: string });
+  await tell("Make a map for The Mill", [PLAN], { yes: false });
+  expect([asked, ai.asked.length]).toEqual([2, 0]);
+  talk.startOver();
+  await say("Make a map for The Mill", PLAN);
+  expect(asked).toBe(3);
+  expect(sent()).toContain("Old Crypt");
+});
+
+test("what was said about a map goes when the scene is deleted", async () => {
+  const quay = scene("The Quay");
+  await say("Make a map for The Quay", PLAN);
+  await answerOf(talk).maps[0]!.keep();
+  talk.startOver();
+  await say("Change the map of The Quay so that it has a pier", "Should the boathouse have a cellar?");
+  await talk.keep();
+  const kept = async () => JSON.stringify(await store.list("settings"));
+  expect(await kept()).toContain("have a cellar");
+  await store.remove(quay.id);
+  await vi.waitFor(async () => expect(await kept()).not.toContain("have a cellar"));
+});
+
+test("a name that comes back into the box is still the one on the button", async () => {
+  story("Fog");
+  story("Fog");
+  await say("Make a map for Fog");
+  const label = talk.said.at(-1)!.answers[1]!;
+  ai.moves = [{ status: 401, body: "{}" }];
+  expect(await talk.send(label)).toBe(label);
+  await say(label, PLAN);
+  expect(answerOf(talk).maps).toHaveLength(1);
+  expect(sent()).not.toContain(label);
+});
+
+test("a place in the lorebook of somebody hidden is asked about too, without its name", async () => {
+  story("Fog");
+  const book = { ...emptyBook(), name: "Lair" };
+  const plain = person("Strangler", { spoiler: true });
+  const hidden = { ...plain, voice: { ...plain.voice!, books: [book.id] } };
+  store.put("lorebook", book);
+  const crypt = { ...newPiece({ built_in: "place" }, []), name: "Old Crypt", creator: "Somebody", drafted_from_private: true };
+  store.put("lore", crypt, book.id);
+  store.put("character", hidden);
+  const quay = scene("The Quay");
+  store.put("scene", { ...quay, cast: [{ piece: hidden.id, importance: null, group: null }] } as { id: string });
+  withAway();
+  let told = "";
+  const timer = setInterval(() => (told ||= JSON.stringify(talk.question?.circles ?? "")), 1);
+  await tell("Make a map for The Quay", [PLAN], { yes: false });
+  expect([asked, ai.asked.length]).toEqual([1, 0]);
+  clearInterval(timer);
+  expect(told).not.toMatch(/Old Crypt|Strangler/);
+  talk.startOver();
+  await say("Make a map for The Quay", PLAN);
+  expect([asked, ai.asked.length]).toEqual([2, 1]);
+  expect(ticked()).not.toContain(true);
 });

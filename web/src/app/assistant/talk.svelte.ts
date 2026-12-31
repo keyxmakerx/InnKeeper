@@ -41,7 +41,7 @@ import { isEmptied } from "./ownwords";
 import { inBrackets, isNobody, isPlainYes, offersToClear, saysDraft, wantsCleared, wantsNew, wantsTelling, withoutLines } from "./words";
 import { LINE } from "./whole";
 import { labelsFor, meantBy, wantsMap } from "./formap";
-import { MapCard } from "./mapcard.svelte";
+import { MapCard, OTHERS_PLAY } from "./mapcard.svelte";
 
 /** One bubble on the screen. An answer is one or more: whatever comes later stands below
  * what is there, or it would push away what the person is about to press. */
@@ -667,13 +667,14 @@ export class Talk {
   /** Gives back what `exchange` does. `ref` is something that the text is about. `given` is what
    * a page wrote into the box. */
   send(text: string, ref?: string, pressed = false, given = ""): Promise<string | undefined> {
-    const chosen = this.whichMap?.labels.get(text.trim());
+    const { whichMap } = this;
+    const chosen = whichMap?.labels.get(text.trim());
     // On the page of a map the changes go onto that one.
     const isForMap = !given && !this.goesOn && !this.desk.adds && !ref && !onMap.map && wantsMap(text);
-    const { words: before = "" } = this.whichMap ?? {};
+    const { words: before = "", isPressed: wasPressed = false } = this.whichMap ?? {};
     this.whichMap = undefined;
-    if (chosen) return this.exchange(text, pressed, given, (_, choice, desk, signal) => this.drawFor(before, undefined, choice, desk, signal, chosen));
-    if (isForMap && !wantsNew(text)) return this.exchange(text, pressed, given, (words, choice, desk, signal) => this.drawFor(words, words, choice, desk, signal));
+    if (chosen) return this.afterButton(whichMap, () => this.exchange(text, pressed, given, (_, choice, desk, signal) => this.drawFor(before, undefined, choice, desk, signal, wasPressed, chosen)));
+    if (isForMap && !wantsNew(text)) return this.exchange(text, pressed, given, (words, choice, desk, signal) => this.drawFor(words, words, choice, desk, signal, pressed));
     return this.exchange(text, pressed, given, async (words, choice, desk, signal) => {
       const old = new Set(this.drafts.all);
       desk.drawsAfter = isForMap;
@@ -682,7 +683,7 @@ export class Talk {
       if (!scene) return messages;
       // What was written stays, whatever becomes of the map.
       this.messages = messages;
-      await this.drawFor(words, words, choice, desk, signal, scene.id).catch((error: unknown) => {
+      await this.drawFor(words, words, choice, desk, signal, pressed, scene.id).catch((error: unknown) => {
         if (!(error instanceof NotAnswered)) throw error;
         this.problem = `The scene is there, but not its map. ${error.message}`;
       });
@@ -719,20 +720,34 @@ export class Talk {
     ];
   }
 
+  /** The name on a button is told to no AI, also if nothing came of the press. */
+  private isOnButton = false;
+  private async afterButton(which: Talk["whichMap"], run: () => Promise<string | undefined>): Promise<string | undefined> {
+    this.isOnButton = true;
+    try {
+      const back = await run();
+      // It stands in the box again, for another AI.
+      if (back !== undefined) this.whichMap = which;
+      return back;
+    } finally {
+      this.isOnButton = false;
+    }
+  }
+
   /** The map that was drawn for a new scene and is not kept yet. */
   mapFor(scene: Draft): MapCard | undefined {
     return this.said.flatMap(({ maps }) => maps).findLast(({ map }) => map.of === scene.id && map.draft);
   }
 
   /** The person was asked for which one the map is, and what they had asked for. */
-  private whichMap: { words: string; labels: ReadonlyMap<string, string> } | undefined;
+  private whichMap: { words: string; labels: ReadonlyMap<string, string>; isPressed: boolean } | undefined;
 
   /**
    * Draws a map for a scene or story from any page, on a card of its own. The app finds out
    * which one is meant, so no AI hears of the others. `said` is what the person
    * just wrote, unless it is a name that stood on a button.
    */
-  private async drawFor(words: string, said: string | undefined, choice: Choice, desk: Desk, signal: AbortSignal, id?: string): Promise<readonly ChatMessage[]> {
+  private async drawFor(words: string, said: string | undefined, choice: Choice, desk: Desk, signal: AbortSignal, isPressed: boolean, id?: string): Promise<readonly ChatMessage[]> {
     await desk.where(this.options.screen());
     const all = await desk.placesForMap();
     signal.throwIfAborted();
@@ -743,13 +758,16 @@ export class Talk {
     if (!place || those.length > 1) {
       const some = [...(those.length ? those : all.filter(({ isOpen, drafted }) => isOpen || drafted))].slice(0, MOST_TO_PICK);
       const labels = labelsFor(some);
-      this.whichMap = { words, labels };
+      this.whichMap = { words, labels, isPressed };
       const more = those.length > some.length ? " There are more than fit here, so you can also write more of its name." : "";
       this.update(() => ({ text: place ? `Which one is the map for?${more}` : "Which scene or story is the map for? Write “a map for” and its name, or open it first.", answers: [...labels.keys()] }));
       return answered;
     }
     const there = this.said.flatMap(({ maps }) => maps).findLast(({ map }) => map.of === place.id);
-    const card = there ?? (await MapCard.open(this.options.data, this.drafts, place));
+    const card = there ?? (await MapCard.open(this.options.data, this.drafts, place, async () => {
+      await this.things.ready();
+      return desk.isPlayedByOthers(place.id);
+    }));
     const isStale = () => signal.aborted || this.closed;
     if (!card || isStale()) {
       if (!there) card?.map.close();
@@ -758,12 +776,12 @@ export class Talk {
     }
     try {
       const { map } = card;
-      if (desk.isPlayedByOthers(map.of)) throw new NotAnswered("Others play in this story. Ask for its map on the map itself.");
+      if (desk.isPlayedByOthers(map.of)) throw new NotAnswered(OTHERS_PLAY);
       if (there) await map.renew();
       if (map.unsure) throw new NotAnswered(NOT_OPEN);
       if (!map.canChange) throw new NotAnswered(place.what === "story" ? "The map of this story cannot be changed here. It may be turned off in its settings." : "This map cannot be changed now.");
       const may = async () => {
-        const told = await desk.forCard(map, words, readerOf(choice.target));
+        const told = await desk.forCard(map, words, readerOf(choice.target), isPressed);
         signal.throwIfAborted();
         if (!told) throw new NotAnswered(desk.waits ? WAITS : card.waits ? "Another AI wrote this scene. Keep the scene first, then ask for its map." : `${choice.service} may not read this map.`);
         return told;
@@ -947,6 +965,7 @@ export class Talk {
    * with half an exchange, and still has to know what was asked for. What was read stays among
    * the desk's sources either way. */
   private brokenOff(): ChatMessage[] {
+    if (this.isOnButton) return [...this.messages];
     const words = this.said.findLast(({ from }) => from === "person")?.text ?? "";
     const came = this.answers.flatMap(({ text }) => text || []);
     return [...this.messages, { role: "user", content: words }, { role: "assistant", content: [...came, BROKE_OFF].join("\n\n") }];
