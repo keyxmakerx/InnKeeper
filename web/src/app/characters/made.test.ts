@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import { newPiece, openPiece, openScene } from "../../engine";
 import { loadVault } from "../data/testing";
 import { withWhom } from "./homes";
-import { whenMade } from "./made";
+import { whenMade, withCapital } from "./made";
 import { recordsOf } from "./records";
 import { newPlayed, newThing } from "./thing.svelte";
 
@@ -13,10 +13,11 @@ test("a date is told by the reader's clock, and what is older says none", () => 
   const now = new Date(2027, 0, 3, 9, 30).getTime();
   expect(whenMade(new Date(2027, 0, 3, 0, 5).getTime(), now)).toBe("made today at 00:05");
   expect(whenMade(new Date(2027, 0, 2, 23, 55).getTime(), now)).toBe("made yesterday at 23:55");
-  expect(whenMade(new Date(2026, 11, 31, 14, 5).getTime(), now)).toBe("made on 31 December 2026");
+  expect(whenMade(new Date(2026, 11, 31, 14, 5).getTime(), now)).toBe("made on 31 December 2026 at 14:05");
   expect(whenMade(undefined, now)).toBe("");
+  expect([withCapital("made today at 00:05"), withCapital("")]).toEqual(["Made today at 00:05", ""]);
   expect(withWhom({ what: "scene", people: ["Vera"] })).toBe("with Vera");
-  expect(withWhom({ what: "scene", people: [], made: new Date(2020, 1, 2).getTime() })).toBe("with nobody in it, made on 2 February 2020");
+  expect(withWhom({ what: "scene", people: [], made: new Date(2020, 1, 2, 8, 0).getTime() })).toBe("with nobody in it, made on 2 February 2020 at 08:00");
 });
 
 test("whoever is new has a date, a copy has its own, and lore has none", () => {

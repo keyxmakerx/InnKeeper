@@ -567,7 +567,7 @@ test("the AI hears when a scene was made only while something is to be deleted, 
   ai.moves = [{ clear_out: { refs: ["scene-1"] } }, "Look."];
   await talk.send("Delete the old one");
   const { rows } = answerOf(talk).clearings[0]!;
-  expect(rows.map(({ whom }) => whom).sort()).toEqual(["with Vera, made on 2 January 2026", "with Vera, made on 7 June 2026"]);
+  expect(rows.map(({ whom }) => whom).sort()).toEqual(["with Vera, made on 2 January 2026 at 09:05", "with Vera, made on 7 June 2026 at 18:00"]);
 });
 
 test("nothing starts ticked that could be mistaken for another", async () => {

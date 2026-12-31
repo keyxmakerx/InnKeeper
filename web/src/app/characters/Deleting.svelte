@@ -8,6 +8,7 @@
   import type { Data } from "../data";
   import { address } from "../shell/address";
   import { type Along, clear, type Going, type Kept, type Line, planner, type Planner } from "./clearing";
+  import { withCapital } from "./made";
   import { whichAreClosed } from "./removing";
   import { NAME } from "../assistant/name";
   import Shown from "./Shown.svelte";
@@ -106,7 +107,6 @@
     return [more ?? kinds[what], plan ? usedBy(id) : ""].filter(Boolean).join(more ? " " : ". ") || undefined;
   };
   const names = $derived(sections.flatMap(({ lines }) => lines.map(({ name }) => name.trim())));
-  const sentence = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
   /** Says what it is and when it was made where another on the list has the same name, as a story and the one in it often do. */
   const told = ({ id, name, what }: Going, line: string | undefined) => {
     const kind = kinds[what] || "Character";
@@ -114,7 +114,7 @@
     if (!isTwin) return line;
     const made = looked?.whenMade(id);
     const its = line?.includes(kind) ? line : [kind, line].filter(Boolean).join(". ");
-    return made ? `${its.replace(/\.?$/, ".")} ${sentence(made)}` : its;
+    return made ? `${its.replace(/\.?$/, ".")} ${withCapital(made)}.` : its;
   };
   const offered = $derived(new Map(plan?.offered.map((one) => [one.id, one])));
   const isGoing = (one: Line) => {
@@ -308,7 +308,7 @@
       </p>
     {/if}
     {#if others}
-      {#if one}<p role="status">{plan ? usedBy(one.id).replace(/\.?$/, ".") : ""}{#if looked?.whenMade(one.id)}{" "}{sentence(looked.whenMade(one.id))}{/if}</p>{/if}
+      {#if one}<p role="status">{plan ? usedBy(one.id).replace(/\.?$/, ".") : ""}{#if looked?.whenMade(one.id)}{" "}{withCapital(looked.whenMade(one.id))}.{/if}</p>{/if}
       <p>A story that uses one of them keeps a copy of its own.{#if scenesLose}{" "}A scene does not: it stays, but without them.{/if}{#if has("lorebook")}{" "}A lorebook goes with its lore.{/if}</p>
     {/if}
     {#if changed.size}

@@ -7,7 +7,7 @@
   import { address } from "../../shell/address";
   import { screens } from "../../shell/screens";
   import { readable } from "../filled-in";
-  import { whenMade } from "../made";
+  import { whenMade, withCapital } from "../made";
   import Shown from "../Shown.svelte";
   import StoryText from "../StoryText.svelte";
 
@@ -31,7 +31,7 @@
   {#if src}<img {src} alt="" />{/if}
   <p><Shown text={readable(scene.summary) || "Nothing says what it is in one line."} /></p>
   {#if scene.creator}<p class="note">Made by <Shown text={scene.creator} /></p>{/if}
-  {#if made}<p class="note">M{made.slice(1)}</p>{/if}
+  {#if made}<p class="note">{withCapital(made)}</p>{/if}
   {#if cast.length}
     <ul aria-label="Who is in it">
       {#each cast as { id, ...one } (id)}
