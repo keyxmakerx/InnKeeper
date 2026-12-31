@@ -21,6 +21,10 @@ condensed: boolean,
  */
 side: boolean, 
 /**
+ * What an event brought out, and not how one ended.
+ */
+lasting: boolean, 
+/**
  * Ids of those who know this summary and are told another one in its place.
  */
 untold: Array<string>, 

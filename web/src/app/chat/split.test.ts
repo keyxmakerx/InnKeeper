@@ -1,6 +1,6 @@
 import type { Piece } from "../../protocol/Piece";
 import { wishFor } from "./encounters";
-import { addEvents, eventsIn, waitsFor } from "./happens";
+import { addEvents, eventsIn, rememberSecrets, waitsFor } from "./happens";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
@@ -691,12 +691,24 @@ test("a secret comes out only in the group of the one whose it is", async () => 
   expect(await begin(thief)).toBe(false);
   expect(waitsFor(story, duke)).toBeUndefined();
   expect(await begin(duke)).toBe(true);
-  await vi.waitFor(() => expect(kept("a duke")).toEqual([[sam, osric]]));
+  const narrate = async () => {
+    const told = story.message({ from: "narrator", name: "", text: "A rider calls it out." });
+    await story.trySave([told], (now) => ({ ...now, newest: told.id }));
+    await rememberSecrets(playing, told.id);
+  };
 
   await playing.play(lena);
   await say(inn, "Where did he go?");
+  // What is told here is not what waits to be told at the harbour.
+  await narrate();
+  expect(kept("a duke")).toEqual([]);
   expect(waitsFor(story, thief)).toBeUndefined();
   expect(await begin(thief)).toBe(true);
-  await vi.waitFor(() => expect(kept("a thief")).toEqual([[lena, marta, pim]]));
+  await narrate();
+  expect(kept("a thief")).toEqual([[lena, marta, pim]]);
+  expect(kept("a duke")).toEqual([]);
+  await playing.play(sam);
+  await narrate();
   expect(kept("a duke")).toEqual([[sam, osric]]);
+  expect(kept("a thief")).toEqual([[lena, marta, pim]]);
 });

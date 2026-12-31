@@ -306,6 +306,11 @@ export const whatEventsDo = (story: Story, found: Reached[]) =>
 export const whereEventsStand = (story: Story) =>
   answer<Record<string, EventState>>(() => core.whereEventsStand(json(story)));
 
+/** For every secret that has begun to come out, by the id of its event: the message that told
+ * it, or null while it waits to be told. */
+export const secretsTold = (story: Story) =>
+  answer<Record<string, string | null>>(() => core.secretsTold(json(story)));
+
 /** How long the story is as its events count, for one that is to come "some time". */
 export const lengthForEvents = (story: Story) =>
   answer<number>(() => core.lengthForEvents(json(story)));

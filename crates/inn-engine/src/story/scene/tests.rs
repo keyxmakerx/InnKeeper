@@ -1971,9 +1971,8 @@ fn a_secret_is_kept_until_an_event_brings_it_out() {
     }];
     // Ilse heard the message, but is not there any more.
     let out = "This has come out: Teodor and Sam know it by now. With them Wren";
-    let wrens = sent(&story, wren());
-    holds(&wrens, &[secret, out]);
-    lacks(&wrens, &["keeps it so"]);
+    // The narrator tells it, and until then she keeps it.
+    holds(&sent(&story, wren()), &[kept]);
     let narrator = sent(&story, Audience::Narrator);
     let known = "## A secret (known to Wren, Teodor and Sam)\n";
     let now = "a secret of Wren's comes out in front of everybody: \u{201c}Wren is the lost heir\u{201d}.";
@@ -1985,7 +1984,18 @@ fn a_secret_is_kept_until_an_event_brings_it_out() {
     // Those who were there get it as something to remember, and not from here.
     lacks(&sent(&story, teodor), &["lost heir"]);
 
-    story.branch[0].present = inn_protocol::Present::Unknown;
+    let mut passage = story.branch[0].clone();
+    passage.id = id(700);
+    passage.after = story.branch.last().map(|one| one.id);
+    passage.from = Said::Narrator;
+    passage.events.clear();
+    story.branch.push(passage);
+    let wrens = sent(&story, wren());
+    holds(&wrens, &[secret, out]);
+    lacks(&wrens, &["keeps it so"]);
+
+    let last = story.branch.last_mut().unwrap();
+    last.present = Present::Unknown;
     holds(
         &sent(&story, wren()),
         &["This has come out, and Wren does not"],
@@ -2001,6 +2011,192 @@ fn a_secret_is_kept_until_an_event_brings_it_out() {
             .event_secret_of,
         None
     );
+}
+
+use inn_protocol::Speaker as Said;
+
+const fn beside(speaks: NarratorTurn) -> NarratorStyle {
+    NarratorStyle::BesideCast { speaks }
+}
+
+/// The story with a secret of Wren's whose event begins with the first message. Then these
+/// were said.
+fn with_a_secret_begun(after: &[(Said, &str)]) -> Story {
+    let mut story = story();
+    let secret = "Wren is the lost heir.";
+    let sections = &mut story.characters[0].sections;
+    sections.push(section(110, "A secret", secret, Reader::Character));
+    let mut event = piece(21, "The heir");
+    event.sections = vec![section(22, "What happens", secret, Reader::Narrator)];
+    event.plan = Some(Plan {
+        reveals: Some(inn_protocol::Reveals {
+            piece: id(1),
+            section: id(110),
+        }),
+        ..Plan::default()
+    });
+    story.roleplay.books = vec![id(20)];
+    story.books = vec![book(20, vec![event])];
+    story.branch.truncate(1);
+    story.branch[0].events = vec![inn_protocol::EventChange {
+        event: id(21),
+        change: EventStep::Started,
+    }];
+    story.branch[0].present = Present::Known(vec![id(1), id(2), id(9)]);
+    for (at, (from, text)) in after.iter().enumerate() {
+        let mut line = story.branch[0].clone();
+        line.id = id(700 + at as u128);
+        line.after = story.branch.last().map(|one| one.id);
+        line.events = Vec::new();
+        line.from = *from;
+        line.text = (*text).to_owned().into();
+        story.branch.push(line);
+    }
+    story
+}
+
+#[test]
+fn a_secret_is_out_only_with_the_message_that_tells_it() {
+    let narrator = Said::Narrator;
+    let [wrens, teodors] = [1, 2].map(|n| Said::Character(id(n)));
+    let sam = Said::Persona(story().roleplay.playing);
+    let told = |story: &Story| {
+        let told = secrets_told(story);
+        assert_eq!(told.len(), 1);
+        told[&id(21)]
+    };
+    let with = |after: &[(Said, &str)]| told(&with_a_secret_begun(after));
+
+    assert_eq!(with(&[]), None);
+    assert_eq!(with(&[(teodors, "Rain again."), (sam, "Yes.")]), None);
+    assert_eq!(
+        with(&[(teodors, "Hm."), (narrator, "A rider calls.")]),
+        Some(id(701))
+    );
+    // Whoever has the secret tells it only where nobody narrates by themselves.
+    let hm = [(wrens, "Hm."), (narrator, "A rider calls.")];
+    assert_eq!(with(&hm[..1]), None);
+    assert_eq!(with(&hm), Some(id(701)));
+    for (style, tells) in [
+        (NarratorStyle::None, true),
+        (beside(NarratorTurn::WhenAsked), true),
+        (beside(NarratorTurn::WhenNeeded), false),
+        (NarratorStyle::VoicesEveryone, false),
+    ] {
+        let mut story = with_a_secret_begun(&[(teodors, "Rain again."), (wrens, "It is true.")]);
+        story.roleplay.narrator.style = style;
+        assert_eq!(told(&story), tells.then(|| id(701)), "{style:?}");
+    }
+    // What is written right after a no is only about that.
+    let no = [(sam, "No. Stop."), (narrator, "The room is quiet.")];
+    assert_eq!(with(&no), None);
+    let later = [
+        no[0],
+        no[1],
+        (sam, "I sit down."),
+        (narrator, "A rider calls."),
+    ];
+    assert_eq!(with(&later), Some(id(703)));
+
+    let mut hidden = with_a_secret_begun(&[(narrator, "A rider calls.")]);
+    hidden.branch[1].hidden = true;
+    assert_eq!(told(&hidden), None);
+    // Once the event is over, the narrator is not told of it any more.
+    let mut over = with_a_secret_begun(&[no[0], no[1], (sam, "I sit."), (narrator, "Rain.")]);
+    over.branch[2].events = vec![inn_protocol::EventChange {
+        event: id(21),
+        change: EventStep::Ended { outcome: None },
+    }];
+    assert_eq!(told(&over), None);
+
+    let mut none = with_a_secret_begun(&[]);
+    none.branch[0].events.clear();
+    assert!(secrets_told(&none).is_empty());
+}
+
+#[test]
+fn events_that_wait_are_told_one_after_the_other() {
+    let narrator = Said::Narrator;
+    let sam = Said::Persona(story().roleplay.playing);
+    let lines = [
+        (sam, "Listen."),
+        (narrator, "A rider calls."),
+        (narrator, "Hail falls."),
+    ];
+    let mut story = with_a_secret_begun(&lines);
+    let mut hail = piece(23, "The hail");
+    hail.sections = vec![section(24, "What happens", "Hail falls.", Reader::Narrator)];
+    hail.plan = Some(Plan::default());
+    story.books[0].pieces.push(hail);
+    // The secret has begun with the message before.
+    let hail = inn_protocol::EventChange {
+        event: id(23),
+        change: EventStep::Started,
+    };
+    story.branch[1].events = vec![hail];
+    let whole = story.branch.clone();
+    let at = |length: usize| Story {
+        branch: whole[..length].to_vec(),
+        ..story.clone()
+    };
+    let waits = |length| {
+        let scene = scene_for(&at(length), Audience::Narrator).unwrap();
+        (scene.event_waits, scene.event_secret_of.is_some())
+    };
+    assert_eq!(waits(2), (true, true));
+    assert_eq!(waits(3), (true, false));
+    assert_eq!(waits(4), (false, false));
+    assert_eq!(secrets_told(&at(2))[&id(21)], None);
+    assert_eq!(secrets_told(&at(4))[&id(21)], Some(id(701)));
+
+    // The other way round the secret waits for the second passage, and is kept until then.
+    story.branch[0].events[0].event = id(23);
+    story.branch[1].events[0].event = id(21);
+    let whole = story.branch.clone();
+    let at = |length: usize| Story {
+        branch: whole[..length].to_vec(),
+        ..story.clone()
+    };
+    for length in [2, 3] {
+        assert_eq!(secrets_told(&at(length))[&id(21)], None);
+    }
+    let kept = "Nobody here knows this, and Wren keeps it so";
+    let (hail, heir) = ("Happening now, The hail", "Happening now, The heir");
+    let first = sent(&at(2), Audience::Narrator);
+    holds(&first, &[kept, hail]);
+    lacks(&first, &[heir]);
+    let second = sent(&at(3), Audience::Narrator);
+    holds(&second, &[heir]);
+    lacks(&second, &[kept]);
+    assert_eq!(secrets_told(&at(4))[&id(21)], Some(id(702)));
+}
+
+#[test]
+fn a_secret_is_kept_on_right_after_a_no() {
+    let kept = "Nobody here knows this, and Wren keeps it so";
+    let out = "This has come out";
+    let sam = Said::Persona(story().roleplay.playing);
+    let no = (sam, "No. Stop.");
+    let refused = with_a_secret_begun(&[no]);
+    for voice in [wren(), Audience::Narrator] {
+        let text = sent(&refused, voice);
+        holds(&text, &[kept]);
+        lacks(&text, &[out, "Happening now"]);
+    }
+    let after = [no, (Said::Narrator, "It is quiet."), (sam, "I sit down.")];
+    let waits = with_a_secret_begun(&after);
+    holds(&sent(&waits, Audience::Narrator), &[out]);
+    // Wren doesn't tell it before the narrator does, or where nobody else will.
+    holds(&sent(&waits, wren()), &[kept]);
+    let mut alone = waits.clone();
+    alone.roleplay.narrator.style = NarratorStyle::None;
+    holds(&sent(&alone, wren()), &[out]);
+    // Who knows is whoever heard it told, and not who heard it begin.
+    let mut told = with_a_secret_begun(&[(Said::Narrator, "A rider calls."), (sam, "What?")]);
+    for at in [1, 2] {
+        told.branch[at].present = Present::Known(vec![id(1), id(9)]);
+    }
+    holds(&sent(&told, wren()), &["This has come out: Sam know"]);
 }
 
 #[test]
