@@ -506,6 +506,10 @@
      "after_pause": {
       "messages": 30
      }
+    },
+    "reveals": {
+     "piece": "00000000-0000-4000-8000-000000000005",
+     "section": "00000000-0000-4000-8000-000000000007"
     }
    },
    "limits": [],
@@ -1066,7 +1070,8 @@
     "every": 40,
     "seen": "00000000-0000-4000-8000-000000000042",
     "skips_imported": true,
-    "by_meaning": false
+    "by_meaning": false,
+    "asks_after": true
    },
    "tidying": "ask_first",
    "map": {
@@ -2004,7 +2009,8 @@
        "time": "Day 3, evening",
        "place": "The bakery"
       }
-     ]
+     ],
+     "lasting": true
     }
    ],
    "held": [
@@ -2045,7 +2051,8 @@
        "time": "Day 3, evening",
        "place": "The bakery"
       }
-     ]
+     ],
+     "lasting": true
     }
    ],
    "links": [
@@ -2522,6 +2529,10 @@
           "after_pause": {
            "messages": 30
           }
+         },
+         "reveals": {
+          "piece": 1,
+          "section": 1
          }
         }
        }
@@ -2829,6 +2840,10 @@
          "after_pause": {
           "messages": 30
          }
+        },
+        "reveals": {
+         "piece": 1,
+         "section": 1
         }
        }
       }
