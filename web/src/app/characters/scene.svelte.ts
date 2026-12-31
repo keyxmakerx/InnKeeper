@@ -6,7 +6,7 @@ import type { KindRef } from "../../protocol/KindRef";
 import type { Piece } from "../../protocol/Piece";
 import type { Scene } from "../../protocol/Scene";
 import type { ServiceRef } from "../../protocol/ServiceRef";
-import { withoutPerson } from "./cast";
+import { goneOf, withoutPerson } from "./cast";
 import { Editing, type Entries } from "./editing.svelte";
 import { emptyBook } from "./records";
 
@@ -79,8 +79,8 @@ export class ScenePage extends Editing {
     }
     this.unreadable = unreadable;
     const lost = this.scene.cast.map(({ piece }) => piece).filter((id) => !this.records.has(id));
-    const found = await Promise.all(lost.map((id) => this.data.get(id)));
-    if (!this.isClosed()) this.gone = lost.filter((_, at) => !found[at]);
+    const gone = await goneOf(this.data, lost);
+    if (!this.isClosed()) this.gone = gone;
   }
 
   /** Takes out the places of all who were deleted. */

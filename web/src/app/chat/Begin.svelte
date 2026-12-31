@@ -14,7 +14,7 @@
   import { showPicture } from "../../ui/picture";
   import inn from "../../ui/scenes/inn.webp";
   import type { LibraryLevel } from "../../protocol/LibraryLevel";
-  import { withoutPerson } from "../characters/cast";
+  import { goneOf, withoutPerson } from "../characters/cast";
   import { countingLevel, hasMinors, saysAges } from "../characters/level";
   import Level from "../characters/Level.svelte";
   import PersonaPicker from "../characters/PersonaPicker.svelte";
@@ -72,12 +72,12 @@
       return;
     }
     const own = await data.list<Piece>("persona");
+    // Whoever was deleted has no place in a story that begins now.
+    const gone = await goneOf(data, found.content.cast.map(({ piece }) => piece));
     const pieces = await Promise.all(
       found.content.cast.map(({ piece }) => data.get<Piece>(piece)),
     );
     if (closed) return;
-    // Whoever was deleted has no place in a story that begins now.
-    const gone = found.content.cast.filter((_, at) => !pieces[at]).map(({ piece }) => piece);
     const contents = (items: typeof pieces) =>
       items.flatMap((item) => (item?.state === "open" ? [item.content] : []));
     cast = contents(pieces);

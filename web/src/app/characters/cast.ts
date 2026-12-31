@@ -15,6 +15,18 @@ export function withoutPerson(scene: Scene, id: string): Pick<Scene, "cast" | "g
   };
 }
 
+/** Those of these that were deleted. A new device may not have all of them yet, so it asks
+ * the server first. Without an answer nobody counts as deleted. */
+export async function goneOf(data: Pick<Data, "get" | "sync">, ids: readonly string[]): Promise<string[]> {
+  const missing = async () => {
+    const found = await Promise.all(ids.map((id) => data.get(id)));
+    return ids.filter((_, at) => !found[at]);
+  };
+  if (!(await missing()).length) return [];
+  const asked = await data.sync().then(() => true, () => false);
+  return asked ? missing() : [];
+}
+
 /**
  * Takes somebody or a lorebook that was deleted out of every scene. A scene has no copy
  * of its own, so it would keep an empty place. One that does not open stays as it is,

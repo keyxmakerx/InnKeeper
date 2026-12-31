@@ -80,7 +80,9 @@ function sceneHome(item: Item<Scene>, people: ReadonlyMap<string, Item<Piece>>):
   }
   const names = cast.map(({ piece }) => {
     const person = people.get(piece);
-    if (!person) return "somebody who was deleted";
+    if (!person) return "somebody who is not here";
+    // The person finds out about them by playing.
+    if (person.state === "open" && person.content.spoiler) return "somebody hidden";
     return (person.state === "open" ? person.content.name : person.last?.name) || "somebody with no name";
   });
   return { id, name, what: "scene", scene: null, uses, closed, shared: false, people: names };

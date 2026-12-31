@@ -61,7 +61,7 @@
     () => (unplanned = true),
   );
 
-  const one = untrack(() => (going.length === 1 && !careful && !going[0]!.apart ? going[0] : undefined));
+  const one = untrack(() => (going.length === 1 && !careful && !going[0]!.apart && !going[0]!.unsure ? going[0] : undefined));
   const isUnsure = untrack(() => going.some(({ unsure }) => unsure));
   const has = (...what: Going["what"][]) => chosen.some((one) => what.includes(one.what));
   const stories = $derived(has("story"));

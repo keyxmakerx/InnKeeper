@@ -229,7 +229,10 @@ export class Talk {
   /** Who is in a scene, for the person and never for an AI. */
   whoIn(scene: Thing): string {
     if (scene.collection !== "scene") return "";
-    const people = scene.content.cast.flatMap(({ piece }) => this.things.get(piece)?.name || []);
+    const people = scene.content.cast.flatMap(({ piece }) => {
+      const thing = this.things.get(piece);
+      return (thing && this.things.isSpoiler(thing) ? "somebody hidden" : thing?.name) || [];
+    });
     return withWhom({ what: "scene", people });
   }
   accentOf = (content: Thing["content"]): Accent | undefined => this.things.accentOf(content);

@@ -582,3 +582,17 @@ test("nothing starts ticked that could be mistaken for another", async () => {
     expect(rows.filter(({ unsure }) => !unsure), words).toHaveLength(many);
   }
 });
+
+test("somebody hidden is not named beside a scene, on the card and in the list", async () => {
+  const vera = somebody("Vera");
+  const strangler = somebody("The Strangler", { spoiler: true });
+  const [one] = [scene("Fog", [vera, strangler]), scene("Fog", [vera])];
+  ai.moves = [{ search: { words: "fog" } }, "Found."];
+  await talk.send("Find Fog");
+  expect(talk.whoIn(answerOf(talk).found.find(({ thing }) => thing.id === one.id)!.thing)).toBe("with Vera and somebody hidden");
+  ai.moves = [{ clear_out: { refs: ["scene-1"] } }, "Look."];
+  await talk.send("Delete my old scene Fog");
+  const [shown] = answerOf(talk).clearings;
+  expect(shown!.rows.map(({ whom }) => whom).sort()).toEqual(["with Vera", "with Vera and somebody hidden"]);
+  expect(JSON.stringify(shown!.rows.map(({ line, size, uses }) => [line, size, uses]))).not.toContain("Strangler");
+});
