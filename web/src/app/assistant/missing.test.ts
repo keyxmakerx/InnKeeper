@@ -172,6 +172,39 @@ test("“Leave empty” is remembered on the character, and says nothing more in
   expect(talk.isFull).toBe(false);
 });
 
+test("“Undo” takes away only what that press added", async () => {
+  const one = tim({ age: null, left_empty: ["age"] });
+  begin([one]);
+  await talk.leaveEmpty(await talk.lacking());
+  expect((await saved(one)).left_empty).toEqual(["age", "appearance"]);
+  await talk.undoEmpty();
+  expect(await saved(one)).toEqual(one);
+  expect(names(await talk.lacking())).toEqual(["Tim"]);
+  expect([talk.isFull, talk.left]).toEqual([false, undefined]);
+});
+
+test("after “Undo” an older version can open them again", async () => {
+  const one = tim();
+  begin([one]);
+  await talk.leaveEmpty(await talk.lacking());
+  await talk.undoEmpty();
+  expect(await saved(one)).not.toHaveProperty("left_empty");
+});
+
+test("what could not be saved is said, and the line stays", async () => {
+  const one = tim();
+  begin([one]);
+  const all = await talk.lacking();
+  const save = vi.spyOn(store, "saveAll").mockRejectedValue(new Error("offline"));
+  await talk.leaveEmpty(all);
+  expect(talk.problem).toBe("It could not be saved. Try again.");
+  expect([talk.isFull, talk.left]).toEqual([false, undefined]);
+  expect(await saved(one)).toEqual(one);
+  save.mockRestore();
+  await talk.leaveEmpty(all);
+  expect([talk.problem, talk.isFull]).toEqual(["", true]);
+});
+
 test("in a story it is as they are there, and nobody hidden there is named", async () => {
   const [one, una, nix] = [tim(), tim({ name: "Una" }), tim({ name: "Nix" })];
   const full = tim().sections.map((it) => ({ ...it, text: it.text || "Tall." }));

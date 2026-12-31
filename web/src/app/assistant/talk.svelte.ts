@@ -2,6 +2,7 @@ import { untrack } from "svelte";
 import type { Accent } from "../../protocol/Accent";
 import type { CatalogueEntry } from "../../protocol/CatalogueEntry";
 import type { ChatMessage } from "../../protocol/ChatMessage";
+import type { EmptyPart } from "../../protocol/EmptyPart";
 import type { FinishReason } from "../../protocol/FinishReason";
 import type { ModelRef } from "../../protocol/ModelRef";
 import type { Piece } from "../../protocol/Piece";
@@ -19,7 +20,7 @@ import { describe } from "../together/services";
 import { ASKED } from "../together/words";
 import type { Field } from "./apply";
 import { ALL_THERE, Desk, type Found, type Gap, type Link, type Question } from "./desk";
-import { type Draft, Drafts, isThrownAway } from "./drafts.svelte";
+import { type Draft, Drafts, isThrownAway, wordsFor } from "./drafts.svelte";
 import { type Topic, topicsFor } from "./help";
 import { shorten, sizeOf, spoken } from "./history";
 import { EVENT_TITLES, HAPPENS, instructions, mapInstructions, mapRequest, planInstructions, planRequest, wantsPlan } from "./instructions";
@@ -586,6 +587,7 @@ export class Talk {
     this.problem = "";
     this.hasRest = false;
     this.isFull = false;
+    this.left = undefined;
     this.drafts.clear();
     this.desk = this.newDesk();
   }
@@ -658,6 +660,8 @@ export class Talk {
   }
   /** The person pressed “Leave empty” in this conversation. */
   isFull = $state(false);
+  /** What the last press on it added, to take back while that page is open. */
+  left = $state.raw<{ page: string; added: readonly { id: string; parts: readonly EmptyPart[] }[] }>();
 
   /** The person wants those parts drafted. */
   async fillIn(all: readonly Missing[]): Promise<void> {
@@ -672,16 +676,50 @@ export class Talk {
   }
 
   /** They stay empty on purpose, in every story, so it stands on the original. */
-  async leaveEmpty(all: readonly Missing[]): Promise<void> {
+  async leaveEmpty(all: readonly Missing[], page = ""): Promise<void> {
+    const added: { id: string; parts: readonly EmptyPart[] }[] = [];
+    const isSaved = await this.markEmpty(all.map(({ id }) => id), (id, before) => {
+      const parts = all.find((one) => one.id === id)!.gaps.flatMap(({ part }) => (before.includes(part) ? [] : [part]));
+      added.push({ id, parts });
+      return [...before, ...parts];
+    });
+    if (!isSaved) return;
     this.isFull = true;
+    this.left = { page, added };
+  }
+  /** Takes back only what that press added. */
+  async undoEmpty(): Promise<void> {
+    const { left } = this;
+    if (!left) return;
+    const isSaved = await this.markEmpty(left.added.map(({ id }) => id), (id, before) => {
+      const { parts } = left.added.find((one) => one.id === id)!;
+      return before.filter((part) => !parts.includes(part));
+    });
+    if (!isSaved || this.left !== left) return;
+    this.left = undefined;
+    this.isFull = false;
+  }
+  /** Says why if that was not saved. */
+  private async markEmpty(ids: readonly string[], change: (id: string, before: readonly EmptyPart[]) => EmptyPart[]): Promise<boolean> {
     const { data } = this.options;
-    for (const { id, gaps } of all) {
-      const item = await data.get<Piece>(id);
+    this.problem = "";
+    try {
+      const items = await Promise.all(ids.map((id) => data.get<Piece>(id)));
       // Of somebody who is only in the story any more there is nothing to write on.
-      if (item?.state !== "open" || item.collection !== "character") continue;
-      const { collection, parent, content } = item;
-      const left_empty = [...new Set([...(content.left_empty ?? []), ...gaps.map(({ part }) => part)])];
-      await data.save({ id, collection, parent, content: { ...content, left_empty } });
+      const drafts = items.flatMap((item) => {
+        if (item?.state !== "open" || item.collection !== "character") return [];
+        const { id, collection, parent, content } = item;
+        const { left_empty = [], ...rest } = content;
+        const now = change(id, left_empty);
+        // An older version can't open somebody with the word, so an empty list is not stored.
+        return [{ id, collection, parent, content: now.length ? { ...rest, left_empty: now } : rest }];
+      });
+      // All of them or none.
+      if (drafts.length) await data.saveAll(drafts);
+      return !this.closed;
+    } catch (error) {
+      if (!this.closed) this.problem = wordsFor(error);
+      return false;
     }
   }
 
@@ -819,6 +857,7 @@ export class Talk {
     this.running = choice;
     this.problem = "";
     this.hasRest = false;
+    this.left = undefined;
     this.waiting ??= { since: Date.now(), thinks: false, cards: 0 };
     const offered = this.answers.some((one) => offersToClear(one.text));
     this.add("person", words);

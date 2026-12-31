@@ -501,7 +501,12 @@ for (const size of ["computer", "phone"] as const) {
     await card.getByRole("button", { name: /^Keep/ }).first().click();
     await expect(line).toContainText("Ida Vance has no Personality yet.");
     await line.getByRole("button", { name: "Leave empty" }).click();
-    await expect(line).toHaveCount(0);
+    await expect(line).toContainText("Stays empty.");
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/missing-undo-${size}.png` });
+    await line.getByRole("button", { name: "Undo" }).click();
+    await expect(line).toContainText("Ida Vance has no Personality yet.");
+    await line.getByRole("button", { name: "Leave empty" }).click();
+    await expect(line).toContainText("Stays empty.");
     await panel(page).getByRole("button", { name: "Start over" }).click();
     await expect(panel(page).getByText("What is missing here?")).toBeVisible();
     await page.waitForTimeout(500);

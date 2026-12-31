@@ -14,6 +14,7 @@
     void talk.lacking(screen).then((those) => !isOver && (all = those));
     return () => (isOver = true);
   });
+  const page = $derived(JSON.stringify([screen, opener.entry]));
   const shown = $derived(talk.isFull ? [] : all.slice(0, MOST_PEOPLE));
 </script>
 
@@ -21,7 +22,12 @@
   <div class="missing" role="group" aria-label="What is still empty">
     <p>{shown.map(saidOf).join(" ")}</p>
     <Button small onclick={() => talk.fillIn(shown)}>Fill in</Button>
-    <Button small onclick={() => talk.leaveEmpty(shown)}>Leave empty</Button>
+    <Button small onclick={() => talk.leaveEmpty(shown, page)}>Leave empty</Button>
+  </div>
+{:else if talk.left?.page === page}
+  <div class="missing" role="group" aria-label="What is still empty">
+    <p role="status">Stays empty.</p>
+    <Button small onclick={() => talk.undoEmpty()}>Undo</Button>
   </div>
 {/if}
 
