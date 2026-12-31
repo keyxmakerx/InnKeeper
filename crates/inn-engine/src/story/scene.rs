@@ -256,6 +256,7 @@ fn told_so_far(story: &Story, scene: &Roleplay) -> ToldSoFar {
     let secrets = secrets(story);
     let owners_tell = owners_tell(story);
     let mut so_far = ToldSoFar::default();
+    let mut asked = None;
     for message in &story.branch {
         if message.out_of_character.is_some() {
             continue;
@@ -269,7 +270,8 @@ fn told_so_far(story: &Story, scene: &Roleplay) -> ToldSoFar {
             }
             _ => None,
         };
-        if let Some(event) = tells.copied().filter(|_| !followed_a_no(scene, message.id)) {
+        let tells = tells.copied();
+        if let Some(event) = tells.filter(|_| !followed_a_no(scene, &mut asked, message.id)) {
             so_far.wait.retain(|one| *one != event);
             so_far.told.insert(event, message.id);
         }
@@ -672,16 +674,16 @@ pub fn models_for(
     models
 }
 
-fn followed_a_no(scene: &Roleplay, passage: Uuid) -> bool {
+/// `asked` is a copy to ask of, made once for all passages: a long story takes a while to copy.
+fn followed_a_no(scene: &Roleplay, asked: &mut Option<Roleplay>, passage: Uuid) -> bool {
     /// More than what is looked at for a no.
     const BEFORE: usize = 30;
     let Some(at) = scene.branch.iter().position(|line| line.id == passage) else {
         return false;
     };
-    is_told_no(&Roleplay {
-        branch: scene.branch[at.saturating_sub(BEFORE)..at].to_vec(),
-        ..scene.clone()
-    })
+    let asked = asked.get_or_insert_with(|| scene.clone());
+    asked.branch = scene.branch[at.saturating_sub(BEFORE)..at].to_vec();
+    is_told_no(asked)
 }
 
 /// What other people wrote about their personas could pose as a part of ours.
