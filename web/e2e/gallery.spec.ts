@@ -184,6 +184,19 @@ test("a dialog that needs an answer cannot be brushed aside", async ({ page }) =
   await expect(dialog).toBeHidden();
 });
 
+test("a choice keeps its height in a dialog that scrolls", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  await open(page);
+  await page.getByRole("button", { name: "Rules by group" }).click();
+  for (const look of ["velvet", "block", "ink"]) {
+    await page.evaluate((look) => (document.documentElement.dataset.look = look), look);
+    const choice = page.getByRole("group", { name: "Whose rules" });
+    const hidden = await choice.evaluate((box) => box.scrollHeight - box.clientHeight);
+    expect(hidden, look).toBe(0);
+    expect((await choice.boundingBox())!.height, look).toBeGreaterThanOrEqual(44);
+  }
+});
+
 test("a long dialog scrolls inside the screen", async ({ page }) => {
   await page.setViewportSize(sizes.phone);
   await open(page);

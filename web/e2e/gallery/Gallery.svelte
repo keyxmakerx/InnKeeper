@@ -88,6 +88,8 @@
 
   let renaming = $state(false);
   let reading = $state(false);
+  let choosing = $state(false);
+  let whose = $state<"guests" | "staff">("guests");
   let answering = $state(false);
   let helping = $state(false);
   let question = $state("");
@@ -149,6 +151,7 @@
           <Button small look="main">Follow</Button>
           <Button small href="#library">Open library</Button>
           <Button small onclick={() => (reading = true)}>House rules</Button>
+          <Button small onclick={() => (choosing = true)}>Rules by group</Button>
           <IconButton icon="pin" label="Pin" pressed={pinned} onclick={() => (pinned = !pinned)} />
           <IconButton icon="more" label="More" />
           <IconButton icon="retry" label="Try again" disabled />
@@ -273,6 +276,13 @@
 <Dialog title="House rules" wide bind:open={reading}>
   {#each { length: 24 }, index}
     <p>Rule {index + 1}. Whoever finishes the tea puts the kettle back on, whatever the hour.</p>
+  {/each}
+</Dialog>
+
+<Dialog title="Rules by group" bind:open={choosing}>
+  <Segments label="Whose rules" options={[{ value: "guests", label: "Guests" }, { value: "staff", label: "Staff" }]} bind:value={whose} />
+  {#each { length: 24 }, index}
+    <p>Rule {index + 1} for {whose}. Whoever finishes the tea puts the kettle back on.</p>
   {/each}
 </Dialog>
 
