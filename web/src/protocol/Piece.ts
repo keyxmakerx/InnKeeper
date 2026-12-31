@@ -88,6 +88,13 @@ for_story: boolean,
  */
 left_empty?: Array<EmptyPart>, 
 /**
+ * Milliseconds since 1970, by the clock of the browser in which it was made, copied
+ * or brought in, so that two of the same name can be told apart. None on whatever is
+ * older than this field, and on lore. Nothing that leaves the user's own records
+ * carries this, and no AI that plays a story is told.
+ */
+made?: number, 
+/**
  * Present on events.
  */
 plan: Plan<string> | null, 

@@ -1308,9 +1308,10 @@ const mark = (content: Content, { marked, borrowed, careful }: Draft): Content =
 function startOf(kind: NewKind): Content {
   if (kind === "persona") return newPersona("", "");
   // Whoever is in it answers as themselves. Without that the narrator writes everybody.
-  if (kind === "scene") return openScene({ id: crypto.randomUUID(), name: "", narrator: besideCast() });
+  if (kind === "scene") return openScene({ id: crypto.randomUUID(), name: "", narrator: besideCast(), made: Date.now() });
   const built_in: BuiltInKind = kind === "character" ? "person" : kind;
-  return newPiece({ built_in }, []) satisfies Piece;
+  const piece: Piece = newPiece({ built_in }, []);
+  return kind === "character" ? { ...piece, made: Date.now() } : piece;
 }
 
 const newBook = (): Book => ({

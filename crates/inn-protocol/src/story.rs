@@ -102,6 +102,13 @@ pub struct Piece {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(as = "Option<Vec<EmptyPart>>", optional)]
     pub left_empty: Vec<EmptyPart>,
+    /// Milliseconds since 1970, by the clock of the browser in which it was made, copied
+    /// or brought in, so that two of the same name can be told apart. None on whatever is
+    /// older than this field, and on lore. Nothing that leaves the user's own records
+    /// carries this, and no AI that plays a story is told.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(type = "number", optional)]
+    pub made: Option<u64>,
     /// Present on events.
     #[serde(default)]
     pub plan: Option<Plan<Uuid>>,
@@ -884,6 +891,10 @@ pub struct Scene {
     /// See [`Piece::drafted_from_outside`].
     #[serde(default)]
     pub drafted_from_outside: bool,
+    /// See [`Piece::made`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(type = "number", optional)]
+    pub made: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

@@ -1272,14 +1272,15 @@ pub fn keep_originals(
 
 /// Tells one state of a piece from another. What is empty does not count, so that a
 /// field that is added later changes nothing. Where its picture is does not count
-/// either, nor do limits, wishes, what stays empty and whether it was made for a story,
-/// because they are the same in every story.
+/// either, nor do limits, wishes, what stays empty, whether it was made for a story and
+/// when it was made, because they are the same in every story.
 pub fn print_of(piece: &Piece) -> String {
     let mut piece = piece.clone();
     piece.limits = Vec::new();
     piece.wishes = Vec::new();
     piece.for_story = false;
     piece.left_empty = Vec::new();
+    piece.made = None;
     let mut value = serde_json::to_value(piece).unwrap_or_default();
     strip(&mut value);
     print_of_text(&value.to_string())

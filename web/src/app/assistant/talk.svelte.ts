@@ -244,7 +244,7 @@ export class Talk {
       const thing = this.things.get(piece);
       return (thing && this.things.isSpoiler(thing) ? "somebody hidden" : thing?.name) || [];
     });
-    return withWhom({ what: "scene", people });
+    return withWhom({ what: "scene", people, ...(scene.content.made && { made: scene.content.made }) });
   }
   accentOf = (content: Thing["content"]): Accent | undefined => this.things.accentOf(content);
   /** The story whose page is open. */

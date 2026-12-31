@@ -2,6 +2,7 @@ import { removeStory } from "../chat/shelf";
 import type { Book } from "../../protocol/Book";
 import type { Piece } from "../../protocol/Piece";
 import type { Data, Item } from "../data";
+import { whenMade } from "./made";
 import { calledHome, grouped, type Home, homesOf, namesakes, withWhom } from "./homes";
 import { type Closed, removeOriginal, whyNotRemoved } from "./removing";
 
@@ -75,6 +76,8 @@ export interface Planner {
   /** What tells a story or scene from others: who is in it, and whether another one with
    * its name stays while these go. Empty if there is nothing to say. */
   tellApart: (id: string, going: readonly Going[]) => { whom: string; twins: string };
+  /** When somebody was made. Empty for the rest, and for whoever is older than the date. */
+  whenMade: (id: string) => string;
   /** All that somebody would look at again if it changed, for each line by its id. */
   prints: ReadonlyMap<string, string>;
 }
@@ -109,6 +112,10 @@ export async function planner(
       if (!home) return { whom: "", twins: "" };
       const goes = new Set(going.map((one) => one.id));
       return { whom: withWhom(home), twins: staysToo(home, namesakes(home, homes).filter((one) => !goes.has(one.id))) };
+    },
+    whenMade: (id) => {
+      const item = [...characters, ...personas].find((one) => one.id === id);
+      return item?.state === "open" ? whenMade(item.content.made) : "";
     },
     prints,
   };

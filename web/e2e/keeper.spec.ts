@@ -1368,7 +1368,7 @@ test("of two scenes with one name neither is ticked, and whoever is deleted leav
   await button(page, "Share, save or delete").click();
   await button(page, "Delete").click();
   await expect(page.getByRole("dialog")).toContainText("2 scenes lose it");
-  await expect(page.getByRole("dialog")).toContainText(`(with ${made.person})`);
+  await expect(page.getByRole("dialog")).toContainText(`(with ${made.person}, made today at `);
   if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/delete-one.png` });
   await button(page, "Delete for good").click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
