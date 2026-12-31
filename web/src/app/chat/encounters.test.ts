@@ -245,14 +245,8 @@ test("a secret is known to nobody else before it comes out, and then to those wh
 
   const begun = () => story.branch.find(({ events }) => events.some((one) => one.event === event!.id && one.change === "started"));
   for (let n = 0; n < 45 && !begun(); n++) await say(inn, "Hm.");
-  // Not before the narrator tells it.
-  expect(memories()).not.toContain(SECRET);
-  expect(secretsOf(inn, piece)).toEqual([{ section }]);
-  await add(inn, { character: who.Marta.character }, "Hm.");
-  expect(memories()).not.toContain(SECRET);
-  await add(inn, { character: piece }, "Hm.");
-  expect(memories()).not.toContain(SECRET);
-  await say(inn, "Hm.");
+  // The narrator tells it: at once if it began with the person's message, or else next.
+  if (!memories().includes(SECRET)) await say(inn, "Hm.");
   expect(story.branch.filter(({ from }) => from === "narrator")).not.toHaveLength(0);
   await vi.waitFor(() => expect(memories()).toContain(SECRET));
   // The section keeps its reader. Who was there knows it as something to remember.
@@ -320,6 +314,11 @@ test("a secret is remembered only with the message that tells it, and goes with 
   await wishFor(story, SECRET, "soon", who.Osric.character);
   const id = wishes(inn)[0]!.id;
   expect(await begin(inn, id)).toBe(true);
+  expect(secretsOf(inn, who.Osric.character)[0]!.knows).toBeUndefined();
+  // The narrator tells it, so what anybody else says does not.
+  await add(inn, { character: who.Marta.character }, "Hm.");
+  await add(inn, { character: who.Osric.character }, "Hm.");
+  expect(rememberedOf(inn, id)).toHaveLength(0);
   // What comes right after a no is only about that.
   await add(inn, { persona: story.saved!.playing }, "No. Stop.");
   await add(inn, "narrator", "The room is quiet.");
