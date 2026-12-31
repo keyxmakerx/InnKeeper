@@ -44,6 +44,7 @@ jobs:
             version=$(basename "$file" .md)
             grep -qxE '[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+(\.[0-9]+)?)?' <<< "$version" || {
               echo "$file is not named like a version" >&2; failed=1; continue; }
+            [ ! -L "$file" ] || { echo "$file is not a plain file" >&2; failed=1; continue; }
             found=$(jq --arg tag "v$version" \
               '.[] | select(.tag_name == $tag and (.draft | not))' "$RUNNER_TEMP/releases.json")
             if [ -z "$found" ]; then echo "$version: no release yet"; continue; fi
