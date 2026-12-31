@@ -2409,3 +2409,172 @@ fn a_suggestion_is_told_what_the_persona_may_read() {
     // Whoever the user plays is written by no AI otherwise.
     assert!(build_prompt(&scene, speaker, Aim::Reply, ROOM).is_err());
 }
+
+fn tie_to(
+    to: Option<u128>,
+    name: &str,
+    what: &str,
+    line: &str,
+    reader: Reader,
+) -> inn_protocol::Tie {
+    inn_protocol::Tie {
+        what: what.to_owned().into(),
+        reader,
+        ..super::super::testing::tie(900, to, name, line)
+    }
+}
+
+/// Wren with a home, a brother who is there, an uncle without a page and a secret.
+fn with_ties() -> Story {
+    let mut story = story();
+    let mut attic = piece(40, "The attic");
+    attic.kind = KindRef::BuiltIn(BuiltInKind::Place);
+    story.books.push(book(41, vec![attic]));
+    let everyone = Reader::Everyone;
+    story.characters[0].ties = vec![
+        tie_to(None, "Ole Brandt", "uncle", "Taught her to row", everyone),
+        tie_to(Some(40), "Attic", "Lives here", "Under the roof.", everyone),
+        tie_to(Some(2), "Old name", "brother", "", everyone),
+        tie_to(
+            Some(2),
+            "Teodor",
+            "her debtor",
+            "Lost at cards.",
+            Reader::Character,
+        ),
+        tie_to(None, "Nobody's", "PRIVATE", "PRIVATE", Reader::Nobody),
+        tie_to(None, "{{user}}", "tenant", "Pays late.", everyone),
+        tie_to(None, "Maud", "enemy", "", Reader::Narrator),
+    ];
+    story
+}
+
+#[test]
+fn whoever_writes_somebody_is_told_who_belongs_to_them() {
+    let story = with_ties();
+    let wrens = sent(&story, wren());
+    holds(
+        &wrens,
+        &["Lives at: The attic. Under the roof.
+What others are to Wren, as it was when the story began. Whatever has happened since counts more:
+- Teodor (here): brother.
+- Teodor (here): her debtor. Lost at cards. (Nobody else knows this, and Wren keeps it secret, also when asked.)
+- Sam (here): tenant. Pays late.
+- Ole Brandt: uncle. Taught her to row."],
+    );
+    lacks(&wrens, &["Maud", "PRIVATE"]);
+    lacks(
+        &sent(&story, Audience::Character(id(2))),
+        &["What others are", "Lives at", "Ole Brandt"],
+    );
+
+    let mut everybody = story.clone();
+    everybody.roleplay.narrator.style = NarratorStyle::VoicesEveryone;
+    let told = sent(&everybody, Audience::Narrator);
+    let known = "Lost at cards. (Among the characters, only Wren knows this.)";
+    holds(
+        &told,
+        &[known, "- Ole Brandt", "enemy. (No character knows this.)"],
+    );
+    lacks(&told, &["PRIVATE"]);
+
+    // It writes none of them, so those who are here are enough.
+    let mut other = story.clone();
+    other.roleplay.narrator.style = beside(NarratorTurn::WhenNeeded);
+    let told = sent(&other, Audience::Narrator);
+    holds(&told, &["- Teodor (here): brother.", known]);
+    lacks(&told, &["Ole Brandt", "Maud", "PRIVATE"]);
+}
+
+#[test]
+fn nobody_is_told_of_somebody_covered_and_ties_have_a_limit() {
+    let mut story = with_ties();
+    let mut heir = piece(50, "The heir");
+    heir.spoiler = true;
+    story.characters.push(heir);
+    let secret = tie_to(Some(50), "The heir", "cousin", "", Reader::Everyone);
+    story.characters[0].ties.push(secret);
+    lacks(&sent(&story, wren()), &["The heir"]);
+
+    let many = (0..40).map(|at| {
+        let line = "Has known her for years and never says a word about it to anybody.";
+        tie_to(
+            None,
+            &format!("Cousin {at}"),
+            "cousin",
+            line,
+            Reader::Everyone,
+        )
+    });
+    story.characters[0].ties = many.collect();
+    let told = sent(&story, wren());
+    assert!((3..=8).contains(&told.matches("- Cousin").count()));
+    let start = told.find("What others are").unwrap();
+    let ties = told[start..].split("\n\n").next().unwrap();
+    assert!(estimate_tokens(ties) < 200, "{}", estimate_tokens(ties));
+    let long = "Never says it. ".repeat(13);
+    story.characters[0].ties.truncate(1);
+    story.characters[0].ties[0].line = long.trim().to_owned().into();
+    story.roleplay.narrator.style = NarratorStyle::VoicesEveryone;
+    holds(&sent(&story, Audience::Narrator), &["- Cousin 0: cousin."]);
+    story.roleplay.narrator.style = NarratorStyle::None;
+    story.characters[0].ties.clear();
+    lacks(&sent(&story, wren()), &["What others are", "Lives at"]);
+}
+
+#[test]
+fn a_home_on_the_map_counts_before_the_page_and_a_covered_one_is_not_told() {
+    let mut story = with_ties();
+    let live = |place: &str| inn_protocol::MapHome {
+        who: id(1),
+        place: inn_protocol::MapPlace::Loose(place.to_owned().into()),
+    };
+    story.roleplay.map.homes = vec![live("Barge")];
+    let told = sent(&story, wren());
+    holds(&told, &["Lives at: Barge.\nWhat others"]);
+    lacks(&told, &["The attic", "Under the roof"]);
+
+    story.roleplay.map.homes.clear();
+    story.characters[0].ties[1].reader = Reader::Character;
+    holds(
+        &sent(&story, wren()),
+        &["The attic. Under the roof. (Nobody else knows this"],
+    );
+    // A secret home is still one after a move.
+    story.roleplay.map.homes = vec![live("Barge")];
+    holds(
+        &sent(&story, wren()),
+        &["Lives at: Barge. (Nobody else knows this"],
+    );
+    story.roleplay.map.homes.clear();
+    let place = &mut story.books.last_mut().unwrap().pieces[0];
+    place.spoiler = true;
+    lacks(&sent(&story, wren()), &["Lives at"]);
+}
+
+/// What is told about somebody who is played, by whom it is for.
+#[test]
+fn ties_of_the_persona_are_for_the_narrator_and_themselves() {
+    let mut story = with_ties();
+    let sam = story.roleplay.playing;
+    let ties = vec![
+        tie_to(Some(1), "Wren", "landlady", "", Reader::Everyone),
+        tie_to(None, "Iris", "wife", "", Reader::Character),
+    ];
+    let persona = story
+        .characters
+        .iter_mut()
+        .find(|one| one.id == sam)
+        .unwrap();
+    persona.ties = ties;
+    lacks(&sent(&story, wren()), &["landlady", "Iris"]);
+    story.roleplay.narrator.style = NarratorStyle::VoicesEveryone;
+    let told = sent(&story, Audience::Narrator);
+    holds(
+        &told,
+        &[
+            "- Wren (here): landlady.",
+            "Iris: wife. (Among the characters, only Sam knows",
+        ],
+    );
+}

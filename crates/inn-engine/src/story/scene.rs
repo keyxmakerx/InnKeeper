@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use inn_protocol::{
     Book, BuiltInKind, EventState, EventStep, Importance, KindRef, LedgerRuns, LibraryLevel,
     NarratorStyle, NarratorTurn, PersonaKind, Piece, Private, PromptPlace, Reader, RoleplayMember,
-    SavedMessage, SavedRoleplay, Section, Shows, Triggers, Usage,
+    SavedMessage, SavedRoleplay, Section, Shows, Tie, Triggers, Usage,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -18,6 +18,7 @@ use super::kinds::is_the_apps;
 use super::near::{Now, OLDER, that_fit};
 use super::own::{ShortHere, has_no_secret};
 use super::shorter::in_short;
+use super::ties::{LIVES_HERE, home_of, leads_to_whoever_plays};
 use super::together::open_messages;
 use super::wishes::limits_in;
 use super::{
@@ -1054,6 +1055,7 @@ impl<'a> Telling<'a> {
             let here = |section: &Section| !own || !is_among(piece, section);
             let told = self.told(piece, Some(piece.id), here);
             let about = age_told(piece).into_iter().chain(summary).chain(told);
+            let about = about.chain(self.ties(piece).map(|ties| format!("\n{ties}")));
             (about.collect::<Vec<_>>().join("\n"), None)
         } else {
             let about = self.about(piece);
@@ -1310,7 +1312,109 @@ impl<'a> Telling<'a> {
         let summary = readable_summary(piece, self.voice).map(str::to_owned);
         let parts = age_told(piece).into_iter().chain(summary);
         let parts = parts.chain((!sections.is_empty()).then_some(sections));
+        let parts = parts.chain(self.ties(piece).map(|ties| format!("\n{ties}")));
         parts.collect::<Vec<_>>().join("\n")
+    }
+
+    /// Who belongs to somebody, for whoever writes them: those who are here first, and the
+    /// others too, because a model that is asked for a family makes one up where it was told
+    /// of none, and makes up the rest where it was told of a name alone. A narrator beside a
+    /// cast writes nobody, and is told only of those who are here.
+    fn ties(&self, piece: &Piece) -> Option<String> {
+        let saved = &self.story.roleplay;
+        let who = one_line(called(piece));
+        let stage = |id: Uuid| {
+            let mut cast = saved.cast.iter();
+            cast.any(|one| one.piece == id && one.place == Presence::Stage)
+        };
+        let beside = self.voice == Audience::Narrator
+            && matches!(saved.narrator.style, NarratorStyle::BesideCast { .. });
+        let books = self.story.books.iter().flat_map(|from| &from.pieces);
+        let all: Vec<&Piece> = self.story.characters.iter().chain(books).collect();
+        let secret = |reader: Reader| match reader {
+            Reader::Everyone | Reader::Nobody => String::new(),
+            Reader::Character if self.is_own(piece) => {
+                format!(" (Nobody else knows this, and {who} keeps it secret, also when asked.)")
+            }
+            Reader::Character => format!(" (Among the characters, only {who} knows this.)"),
+            Reader::Narrator => " (No character knows this.)".to_owned(),
+        };
+        let is_home = |tie: &Tie| tie.what.expose().trim().to_lowercase() == LIVES_HERE;
+
+        let home = home_of(piece, &saved.map.homes, &all)
+            .filter(|home| may_read(home.reader, Some(piece.id), self.voice))
+            .filter(|home| !home.name.is_empty());
+        let home = home.map(|home| {
+            let [name, line] = [&home.name, &home.line].map(|text| one_line(text));
+            let mut ties = piece.ties.iter().filter(|tie| is_home(tie));
+            let is_secret = ties.any(|tie| tie.reader != Reader::Everyone);
+            let page = home
+                .place
+                .and_then(|id| all.iter().find(|one| one.id == id));
+            let end = match page.is_some_and(|page| page.spoiler) {
+                true => SECRET_SO_FAR.to_owned(),
+                // That only the map knows the place makes no secret of it.
+                false if is_secret => secret(home.reader),
+                false => String::new(),
+            };
+            format!("{LIVES_AT} {} {}", ended(&name), ended(&line))
+                .trim()
+                .to_owned()
+                + &end
+        });
+        let (mut here, mut elsewhere) = (Vec::new(), Vec::new());
+        for tie in &piece.ties {
+            if is_home(tie) || !may_read(tie.reader, Some(piece.id), self.voice) {
+                continue;
+            }
+            let to = match leads_to_whoever_plays(tie) {
+                true => Some(saved.playing),
+                false => tie.to,
+            };
+            let other = to.and_then(|to| all.iter().find(|one| one.id == to));
+            // Not before they are there to be seen.
+            if to == Some(piece.id) || other.is_some_and(|other| !self.may_name(other)) {
+                continue;
+            }
+            let name = one_line(other.map_or(tie.name.expose().as_str(), |other| called(other)));
+            let [what, line] = [&tie.what, &tie.line].map(|text| one_line(text.expose()));
+            let secret = secret(tie.reader);
+            let told = [what.as_str(), &line].map(ended).join(" ");
+            let told = told.trim();
+            if name.is_empty() || told.is_empty() {
+                continue;
+            }
+            if to.is_some_and(|to| stage(to) || to == saved.playing) {
+                here.push(format!("- {name} (here): {told}{secret}"));
+            } else if !beside {
+                elsewhere.push(format!("- {name}: {told}{secret}"));
+            }
+        }
+
+        let writes = match self.knows_all() {
+            true => saved
+                .cast
+                .iter()
+                .filter(|one| one.place == Presence::Stage)
+                .count(),
+            false => 1,
+        };
+        let room = (TIES_TOKENS / writes.max(1)).max(LEAST_TIES_TOKENS);
+        let mut text = home.unwrap_or_default();
+        let heading = TIES.replace("{{char}}", &who);
+        let lines = here.into_iter().chain(elsewhere).take(MOST_TIES);
+        let mut told = String::new();
+        for line in lines {
+            // One long line is told in any case, or a full scene would tell nothing.
+            if told.is_empty() || estimate_tokens(&told) + estimate_tokens(&line) <= room {
+                told = format!("{told}\n{line}");
+            }
+        }
+        if !told.is_empty() {
+            text = format!("{text}\n{heading}{told}");
+        }
+        let text = text.trim();
+        (!text.is_empty()).then(|| text.to_owned())
     }
 
     fn summary(&self, piece: &Piece) -> Option<String> {
@@ -1885,6 +1989,15 @@ fn open_sections(piece: &Piece) -> Vec<Open> {
     open
 }
 
+/// Above what somebody's ties say. Tried on two large models: a memory of something newer
+/// went first in 11 of 12 answers.
+const TIES: &str = "What others are to {{char}}, as it was when the story began. Whatever has happened since counts more:";
+const LIVES_AT: &str = "Lives at:";
+const MOST_TIES: usize = 8;
+/// For all whom one model writes together.
+const TIES_TOKENS: usize = 150;
+const LEAST_TIES_TOKENS: usize = 40;
+
 /// Below a secret that an event will bring out. It would be no surprise if the replies had
 /// hinted at it. Without this a small model gave away 1 of 4 when asked straight out.
 const KEPT: &str = "Nobody here knows this, and {{char}} keeps it so: {{char}} plays along as who the others take them for, lies when it has to be, and lets nothing of it show, in no look, pause or thought that the reply tells. Asked about themselves, {{char}} tells what the others believe already.";
@@ -1939,6 +2052,14 @@ fn beside_the_usual(text: String) -> String {
         return text;
     }
     format!("{{{{original}}}}\n\n{text}")
+}
+
+/// With a full stop if the user wrote none.
+fn ended(text: &str) -> String {
+    match text.chars().next_back() {
+        None | Some('.' | '!' | '?' | '\u{2026}' | '\u{3002}') => text.to_owned(),
+        Some(_) => format!("{text}."),
+    }
 }
 
 fn one_line(text: &str) -> String {
