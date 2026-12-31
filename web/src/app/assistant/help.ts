@@ -71,7 +71,7 @@ export const TOPICS = {
     "Everything is on each device where the person signs in. If the same thing was changed on two devices at once, a notice leads to “Changed in two places”, where they see both and choose. Without a connection, changes stay on the device and are sent later. If the space on the server is full, whoever runs it can give more, or the person deletes something.",
   what_to_expect:
     "How good a story gets depends on the model. With the smallest ones that run at home, characters begin to sound alike after about 40 messages: an event, a nudge or a message of one's own helps, or a larger model. Secrets can slip through, limits are no guarantee, and memory, lore and the Ledger can miss something. Nothing happens while the app is closed. It was tried in Chromium on a computer, and not yet on a real phone, in Safari or in Firefox. No text is blocked or scanned by InnKeeper, but an AI service has rules of its own.",
-  running_a_server:
+  server:
     "For whoever runs the server: it is one Docker project, which a program such as Arcane or Portainer starts from a compose file, behind a proxy with https. The first start shows a setup code in its log, and the rest happens in the browser. Users, invites, offered AI models, email and backups are on the admin's pages at /admin. “Sign-up” there can let anyone make an account, once the server can send email. Those people are visitors: the admin decides whether they may use the shared AI, publish, and how much they can store. “People” makes a visitor a member. An admin account cannot play, so they invite themselves for an ordinary one. An update is a redeploy with the latest images. The scene director, voices and Maple are optional helpers in the same file. The full guide is docs/install.md in InnKeeper's public repository. This assistant sees nothing of the admin's pages or of other accounts.",
   assistant: `${NAME} finds things of the person and of the library, opens pages, explains the app and drafts of characters, their traits, scenes and lore, or of changes to them. Somebody new comes whole, under a line on what was made up, with buttons to add more. Once kept they are in the open story or the scene drafted with them, unless taken out on the card. One yes lets it read a whole story or scene, but nothing hidden. In an open story it can change memories and the Ledger, set a mood and fill in missing ages. A change to people or lore there counts only there. It also drafts map changes, voices, a level’s text or a note. Nothing is saved before the person keeps it. Asked to delete, it shows a card, then the whole list. Only the person’s press deletes. It cannot publish, share, invite, spend money, or change passwords, keys or AI services, but it can open the page for it. The conversation is kept, locked, until “Start over” or until something in it is deleted. One about a story with others is not kept.`,
 } as const;
@@ -144,7 +144,7 @@ const WORDS: Readonly<Record<Topic, readonly string[]>> = {
   security: ["password", "passkey", "recovery", "sign", "account", "backup", "2fa", "email"],
   two_devices: ["device", "sync", "phone", "two places", "offline", "space"],
   what_to_expect: ["alike", "same", "repeat", "bad", "safari", "firefox", "block", "bug"],
-  running_a_server: ["install", "docker", "arcane", "portainer", "server", "update", "admin"],
+  server: ["install", "docker", "arcane", "portainer", "server", "update", "admin"],
   assistant: ["you do", "can you", "help"],
 };
 const MOST_TOPICS = 3;
