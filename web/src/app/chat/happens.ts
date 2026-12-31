@@ -37,6 +37,16 @@ export function eventsOf(
   }
 }
 
+/** How many events can still come or are happening. */
+export function plannedIn(story: Story): number {
+  const steps = story.branch.filter((one) => one.out_of_character === null).flatMap(({ events }) => events);
+  const isOver = ({ id, plan }: Piece) => {
+    const last = steps.findLast(({ event, change }) => event === id && change !== "missed");
+    return plan?.again === "never" && typeof last?.change === "object";
+  };
+  return eventsIn(story).filter((piece) => !isOver(piece)).length;
+}
+
 /** What day and time it is in the story, for planning. */
 export function todayIn(moment: Pick<Moment, "roleplay" | "branch"> | undefined): Today {
   if (moment?.roleplay.stamps === "off") return "off";
@@ -145,7 +155,7 @@ export function toldIn(moment: Parameters<typeof storyOf>[0]): Record<string, st
 }
 
 /** What is remembered of the secret of this event, and not of how the event ended. */
-const versionsOf = (event: string, memories: readonly ShownMemory[]) =>
+export const versionsOf = (event: string, memories: readonly ShownMemory[]) =>
   memories.flatMap(({ lasting, versions }) => (lasting ? versions : [])).filter((one) => !one.undone && one.wording.pieces.includes(event));
 
 /** Adds changes to a message that is there already. False if they came too late: the

@@ -26,6 +26,7 @@ import { homesOf } from "../characters/homes";
 import { Clearing } from "./clearing.svelte";
 import { apartFrom, loreApart } from "./joining";
 import { forgetKept, isGone, type KeptTalk, lately, readKept } from "./kept";
+import { surpriseName } from "../chat/encounters";
 import { AGES, placeOf } from "./links";
 import type { Idea } from "./more";
 import { NAME } from "./name";
@@ -319,6 +320,7 @@ export class Talk {
         await this.things.ready();
         return this.things.usersOf(book);
       },
+      (id) => this.things.surpriseNumber(id),
     );
     this.drafts.hasOwnCard = this.hasOwnCard;
     this.desk = this.newDesk();
@@ -607,7 +609,9 @@ export class Talk {
       ...one,
       found: one.found.map((it) => (it.thing.id === thing.id ? { ...it, keptBack: false } : it)),
     }));
-    await this.send(`You may read “${this.drafts.nameOf(thing)}” now.`, ref);
+    // Without its number, which would tell how many others there are.
+    const name = this.drafts.isCovered(thing) ? surpriseName(undefined) : thing.name;
+    await this.send(`You may read “${name}” now.`, ref);
   }
 
   /** The person pressed an answer. The AI wrote it, so what they refused stays refused. */
