@@ -8,16 +8,22 @@
    tested against a database of this version. If another migration comes in
    before the tag, write the file again. After the tag, never change or delete
    it, or a migration it was made with.
-2. When it is merged, start "CI" by hand on main: on GitHub under Actions, CI,
+2. Write what is new in `docs/releases/`, in a file named like the version, such
+   as `0.1.0.md`, and merge it before the tag. `release-pages.yml` puts it on the
+   release's page on GitHub. A text that is mended later is put there too, and
+   one that was changed on GitHub itself is overwritten. Without a file the page
+   stays as it is, and the images are published all the same.
+3. When all is merged, start "CI" by hand on main: on GitHub under Actions, CI,
    Run workflow. Main trusts what a pull request has passed, and this run does
    not: it tests everything again, without a stored cache. When it and every
    check on main have passed, tag that commit:
-   `git tag v0.1.0 COMMIT && git push origin v0.1.0`
-3. `release.yml` checks the tag, builds and tries the image on both kinds of
+   `git tag v0.1.0 COMMIT && git push origin v0.1.0`. Or publish a new release with
+   that tag on GitHub, while main stands on that commit. Its text can stay empty.
+4. `release.yml` checks the tag, builds and tries the image on both kinds of
    processor, and publishes `ghcr.io/keyxmakerx/innkeeper` with a signature and
    the list of what is inside. It does the same with `innkeeper-voice`, the
    helper that reads aloud. If one of them fails, neither is published.
-4. After the very first one, the owner makes both packages public once: on GitHub
+5. After the very first one, the owner makes both packages public once: on GitHub
    under Packages, innkeeper, Package settings, Change visibility, and the same
    for innkeeper-voice.
 

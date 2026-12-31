@@ -1,0 +1,58 @@
+name: Release pages
+
+# Gives each release on GitHub the text of its file in `docs/releases`. It runs when
+# somebody who may write to this repository publishes a release, and when such a text
+# changes on main. It is a workflow of its own, so that a missing or wrong text never
+# stops the images. It runs no code of the repository, only what stands here.
+on:
+  release:
+    types: [published]
+  push:
+    branches: [main]
+    paths: ["docs/releases/**", ".github/workflows/release-pages.yml"]
+
+permissions: {}
+
+concurrency:
+  group: release-pages
+  cancel-in-progress: false
+
+jobs:
+  write:
+    name: Write the pages
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      # GitHub has no smaller right that lets a release be changed.
+      contents: write
+    steps:
+      # Always main, so that a text mended after the tag counts.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, ref: main, sparse-checkout: docs/releases }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          releases="repos/$GITHUB_REPOSITORY/releases"
+          if [ -n "$TAG" ] && [ ! -f "docs/releases/${TAG#v}.md" ]; then
+            echo "::warning::There is no text for this release in docs/releases"
+          fi
+          # If GitHub does not answer, this stops here and changes nothing.
+          gh api "$releases?per_page=100" > "$RUNNER_TEMP/releases.json"
+          failed=0
+          for file in docs/releases/*.md; do
+            version=$(basename "$file" .md)
+            grep -qxE '[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+(\.[0-9]+)?)?' <<< "$version" || {
+              echo "$file is not named like a version" >&2; failed=1; continue; }
+            [ ! -L "$file" ] || { echo "$file is not a plain file" >&2; failed=1; continue; }
+            found=$(jq --arg tag "v$version" \
+              '.[] | select(.tag_name == $tag and (.draft | not))' "$RUNNER_TEMP/releases.json")
+            if [ -z "$found" ]; then echo "$version: no release yet"; continue; fi
+            if [ "$(jq -r '.body // ""' <<< "$found" | tr -d '\r')" = "$(cat "$file")" ]; then
+              echo "$version: right already"; continue
+            fi
+            gh api -X PATCH "$releases/$(jq .id <<< "$found")" -F "body=@$file" --silent || {
+              failed=1; continue; }
+            echo "$version: written"
+          done
+          exit "$failed"
