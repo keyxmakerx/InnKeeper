@@ -1416,6 +1416,15 @@ fn everybody_reads_what_a_player_is_answered() {
     lacks(&text, &secrets);
     lacks(&text, &["Lamp", "Teodor"]);
     holds(&text, &["Wren-Everyone", "Tom-Everyone", "Scene-Everyone"]);
+    // Nor who belongs to somebody, whoever may know it.
+    let mut tied = story.clone();
+    for piece in &mut tied.characters {
+        let readers = [Reader::Everyone, Reader::Character, Reader::Narrator];
+        piece.ties = readers
+            .map(|reader| tie_to(None, "Iris", "wife", "", reader))
+            .into();
+    }
+    lacks(&sent(&tied, Audience::Outside), &["Iris"]);
     // Nor is an age, which the asking player may not have seen.
     let mut young = story.clone();
     for piece in &mut young.characters {
@@ -2577,4 +2586,27 @@ fn ties_of_the_persona_are_for_the_narrator_and_themselves() {
             "Iris: wife. (Among the characters, only Sam knows",
         ],
     );
+}
+
+#[test]
+fn two_who_see_each_other_differently_are_both_told() {
+    let mut story = with_ties();
+    let hers = tie_to(Some(2), "Teodor", "nobody to her", "", Reader::Everyone);
+    let his = tie_to(
+        Some(1),
+        "Wren",
+        "sister",
+        "He raised her.",
+        Reader::Everyone,
+    );
+    story.characters[0].ties = vec![hers];
+    let teodor = story.characters.iter_mut().find(|one| one.id == id(2));
+    teodor.unwrap().ties = vec![his];
+    story.roleplay.narrator.style = NarratorStyle::VoicesEveryone;
+    let told = sent(&story, Audience::Narrator);
+    let both = [
+        "What others are to Wren, as it was when the story began. Whatever has happened since counts more:\n- Teodor (here): nobody to her.",
+        "What others are to Teodor, as it was when the story began. Whatever has happened since counts more:\n- Wren (here): sister. He raised her.",
+    ];
+    holds(&told, &both);
 }
