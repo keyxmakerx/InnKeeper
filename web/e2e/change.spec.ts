@@ -204,10 +204,16 @@ test("what somebody wears when a story begins, and their outfits, are kept", asy
   await name.fill("Green dress");
   await name.press("Tab");
   await saved(page);
-  await starts.getByRole("textbox", { name: "Add a line" }).fill("feeling");
+  // The usual lines wait there to be filled in, and one that is typed anew takes its place.
+  await expect(starts.getByText("Nothing yet")).toHaveCount(4);
+  await starts.getByRole("button", { name: /^Feeling/ }).click();
+  await starts.getByRole("combobox", { name: "Feeling" }).fill("Homesick");
+  await starts.getByRole("combobox", { name: "Feeling" }).press("Tab");
+  await starts.getByRole("textbox", { name: "Add a line" }).fill("carries");
   await starts.getByRole("textbox", { name: "Add a line" }).press("Enter");
-  await starts.getByRole("combobox", { name: "feeling" }).fill("Homesick");
-  await starts.getByRole("combobox", { name: "feeling" }).press("Tab");
+  await starts.getByRole("textbox", { name: "carries" }).fill("A lamp");
+  await starts.getByRole("textbox", { name: "carries" }).press("Tab");
+  await expect(starts.getByText("Nothing yet")).toHaveCount(2);
   await starts.getByRole("button", { name: "Outfits" }).click();
   await starts.getByRole("textbox", { name: /^Save what/ }).fill("Working day");
   await starts.getByRole("button", { name: "Save", exact: true }).click();
@@ -217,6 +223,8 @@ test("what somebody wears when a story begins, and their outfits, are kept", asy
   await page.reload();
   await expect(starts).toContainText("Green dress");
   await expect(starts).toContainText("Homesick");
+  await expect(starts).toContainText("A lamp");
+  await expect(starts.getByText("Nothing yet")).toHaveCount(2);
   await expect(page.getByText("Working day")).toBeVisible();
   await expect(page.getByText("Green dress").first()).toBeVisible();
 

@@ -115,6 +115,7 @@ export function onlyAdded(wanted: Wanted, draft: Draft, now: Content, { section,
     age: unless(textOf("age"), wanted.age),
     examples: unless(textOf("examples"), wanted.examples),
     opening: wanted.opening && unless(textOf("opening", wanted.opening.title), wanted.opening),
+    beside: (wanted.beside ?? []).filter(({ what, title }) => !textOf(what, title)),
     traits: (wanted.traits ?? []).filter(({ name, off }) => !off && !textOf("trait", name)),
     sections: wanted.sections.flatMap((one) => {
       const { text: old, theirs } = sectionOf(one.title);

@@ -7,7 +7,7 @@
   import Notice from "../../ui/Notice.svelte";
   import Wardrobe from "../../ui/Wardrobe.svelte";
   import { moodSuggestions } from "../chat/moods";
-  import { asBefore, shownLines, shownOutfits, storedLines, storedOutfits, withSecrecy } from "./starting";
+  import { asBefore, shownLines, shownOutfits, storedLines, storedOutfits, withLine, withoutLine } from "./starting";
   import { same } from "./story/merge";
 
   type Props = {
@@ -80,15 +80,15 @@
   <header><h3>How they begin a story</h3>{@render undo("starts", "how they begin a story")}</header>
   <p>
     Copied into their page of the Ledger when they join a story. Stories they are in already stay as
-    they are.
+    they are. What you leave empty is left out.
   </p>
   {@render notSaved(left.lines)}
   <LedgerSheet
     moods={moodSuggestions(age)}
     begins
     page={{ who, place: "", lines: [...lines], outfits: [...outfits] }}
-    onchange={(line) => setLines(put(lines, withSecrecy(line)))}
-    onremove={({ id }) => setLines(lines.filter((one) => one.id !== id))}
+    onchange={(line) => setLines(withLine(lines, line))}
+    onremove={(line) => setLines(withoutLine(lines, line))}
     onallow={() => {}}
     onoutfit={keep}
   />

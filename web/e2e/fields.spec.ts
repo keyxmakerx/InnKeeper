@@ -190,7 +190,7 @@ test("somebody new, and a new story with them", async ({ page }) => {
   const begins = page.getByRole("article", { name: /begins a story$/ });
   await addPiece(begins);
   await marks.fill("When they begin", begins, /^(What it is|Or in your own words)$/);
-  await begins.getByRole("button", { name: "Set a mood" }).click();
+  await begins.getByRole("button", { name: /^Feeling/ }).click();
   await marks.fill("When they begin", begins, /^Feeling$/);
   await saved(page);
 
