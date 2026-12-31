@@ -4,7 +4,7 @@ import type { Piece } from "../../protocol/Piece";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Scene } from "../../protocol/Scene";
 import { type Going, planFor } from "../characters/clearing";
-import { type Home, homesOf } from "../characters/homes";
+import { calledHome, type Home, homesOf, withWhom } from "../characters/homes";
 import { wholeText } from "../characters/whole";
 import type { Data } from "../data";
 import type { Thing } from "./things";
@@ -16,6 +16,8 @@ export interface Row extends Going {
   line: string;
   /** How much is written in it. Two with one name are told apart by that. */
   size: string;
+  /** Who is in it, if it is a scene. */
+  whom?: string;
   /** Names of the stories and scenes that use it. */
   uses: readonly string[];
   /** What becomes of the limits and wishes of a persona. */
@@ -29,6 +31,8 @@ export interface Named {
   id: string;
   kind: string;
   apart?: boolean;
+  /** It is not clear that the person means this one, so it starts without a tick. */
+  unsure?: boolean;
 }
 /** The most things on one card. */
 export const MOST = 200;
@@ -46,6 +50,9 @@ function moreOf(kind: string, size: string, line: string, loses = ""): string {
   return [what, first, loses].filter(Boolean).join(" ");
 }
 
+/** Why it starts without a tick. */
+const marksOf = ({ apart, unsure }: { apart?: boolean | undefined; unsure?: boolean | undefined }) => ({ ...(apart ? { apart } : {}), ...(unsure ? { unsure } : {}) });
+
 /** How it stands now. Undefined if it is gone or does not open. */
 async function rowOf(data: Data, id: string, kind: string, homes: readonly Home[]): Promise<Row | undefined> {
   const item = await data.get<Thing["content"]>(id);
@@ -56,8 +63,9 @@ async function rowOf(data: Data, id: string, kind: string, homes: readonly Home[
   const used = collection === "lore" ? item.parent : id;
   // One that does not open may use it too, and then nothing is deleted.
   const users = what === "story" || what === "scene" ? [] : homes.filter((one) => one.closed || (used && one.uses.has(used)));
-  const uses = users.map(({ name, what }) => `the ${what} “${name || "No name"}”`);
+  const uses = users.map((one) => calledHome(one, homes));
   let size = "";
+  let whom = "";
   let more: unknown;
   if (collection === "lorebook") {
     const entries = await data.list<Piece>("lore", id);
@@ -69,7 +77,9 @@ async function rowOf(data: Data, id: string, kind: string, homes: readonly Home[
     more = length;
   } else if (collection === "scene") {
     const scene = content as Scene;
-    size = `${count(scene.cast.length, "person", "people")}, ${inWords([scene.summary, ...textIn(scene)])}`;
+    const home = homes.find((one) => one.id === id);
+    whom = home ? withWhom(home) : "";
+    size = `${whom ? `${whom}, ` : ""}${inWords([scene.summary, ...textIn(scene)])}`;
   } else {
     const piece = content as Piece;
     size = inWords([piece.summary, ...textIn(piece), piece.voice?.examples ?? "", ...(piece.voice?.openings ?? []).map(({ text }) => text)]);
@@ -82,8 +92,9 @@ async function rowOf(data: Data, id: string, kind: string, homes: readonly Home[
   const { name, summary } = content as Piece | Book | Scene | SavedRoleplay;
   return {
     id, name, what, kind, line: summary, size, uses,
+    ...(whom ? { whom } : {}),
     ...(collection === "persona" && loses ? { loses } : {}),
-    print: JSON.stringify([item.parent, content, more, uses]),
+    print: JSON.stringify([item.parent, content, more, uses, whom]),
   };
 }
 
@@ -124,10 +135,10 @@ export class Clearing {
     card.stays = stays;
     const homes = await homesOf(data);
     const rows = await Promise.all(things.slice(0, MOST).map(({ id, kind }) => rowOf(data, id, kind, homes)));
-    card.rows = rows.flatMap((one, at) => (one ? [things[at]!.apart ? { ...one, apart: true } : one] : []));
+    card.rows = rows.flatMap((one, at) => (one ? [{ ...one, ...marksOf(things[at]!) }] : []));
     card.left = Math.max(0, things.length - MOST);
     if (card.rows.some(({ what }) => what === "scene" || what === "story")) {
-      const { along } = await planFor(data, card.rows.filter(({ apart }) => !apart));
+      const { along } = await planFor(data, card.rows.filter(({ apart, unsure }) => !apart && !unsure));
       // A lorebook stays with somebody who stays.
       const goes = along.filter(({ id, of }) => ![id, ...of].some((one) => stays.includes(one)));
       card.along = goes.map(({ name }) => name || "No name");
@@ -151,7 +162,7 @@ export class Clearing {
       isSame = false;
       if (!fresh) return [];
       this.changed.add(row.id);
-      return [row.apart ? { ...fresh, apart: true } : fresh];
+      return [{ ...fresh, ...marksOf(row) }];
     });
     return isSame && this.rows.length > 0;
   }
@@ -162,7 +173,7 @@ export class Clearing {
     this.busy = true;
     this.hasFailed = false;
     try {
-      return (await this.isAsShown()) ? this.rows.map(({ id, name, what, kind, size, line, loses, apart }) => ({ id, name, what, ...(apart ? { apart } : {}), more: moreOf(kind, size, line, loses) })) : undefined;
+      return (await this.isAsShown()) ? this.rows.map(({ id, name, what, kind, size, line, loses, apart, unsure }) => ({ id, name, what, ...marksOf({ apart, unsure }), more: moreOf(kind, size, line, loses) })) : undefined;
     } catch {
       this.hasFailed = true;
       return undefined;

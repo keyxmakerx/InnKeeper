@@ -14,6 +14,7 @@
   import { showPicture } from "../../ui/picture";
   import inn from "../../ui/scenes/inn.webp";
   import type { LibraryLevel } from "../../protocol/LibraryLevel";
+  import { withoutPerson } from "../characters/cast";
   import { countingLevel, hasMinors, saysAges } from "../characters/level";
   import Level from "../characters/Level.svelte";
   import PersonaPicker from "../characters/PersonaPicker.svelte";
@@ -75,6 +76,8 @@
       found.content.cast.map(({ piece }) => data.get<Piece>(piece)),
     );
     if (closed) return;
+    // Whoever was deleted has no place in a story that begins now.
+    const gone = found.content.cast.filter((_, at) => !pieces[at]).map(({ piece }) => piece);
     const contents = (items: typeof pieces) =>
       items.flatMap((item) => (item?.state === "open" ? [item.content] : []));
     cast = contents(pieces);
@@ -82,7 +85,7 @@
     persona = personas.length === 1 ? personas[0]!.id : undefined;
     opening = found.content.openings[0]?.id ?? "";
     level = found.content.level;
-    scene = found.content;
+    scene = gone.reduce((one, id) => ({ ...one, ...withoutPerson(one, id) }), found.content);
     pictures.want([scene.picture, ...cast.map(({ picture }) => picture)]);
   }
   const loading = load();
