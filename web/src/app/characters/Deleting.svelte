@@ -92,6 +92,13 @@
     const told = what === "story" || what === "scene" || !plan ? "" : usedBy(id);
     return [more ?? kinds[what], told].filter(Boolean).join(more ? " " : ". ") || undefined;
   };
+  const names = $derived(sections.flatMap(({ lines }) => lines.map(({ name }) => name.trim())));
+  /** Says what it is where another on the list has the same name, as a story and the one in it often do. */
+  const told = ({ name, what }: Going, line: string | undefined) => {
+    const kind = kinds[what] || "Character";
+    const isTwin = names.indexOf(name.trim()) !== names.lastIndexOf(name.trim());
+    return !isTwin || line?.includes(kind) ? line : [kind, line].filter(Boolean).join(". ");
+  };
   const offered = $derived(new Map(plan?.offered.map((one) => [one.id, one])));
   const isGoing = (one: Line) => {
     const along = offered.get(one.id);
@@ -194,6 +201,8 @@
   );
 </script>
 
+{#snippet all()}<Button small disabled={busy} onclick={tickEverything}>Tick all</Button>{/snippet}
+
 {#if kept}
   <Dialog title="Not all of it could be deleted" bind:open={() => true, (open) => open || onclose()}>
     <p>These are still there:</p>
@@ -210,7 +219,13 @@
     {#if !one || homes || added.size}
       {#if plan}
         {#if sections.some(({ lines }) => lines.some(({ id }) => id !== one?.id))}
-          <p class="hint">{careful ? "Nothing is ticked yet. Tick what should go, or all of it at the end." : "Untick what you want to keep."}</p>
+          {#if careful}
+            <!-- Only ticks. To delete them the person still has to go to the end. -->
+            <div class="none">
+              <p class="hint">{chosen.length ? "Untick what you want to keep." : "So nothing is ticked yet. Tick what should go, or all of it."}</p>
+              {@render all()}
+            </div>
+          {:else}<p class="hint">Untick what you want to keep.</p>{/if}
         {/if}
         {#each sections as section (section.id)}
           {const lines = $derived(section.lines.filter(({ id }) => id !== one?.id))}
@@ -230,19 +245,19 @@
                 {const along = $derived(offered.get(line.id))}
                 {const holder = $derived(along && heldBy(along))}
                 {#if line.as === "asked"}
-                  <Switch look="box" label={line.name || "No name"} hint={about(line)} disabled={busy} bind:checked={() => isGoing(line), (on) => leave(line.id, !on)} />
+                  <Switch look="box" label={line.name || "No name"} hint={told(line, about(line))} disabled={busy} bind:checked={() => isGoing(line), (on) => leave(line.id, !on)} />
                 {:else if line.as === "linked"}
                   <Switch look="box" label={line.name || "No name"} hint={changed.has(line.id) ? "Changed since you looked, so it stays unless you tick it again" : line.what === "story" ? `Story from this scene, ${line.more}. Tick it to delete it too` : "The scene it began from. Tick it to delete it too"} disabled={busy} bind:checked={() => isGoing(line), (on) => add(line.id, on)} />
                 {:else if along}
                   <Switch
                     look="box"
                     label={line.name || "No name"}
-                    hint={holder ? `Stays with ${holder.name || "somebody"}` : changed.has(line.id) ? "Changed since you looked, so it stays unless you tick it again" : spared.has(line.id) ? "Stays" : line.what === "lorebook" ? "Lorebook, only used here" : "Only used here"}
+                    hint={told(line, holder ? `Stays with ${holder.name ? `the character “${holder.name}”` : "somebody"}` : changed.has(line.id) ? "Changed since you looked, so it stays unless you tick it again" : spared.has(line.id) ? "Stays" : line.what === "lorebook" ? "Lorebook, only used here" : "Only used here")}
                     disabled={busy || !!holder}
                     bind:checked={() => isGoing(line), (on) => leave(line.id, !on)}
                   />
                 {:else}
-                  <div class="stays"><b>{line.name || "No name"}</b><p>{looked?.whyStays(line.id, chosen)}</p></div>
+                  <div class="stays"><b>{line.name || "No name"}</b><p>{told(line, looked?.whyStays(line.id, chosen))}</p></div>
                 {/if}
               {/each}
             </div>
@@ -291,7 +306,7 @@
       <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
       <p tabindex={many > 1 ? 0 : undefined} onfocus={() => (isAtEnd = true)} {@attach end}>This cannot be undone.</p>
       {/key}
-      {#if careful}<div><Button small disabled={busy} onclick={tickEverything}>Tick all</Button></div>{/if}
+      {#if careful}<div>{@render all()}</div>{/if}
     {/if}
     {#snippet actions()}
       {#if many > 1}
@@ -317,6 +332,15 @@
   .hint {
     color: var(--mut);
     font-size: 14px;
+  }
+  .none {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 14px;
+  }
+  .none > :global(:last-child) {
+    flex: none;
   }
   .told {
     flex: 1 1 100%;

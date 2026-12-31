@@ -126,7 +126,7 @@ const called = (name: string) => `“${name || "No name"}”`;
 function whyStays({ homes, characters, books }: Looked, id: string, going: readonly Going[]): string {
   const goes = new Set(going.map((one) => one.id));
   const [first, ...more] = homes.filter((one) => !goes.has(one.id) && one.uses.has(id));
-  if (first) return `Stays, because ${called(first.name)} ${more.length ? `and ${more.length} more use` : "uses"} it`;
+  if (first) return `Stays, because the ${first.what} ${called(first.name)} ${more.length ? `and ${more.length} more use` : "uses"} it`;
   const item = [...characters, ...books].find((one) => one.id === id);
   if (item?.state === "open" && !item.content.for_story) return "Stays, because you keep it in Yours";
   return "Stays, because somebody else has it";

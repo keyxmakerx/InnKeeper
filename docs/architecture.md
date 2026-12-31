@@ -2172,8 +2172,10 @@ same assistant with the open card in view.
 - **It deletes nothing.** Only after the user typed that they want something
   deleted is there a tool that names things by their refs, and it shows a card.
   The card is written from the records (what each is, how much stands in it, which
-  stories and scenes use it), never by the AI. Nothing that is in use is ticked at
-  first, no story ever, and nothing at all once text by somebody else was read. At the press all
+  stories and scenes use it), never by the AI. The person looks through all of
+  it in a window before anything goes. There everything is ticked at first, and nothing
+  once text by somebody else was read; one press ticks all of it. The button that deletes
+  opens only at the end of the list. At the press all
   of it is read again, and whatever changed waits for another press. The AI then
   hears which refs are gone.
 - **It can adjust one section at a time.** The request names the section, and

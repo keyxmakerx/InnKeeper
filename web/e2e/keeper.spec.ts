@@ -1177,6 +1177,9 @@ test("after text by others nothing is ticked for deleting, until the person tick
   await page.evaluate(async () => {
     const { data } = window as unknown as { data: { list: (what: string) => Promise<{ id: string; content: object }[]>; save: (item: object) => Promise<string> } };
     for (const { id, content } of await data.list("chat")) await data.save({ id, collection: "chat", content: { ...content, drafted_from_outside: true } });
+    // One with the name of the story, as after bringing in a chat.
+    const [first] = await data.list("character");
+    await data.save({ id: first!.id, collection: "character", content: { ...first!.content, name: "Snowed In at the Lantern" } });
   });
   await button(page, "Ask Keeper").click();
   ai.moves = [{ read: { ref: "story-1" } }, { clear_out: { refs: ["story-1"] } }, "Here it is."];
@@ -1190,12 +1193,30 @@ test("after text by others nothing is ticked for deleting, until the person tick
   const remove = review.getByRole("button", { name: /^Delete/ });
   await expect(remove).toBeDisabled();
   await expectAccessible(page);
-  await review.getByRole("button", { name: "Tick all" }).click();
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/delete-unticked.png` });
+  // At the top of the list and at its end. It only ticks: Delete opens at the end.
+  await expect(review.getByRole("button", { name: "Tick all" })).toHaveCount(2);
+  await expect(review).toContainText(/Snowed In at the Lantern\s*Character\. Stays, because the scene “Snowed In at the Lantern” and 1 more use it/);
+  await review.getByRole("button", { name: "Tick all" }).first().click();
   await expect(review.getByRole("checkbox").first()).toBeChecked();
   await review.getByText("This cannot be undone.").scrollIntoViewIfNeeded();
   await expect(remove).toBeEnabled();
   await remove.click();
   await expect(panel(page)).toContainText("Deleted: Snowed In at the Lantern");
+
+  // A long list: ticked at the top, and Delete still waits for the end.
+  ai.moves = [{ clear_out: { group: { kind: "any" } } }, "Here is all of it."];
+  await ask(page, "Delete everything that I have");
+  await panel(page).getByRole("button", { name: "Let it read" }).click();
+  await panel(page).getByRole("button", { name: /^Delete all/ }).click();
+  await expect(remove).toBeDisabled();
+  await review.getByRole("button", { name: "Tick all" }).first().click();
+  await expect(remove).toHaveText(/Delete \d+/);
+  await expect(remove).toBeDisabled();
+  await expect(review).toContainText("Scroll to the end first");
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/delete-ticked.png` });
+  await review.getByText("This cannot be undone.").scrollIntoViewIfNeeded();
+  await expect(remove).toBeEnabled();
 });
 
 test("after Keeper read text by others, only the changes that are ticked are kept", async ({ page }) => {
