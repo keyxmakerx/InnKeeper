@@ -40,7 +40,7 @@ import type { Voicings } from "./voicing.svelte";
 import { givenAway, leftOver, isForAll, isSameTitle, sayYou, tellSecrets, tidy, usualSections } from "./tidy";
 import { ASKS_NOTHING, asksFor, type AsksFor, goesOn, picks, LEVEL_NAMES, LEVELS, LONGEST_NOTE } from "./ownwords";
 import { traitIn } from "./traits";
-import { besideForAi, besideIn, isAboutBeside } from "./beside";
+import { besideForAi, besideIn, isAboutBeside, wantsOutfit } from "./beside";
 import { type Adds, onlyAdded } from "./more";
 import { lackingIn, meansOther, withoutPeople } from "./whole";
 import { exceptIn, givesNickname, goesOnClearing, howMany, inBrackets, isForScene, isLeftAlone, isNamedIn, isNobody, isPlayer, isRole, looksWide, meansStory, meansThem, nicknameIn, noesIn, points, saysAll, saysHome, saysMany, saysOneHome, staysOutOfScene, wantsCleared, wantsNew, wantsSeveral, withoutNames } from "./words";
@@ -515,7 +515,7 @@ export const whereItPlays = ({ sections }: Pick<SavedRoleplay | Scene, "sections
 /** Something that a draft still needs. */
 export interface Gap {
   key: string;
-  what: "who" | "name" | "cast" | "part" | "age" | "events" | "known";
+  what: "who" | "name" | "cast" | "part" | "age" | "events" | "known" | "outfit";
   /** Of the person who is missing, or else the ref of the draft. */
   name: string;
   part?: string;
@@ -1188,8 +1188,18 @@ export class Desk {
         const names = this.older.has(one) ? [] : this.strangersOf(one);
         return names.length ? [{ key: `known ${one.ref}`, what: "known" as const, name: one.ref, title: names.map(inBrackets).join(", ") }] : [];
       }),
+      ...this.undressed.map(({ ref, nameForAi }): Gap => ({ key: `outfit ${ref}`, what: "outfit", name: ref, title: inBrackets(nameForAi) })),
       ...this.ageless.map((ref): Gap => ({ key: `age ${ref}`, what: "age", name: ref })),
     ];
+  }
+
+  /** The new people, if the person asked for an outfit and nobody got one. Some models leave it
+   * out when they write a whole scene. */
+  private get undressed(): Draft[] {
+    if (this.adds || !wantsOutfit(this.words)) return [];
+    const { all } = this.options.drafts;
+    if (all.some((one) => one.fields.some(({ what, state }) => what === "outfit" && (!this.older.has(one) || !state)))) return [];
+    return all.filter((one) => !this.older.has(one) && one.isNew && (one.kind === "character" || one.kind === "persona") && one.fields.some(({ state }) => state !== "gone"));
   }
 
   /** A new scene in which nothing happens by itself. */

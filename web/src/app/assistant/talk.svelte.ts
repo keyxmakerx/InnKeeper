@@ -1020,7 +1020,7 @@ export class Talk {
     let tried = false;
     /** What it wrote before it was told that nothing shows. */
     let spoken: string | undefined;
-    const isOfEvents = ({ what }: Gap) => what === "events" || what === "known";
+    const comesLast = ({ what }: Gap) => what === "events" || what === "known" || what === "outfit";
     const isMissing = ({ what }: Gap) => what === "who" || what === "cast";
     /** What it may still be told to finish. Once, but small models draft one of the people of a
      * scene and stop, ask back who they are, or say that all is done. */
@@ -1031,7 +1031,7 @@ export class Talk {
       const open = gaps.filter((one) => (told.get(one.key) ?? 0) < (isMissing(one) || isBare(one) || one.what === "events" ? 2 : 1));
       // First the people. Together with them, a small model does only one of the two, and one
       // that does not even write them is asked no more.
-      const people = open.filter((one) => !isOfEvents(one));
+      const people = open.filter((one) => !comesLast(one));
       return people.length || gaps.some(isMissing) ? people : open;
     };
     /** Steps that brought nothing new. */
@@ -1154,7 +1154,7 @@ export class Talk {
         const gaps = toFinish();
         if (!gaps.length) return text.trim() ? now : [...now, { role: "assistant", content: ON_SCREEN }];
         // The tools say nothing of those, so they are asked about at once.
-        if (gaps.every(isOfEvents)) {
+        if (gaps.every(comesLast)) {
           for (const { key } of gaps) told.set(key, (told.get(key) ?? 0) + 1);
           now.push({ role: "assistant", content: ON_SCREEN }, { role: "user", content: finishWith(gaps, false, desk.asked, "") });
           continue;
@@ -1377,8 +1377,10 @@ function finishWith(gaps: readonly Gap[], isAgain: boolean, asked: string, writt
   const [events, known] = [gaps.filter(({ what }) => what === "events"), gaps.filter(({ what }) => what === "known")];
   const happens = events.length && `Draft ${events.map(({ name, title }) => `“${title}”, ref ${name},`).join(" and ")} again with only two sections, titled ${EVENT_TITLES}. ${HAPPENS} The text of each tells it in two or three sentences, with the thing itself in them and never only “something” or “a secret”.`;
   const stranger = known.length && `Only the narrator reads the events, and they bring in ${known.map(({ title }) => title).join(", ")}. If somebody in the scene knows them, draft that person's Profile again, whole, with that in it. If nobody does, draft nothing for it.`;
+  const bare = gaps.filter(({ what }) => what === "outfit");
+  const outfit = bare.length && `An outfit was asked for, and nobody has one under outfits yet. Whom it was meant for: ${bare.map(({ name, title }) => `${title}, ref ${name}`).join("; ")}. Draft only outfits with the ref of whoever fits.`;
   const how = isAgain && (people.length || scenes.length) ? ' Call the draft tool with kind "character" for the first of them now, and then for the next.' : "";
-  return `[The person asked: “${inBrackets([...asked].slice(0, MOST_ASKED).join(""))}”${written && `\n${written}`}\n${[who, name, cast, more, happens, stranger, age].filter(Boolean).join(" ")} Make up the rest and ask nothing.${how}]`;
+  return `[The person asked: “${inBrackets([...asked].slice(0, MOST_ASKED).join(""))}”${written && `\n${written}`}\n${[who, name, cast, more, happens, stranger, outfit, age].filter(Boolean).join(" ")} Make up the rest and ask nothing.${how}]`;
 }
 
 const sizeOfTools = ({ tools }: Pick<Chat, "tools">): number =>
