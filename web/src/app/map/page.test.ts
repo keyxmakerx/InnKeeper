@@ -11,6 +11,7 @@ import type { Brush } from "../../ui/map";
 import { initSync } from "../../wasm/inn_wasm";
 import { storyRecords } from "../characters/story/testing";
 import { pretendData } from "../chat/testing";
+import type { Story } from "../chat/story.svelte";
 import { describeMap } from "./describe";
 import { MapDrafting } from "./drafting.svelte";
 import { MapPage } from "./page.svelte";
@@ -53,7 +54,7 @@ async function open(said = "Nothing much.", more: { place?: string; who?: string
     { id: message.id, collection: "message", parent: id, content: message },
     { id, collection: "chat", content: { ...story, newest: message.id } },
   ]);
-  const page = new MapPage(data, id);
+  const page = new MapPage<Story>(data, id);
   await page.open();
   const placeOf = (name: string) =>
     page.ground.spots.find(({ place }) => page.nameOf(place) === name)?.place;
@@ -266,7 +267,7 @@ async function parted(secret: boolean, after = 1) {
   const { data, store } = pretendData();
   const { records, story, self, other } = await partedRecords(secret, after);
   await store.saveAll(records);
-  const page = new MapPage(data, story);
+  const page = new MapPage<Story>(data, story);
   await page.open();
   const named = (name: string) =>
     page.ground.spots.find(({ place }) => page.nameOf(place) === name)!.place;
@@ -506,7 +507,7 @@ test("who walked to one of two places that are the same stands at the other", as
     ...records,
     { id: ridge.id, collection: "lore", parent: book, content: ridge },
   ]);
-  const page = new MapPage(data, story);
+  const page = new MapPage<Story>(data, story);
   await page.open();
   const named = (name: string) =>
     page.ground.spots.find(({ place }) => page.nameOf(place) === name)!;
@@ -569,7 +570,7 @@ test("what shows beyond the persona's knowledge never gets to the assistant", as
   };
   const { data, store } = pretendData();
   await store.saveAll(records);
-  const page = new MapPage(data, story);
+  const page = new MapPage<Story>(data, story);
   await page.open();
   const drafting = new MapDrafting(page);
   const told = drafting.tell();

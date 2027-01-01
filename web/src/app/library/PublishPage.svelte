@@ -287,6 +287,13 @@
   const unread = $derived(own ? unreadIn(own, owned.all, books) : []);
   const begins = $derived(own !== undefined && beginsWith(own, owned.all));
   const hasNote = $derived(own !== undefined && keepsNote(own));
+  /** The scene that is chosen, if it has a map. */
+  let mapped = $state.raw<string>();
+  $effect(() => {
+    const scene = own?.kind === "scene" ? own.content.id : undefined;
+    if (scene) void library.data.count("map", scene).then((many) => (mapped = many ? scene : undefined));
+  });
+  const hasMap = $derived(own?.kind === "scene" && own.content.id === mapped);
   const waiting = $derived((own?.kind === "story" && own.waiting) || 0);
   const attached = $derived(own ? booksOf(own, owned.all) : []);
   const makers = $derived.by(() => {
@@ -1082,12 +1089,13 @@
           {/if}
           {#if made.leftOut.length}<p>Sections for no AI: <Shown text={made.leftOut.join(", ")} /></p>{/if}
         </Row>
-      {:else if made && (made.leftOut.length || begins || hasNote || waiting)}
+      {:else if made && (made.leftOut.length || begins || hasNote || hasMap || waiting)}
         {const kept = $derived([
           made.leftOut.length === 1 && "1 section for no AI",
           made.leftOut.length > 1 && `${made.leftOut.length} sections for no AI`,
           begins && "what characters begin with in the Ledger",
           hasNote && "your author's note",
+          hasMap && "the map",
           waiting > 0 && thingsWaiting(waiting),
         ])}
         <Row icon="lock" title="Stays with you" line={kept.filter(Boolean).join(", ")}>
@@ -1096,6 +1104,7 @@
             <p>What characters begin a new story with in the Ledger, and their outfits.</p>
           {/if}
           {#if hasNote}<p>Your author's note, which tells an AI what to do.</p>{/if}
+          {#if hasMap}<p>The map of the scene. Whoever takes the scene begins without it.</p>{/if}
           {#if waiting}
             <p>What you wished for in this story, and secrets that would come out, until they have.</p>
           {/if}

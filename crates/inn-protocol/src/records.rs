@@ -20,7 +20,7 @@ pub enum Collection {
     Provider,
     Settings,
     Memory,
-    /// A map of a story, which is always its parent.
+    /// A map of a story or a scene, which is always its parent.
     Map,
     /// A character, persona or piece of lore as it is in one story, which is always
     /// its parent.
@@ -39,7 +39,8 @@ impl Collection {
     pub fn fits_below(self, parent: Option<Self>) -> bool {
         match self {
             Self::Message | Self::Memory => matches!(parent, None | Some(Self::Chat)),
-            Self::Map | Self::Own => parent == Some(Self::Chat),
+            Self::Map => matches!(parent, Some(Self::Chat | Self::Scene)),
+            Self::Own => parent == Some(Self::Chat),
             Self::Lore => parent == Some(Self::Lorebook),
             _ => parent.is_none(),
         }

@@ -5,6 +5,7 @@ import type { MapStep } from "../../engine/types/MapStep";
 import type { ReadLine } from "../../engine/types/ReadLine";
 import type { MapPlace } from "../../protocol/MapPlace";
 import type { OpenMap, Proposed } from "../assistant/onmap.svelte";
+import type { Draft } from "../data";
 import type { MapPage } from "./page.svelte";
 
 type Mark = "new" | "moved" | "gone";
@@ -38,8 +39,11 @@ export class MapDrafting implements OpenMap {
 
   // For the assistant
 
-  get story(): string {
+  get of(): string {
     return this.page.maps.story;
+  }
+  get isDrafted(): boolean {
+    return this.page.maps.all.some(({ suggested }) => suggested.length > 0);
   }
   get canChange(): boolean {
     return this.page.maps.canChange && !!this.page.maps.settings?.on;
@@ -216,13 +220,24 @@ export class MapDrafting implements OpenMap {
     if (this.drafted) this.drafted = { ...this.drafted, lines };
   }
 
+  /** The ticked ones, and which names came from an AI. */
+  private get kept(): MapStep[] {
+    const suggested = this.drawn?.suggested ?? [];
+    return suggested.length ? [...this.steps, { suggested }] : this.steps;
+  }
+
   /** The person's own press, and nothing else, may call this. One Undo takes it all back. */
   keep(): void {
-    const { steps, floor, drawn, draft } = this;
-    const suggested = drawn?.suggested ?? [];
+    const { kept, floor, draft } = this;
     this.drop();
-    if (draft && steps.length) this.page.visit(draft.map);
-    if (this.page.take(suggested.length ? [...steps, { suggested }] : steps)) this.page.floor = floor;
+    if (draft && kept.length) this.page.visit(draft.map);
+    if (this.page.take(kept)) this.page.floor = floor;
+  }
+
+  /** What `keep` would store, for whoever stores it together with something else. */
+  toSave(): Draft[] {
+    const { kept, draft } = this;
+    return draft && kept.length ? this.page.toStore(kept, draft.map) : [];
   }
 
   /** Gives back the words that asked for it. */

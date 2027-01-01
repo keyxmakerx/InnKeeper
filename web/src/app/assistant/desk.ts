@@ -794,7 +794,11 @@ export class Desk {
       this.hold(!thing);
       this.sources.set(id, { ...(thing ?? { id, collection, content: {} }), name } as Thing);
     }
-    for (const id of kept.maps) this.maps.add(id);
+    for (const id of kept.maps) {
+      this.maps.add(id);
+      // What was on them then is not kept, so it may have been drafted.
+      this.draftedMaps.add(id);
+    }
     for (const id of kept.maps) await this.lookAtMap(id);
     for (const id of kept.refused) this.refused.add(id);
     this.messages.push(...kept.typed);
@@ -1053,8 +1057,12 @@ export class Desk {
       const isIn = this.circles.some((one) => one.place === id && sameService(one.service, service));
       if (place && isPlace(place) && !isIn && !this.refused.has(id) && !things.isShared(place) && this.mayGoTo(place, service)) this.letIn(place, service);
     }
-    const missing = now.filter((thing) => !this.mayGoTo(thing, service));
+    // What was said about a scene's map can name the same places.
+    const isBorrowed = ({ id, collection }: Thing) =>
+      collection === "scene" && this.draftedMaps.has(id) && !this.hadMap(id, service) && this.mayBeBorrowed(service);
+    const missing = now.filter((thing) => !this.mayGoTo(thing, service) || isBorrowed(thing));
     if (missing.length && !(await this.askFor(missing, service, false, true))) return false;
+    for (const one of missing) if (isBorrowed(one)) this.mapsTo.push({ scene: one.id, service });
     for (const thing of this.sources.keys()) {
       if (!this.told.some((one) => one.thing === thing && sameService(one.service, service))) this.told.push({ thing, service });
     }
@@ -1339,15 +1347,31 @@ export class Desk {
     return !!this.options.map()?.unsure;
   }
 
+  /** Scenes whose maps were told, with places on them that an AI named. */
+  private readonly draftedMaps = new Set<string>();
+  /** Which service had them, or may have them after a yes. */
+  private readonly mapsTo: { scene: string; service: ServiceRef }[] = [];
+  private hadMap = (scene: string, service: ServiceRef): boolean =>
+    this.mapsTo.some((one) => one.scene === scene && sameService(one.service, service));
+  /** A story says who may read it. A scene does not, and an AI may have named a place on its
+   * map after something in a story that this service may not read. */
+  private mayBeBorrowed(service: ServiceRef): boolean {
+    const { things } = this.options;
+    return !things.of("chat").every((one) => things.mayGoTo(one, service));
+  }
+
   /** The open map in words, if this service may read its story. Asks if it may not. */
   async mapInWords(service: ServiceRef): Promise<{ map: string; places: string; scene: string } | undefined> {
     const { things, map } = this.options;
     await things.ready();
-    const story = things.get(map()?.story ?? "");
+    const story = things.get(map()?.of ?? "");
     if (!story || this.unsure) return undefined;
     // Names of the map that it already has tell nothing new.
     const strange = this.texts || [...this.maps].some((one) => one !== story.id);
-    const needsYes = !this.mayGoTo(story, service) || (strange && !this.opened.has(story.id) && !this.isLetIn(story, service));
+    const isDrafted = story.collection === "scene" && !!map()?.isDrafted;
+    // That the scene itself was read says nothing of its map.
+    const isBorrowed = isDrafted && !this.hadMap(story.id, service) && this.mayBeBorrowed(service);
+    const needsYes = !this.mayGoTo(story, service) || isBorrowed || (strange && !this.opened.has(story.id) && !this.isLetIn(story, service));
     if (needsYes && !(await this.askFor([story], service, false, true))) return undefined;
     await things.ready();
     const now = things.get(story.id);
@@ -1359,7 +1383,7 @@ export class Desk {
     await this.lookAtMap(story.id);
     const open = map();
     // The person may have gone to another page while the question was open.
-    if (!now || !this.mayGoTo(now, service) || open?.story !== story.id || !open.canChange || open.unsure) return undefined;
+    if (!now || !this.mayGoTo(now, service) || open?.of !== story.id || !open.canChange || open.unsure) return undefined;
     const scene = now.collection === "chat" ? whereItPlays(now.content) : "";
     // The text goes along here, and not only a name.
     const isMarked = (scene !== "" && isFromOthers(now.content)) || (told !== "" && things.isFromOutside(now));
@@ -1367,6 +1391,10 @@ export class Desk {
     else this.take(now, true);
     this.hold(isMarked);
     this.maps.add(story.id);
+    if (isDrafted) {
+      this.draftedMaps.add(story.id);
+      this.mapsTo.push({ scene: story.id, service });
+    }
     this.toldOf.add(story.id);
     return { map: open.tell(), places: open.tellPlaces(), scene: [scene, told].filter(Boolean).join("\n\n") };
   }
@@ -1393,9 +1421,9 @@ export class Desk {
   /** Changes nothing. The person keeps what they like, on the map. */
   proposeOnMap(changes: string): Proposed {
     const open = this.options.map();
-    if (!open || !this.toldOf.has(open.story)) return { shown: 0, problems: ["The map is not open any more."] };
+    if (!open || !this.toldOf.has(open.of)) return { shown: 0, problems: ["The map is not open any more."] };
     // The names on the map do not count here, or no draft of one could be kept at once.
-    const strange = this.texts || [...this.maps].some((one) => one !== open.story);
+    const strange = this.texts || [...this.maps].some((one) => one !== open.of);
     return open.propose(changes, this.options.asked(), strange);
   }
 
@@ -1403,7 +1431,7 @@ export class Desk {
     const open = this.options.map();
     if (!open?.canChange) return problem("No map is open that can be changed.");
     const text = Array.isArray(changes) ? changes.filter((one) => typeof one === "string").join("\n") : textIn(changes)?.trim();
-    if (!text || !this.toldOf.has(open.story)) {
+    if (!text || !this.toldOf.has(open.of)) {
       const map = await this.mapInWords(service);
       if (map === undefined && this.unsure) return problem("The map cannot be read now. Go on without it.");
       if (map === undefined) return problem("The person did not let you read the map. Go on without it.");

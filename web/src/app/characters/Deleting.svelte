@@ -304,7 +304,7 @@
     {#if scenes}
       <p>
         {added.size ? "Other stories" : "Stories"} that began from {chosen.length === 1 ? "this scene" : "these scenes"} stay as they are. You cannot begin
-        another one from {chosen.length === 1 ? "it" : "them"}.
+        another one from {chosen.length === 1 ? "it" : "them"}, and {chosen.length === 1 ? "its map goes too, if it has one" : "their maps go too"}.
       </p>
     {/if}
     {#if others}

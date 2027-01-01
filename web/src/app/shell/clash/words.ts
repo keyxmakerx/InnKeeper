@@ -14,7 +14,7 @@ const THINGS: Record<Collection, string> = {
   provider: "An AI service",
   settings: "A setting",
   memory: "A memory",
-  map: "A map of a story",
+  map: "A map of a story or a scene",
   own: "Something that is different in one story",
   scene: "A scene",
   kind: "A kind of your own",

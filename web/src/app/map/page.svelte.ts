@@ -37,6 +37,7 @@ import { Maps } from "./maps.svelte";
 import { type Sowing, sowing } from "./mixes";
 import { copied, madeElsewhere, newHere, type Theirs } from "./own/others";
 import { isOn, peopleOn } from "./people";
+import type { SceneAsStory } from "./scene.svelte";
 
 const plain = (name: string) => name.trim().split(/\s+/).join(" ");
 /** A place without a piece. Upper and lower case make no difference. */
@@ -73,12 +74,52 @@ export interface MapOthers {
   ) => Pick<MapQuestion, "shared_ids" | "shared_seed" | "told">;
 }
 
+/** What a map needs of the story that it belongs to. A scene can stand in for one. */
+export type MapStory = Pick<
+  Story,
+  | "id"
+  | "state"
+  | "saved"
+  | "roleplay"
+  | "told"
+  | "books"
+  | "pieces"
+  | "same"
+  | "unsure"
+  | "persona"
+  | "nameOf"
+  | "formerNames"
+  | "open"
+  | "close"
+  | "allow"
+  | "trySave"
+  | "changePiece"
+> & {
+  /** Nobody walks about in it, and there is nothing to share or to play. */
+  readonly isScene?: boolean;
+};
+
+type MapMemory = Pick<StoryMemory, "open" | "close" | "knownTo">;
+
+/** One of the user's own, opened only for its map. */
+function storyOf(data: Data, id: string): { story: MapStory; memory: MapMemory } {
+  const story = new Story(data, id);
+  return { story, memory: new StoryMemory({ data, story, ...WITHOUT_AI }) };
+}
+
+/** The map of a scene. Nobody remembers anything in one. */
+export function sceneMap(data: Data, scene: SceneAsStory): MapPage<SceneAsStory> {
+  const memory = { open: () => Promise.resolve(), close: () => {}, knownTo: () => [] };
+  return new MapPage(data, scene.id, { story: scene, memory, isNew: true });
+}
+
 /** The map of one story, while its page is open: what shows, and what one does to it. */
-export class MapPage {
-  readonly story: Story;
+export class MapPage<S extends MapStory = MapStory> {
+  readonly story: S;
   readonly maps: Maps;
   /** Only read here. This page asks no AI for anything. */
-  private readonly memory: StoryMemory;
+  private readonly memory: MapMemory;
+  private readonly isOwn: boolean;
 
   /** Also the places that the persona does not know. Only until the page closes. */
   showHidden = $state(false);
@@ -94,14 +135,17 @@ export class MapPage {
   constructor(
     readonly data: Data,
     id: string,
-    /** A story that is open already. Whoever opened it closes it. */
-    private readonly openStory?: { story: Story; memory: StoryMemory },
+    /** One that is open already, which whoever opened it closes. One that `isNew` opens
+     * and closes with this page. */
+    given?: { story: S; memory: MapMemory; isNew?: boolean },
     /** Read again each time, because it can arrive later. */
     private readonly getOthers: () => MapOthers | undefined = () => undefined,
   ) {
     this.pictures = new Pictures(data);
-    this.story = openStory?.story ?? new Story(data, id);
-    this.memory = openStory?.memory ?? new StoryMemory({ data, story: this.story, ...WITHOUT_AI });
+    this.isOwn = !given || !!given.isNew;
+    const { story, memory } = given ?? storyOf(data, id);
+    this.story = story as S;
+    this.memory = memory;
     this.maps = new Maps(data, id, {
       settings: () => this.story.saved?.map,
       same: () => this.story.same,
@@ -120,15 +164,15 @@ export class MapPage {
   }
 
   async open(): Promise<void> {
-    if (!this.openStory) await this.story.open();
+    if (this.isOwn) await this.story.open();
     if (this.story.state !== "open") return;
-    await Promise.all([this.maps.open(), this.openStory ? undefined : this.memory.open()]);
+    await Promise.all([this.maps.open(), this.isOwn ? this.memory.open() : undefined]);
   }
 
   close(): void {
     this.pictures.close();
     this.maps.close();
-    if (this.openStory) return;
+    if (!this.isOwn) return;
     this.memory.close();
     this.story.close();
   }
@@ -151,7 +195,7 @@ export class MapPage {
     const { roleplay } = story;
     const settings = this.maps.settings;
     if (!roleplay || !settings) return undefined;
-    const people = peopleIn(story).map(({ id }) => id);
+    const people = story.isScene ? [] : peopleIn(story).map(({ id }) => id);
     return {
       ...this.others?.asked(story.told, people),
       story: story.id,
@@ -437,6 +481,11 @@ export class MapPage {
     const [refused] = this.maps.change(map, steps, stroke, this.guess);
     this.problem = refused && REFUSED[refused[1]];
     return !refused;
+  }
+
+  /** What `take` would store. */
+  toStore(steps: MapStep[], map: string): Draft[] {
+    return this.maps.toStore(map, steps, this.guess);
   }
 
   /** Next to whatever is picked, or where there is room. */
