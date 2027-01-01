@@ -2,6 +2,7 @@ import type { Book } from "../../../protocol/Book";
 import type { Piece } from "../../../protocol/Piece";
 import type { SavedRoleplay } from "../../../protocol/SavedRoleplay";
 import type { Scene } from "../../../protocol/Scene";
+import type { StoryMap } from "../../../protocol/StoryMap";
 import type { Data, Item, Trash } from "../../data";
 import { grouped, type Home } from "../homes";
 import { homesIn, lyingItems } from "./lying";
@@ -194,9 +195,11 @@ const lengthOf = async (data: Data, story: string) =>
 
 /** Maps come back with their story or scene, and never by themselves. */
 async function mapsOf(data: Data, { id }: Home): Promise<Thing[]> {
-  const maps = await data.listLying<{ name?: string }>("map", id);
+  const maps = await data.listLying<Partial<StoryMap>>("map", id);
+  // One inside a place can be called after something hidden, and nothing here says what is.
+  const nameOf = ({ name, inside }: Partial<StoryMap>) => (inside ? "A map inside it" : name);
   return maps.map((one) => ({
-    id: one.id, kind: "map", name: (one.state === "open" && one.content.name) || "Its map", line: "", picture: null, covered: false, also: [], changed: false, needs: [],
+    id: one.id, kind: "map", name: (one.state === "open" && nameOf(one.content)) || "Its map", line: "", picture: null, covered: false, also: [], changed: false, needs: [],
   }));
 }
 

@@ -151,3 +151,20 @@ test("the map of a scene goes into the trash can with it, comes back with it, an
   for (const one of [data, laptop]) expect(await one.getLying(map)).toBeUndefined();
   laptop.close();
 }, 60_000);
+
+test("a map inside a place does not say what it is called", async () => {
+  const { data, scene, going } = await inn();
+  const page = (await OffPageMap.open(data, { scene: scene.id }))!;
+  expect(page.propose("add 1 building: Chapel", "", false).problems).toEqual([]);
+  expect(await page.keep()).toBe(true);
+  page.close();
+  const [outer] = await data.list<StoryMap>("map", scene.id);
+  if (outer?.state !== "open") throw new Error("not open");
+  const save = (content: StoryMap) => data.save({ id: content.id, collection: "map", parent: scene.id, content });
+  await save({ ...outer.content, name: "The pass" });
+  await save({ ...outer.content, id: crypto.randomUUID(), name: "Where Osric hides", inside: "loose:chapel" });
+  await throwAway(data, [going.scene], []);
+  const { groups } = await readTrash(data);
+  const names = groups[0]!.things.filter(({ kind }) => kind === "map").map(({ name }) => name);
+  expect(names.sort()).toEqual(["A map inside it", "The pass"]);
+});
