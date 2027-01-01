@@ -23,8 +23,13 @@ export class MapCard {
     return !!this.scene && !this.scene.exists;
   }
 
+  /** Some of it would be kept. After a stranger's text the person ticks each line first. */
+  get isTicked(): boolean {
+    return !!this.map.draft?.lines.some(({ on }) => on);
+  }
+
   async keep(): Promise<void> {
-    if (this.waits) return;
+    if (this.waits || !this.isTicked) return;
     if (await this.isPlayedByOthers()) {
       this.map.problem = OTHERS_PLAY;
       return;
