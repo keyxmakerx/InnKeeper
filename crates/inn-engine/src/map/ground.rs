@@ -59,6 +59,11 @@ pub struct KnownRoom {
     #[serde(default)]
     #[ts(as = "Option<_>", optional)]
     pub storey: Storey,
+    /// Only what the app knows of such houses says that it is one of its rooms. The spot
+    /// that it would have outdoors stays free, or the places around it would move.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<_>", optional)]
+    pub by_kind: bool,
 }
 
 /// All maps of a story, as far as one persona knows them.
@@ -228,6 +233,12 @@ pub fn draw_to_change(
     drawn(story, seed, maps, places, ways, true)
 }
 
+/// Somebody gave it a spot, perhaps outside of its house.
+fn is_placed(all: &BTreeMap<Uuid, &StoryMap>, place: &MapPlace) -> bool {
+    let mut spots = all.values().flat_map(|map| &map.spots);
+    spots.any(|spot| spot.place == *place)
+}
+
 fn drawn(
     story: Uuid,
     seed: u32,
@@ -263,7 +274,9 @@ fn drawn(
     all.extend(houses.iter().map(|map| (map.id, map)));
     let known: Vec<&KnownPlace> = known
         .into_iter()
-        .filter(|one| !one.part || in_houses.contains_key(&one.place))
+        .filter(|one| {
+            !one.part || in_houses.contains_key(&one.place) || is_placed(&all, &one.place)
+        })
         .collect();
     let mut sheet = Sheet::new(first, &all, &knows, &open);
     sheet.in_houses = in_houses;
@@ -660,6 +673,8 @@ struct Sheet<'a> {
     within: HashMap<&'a MapPlace, &'a MapPlace>,
     /// The rooms that were laid out by themselves.
     in_houses: InHouses<'a>,
+    /// Spots that stay free: see [`KnownRoom::by_kind`].
+    free: HashMap<&'a MapPlace, Standing>,
 }
 
 impl<'a> Sheet<'a> {
@@ -680,6 +695,7 @@ impl<'a> Sheet<'a> {
             spots: HashMap::new(),
             within: HashMap::new(),
             in_houses: InHouses::new(),
+            free: HashMap::new(),
         };
         for (id, map) in all {
             let secret = map.secret_floors(hidden);
@@ -722,18 +738,24 @@ impl<'a> Sheet<'a> {
     fn add(&mut self, seed: u32, known: &'a KnownPlace) {
         // The house gets the spot, for all its rooms.
         let place = self.house(&known.place);
-        if self.spots.contains_key(place) {
+        let is_free = known.room.as_ref().is_some_and(|room| room.by_kind)
+            && self.in_houses.contains_key(place);
+        if self.spots.contains_key(place) && !is_free {
             return;
         }
         // What the story names after a room lies near its house.
-        let near = known.near.as_ref().map(|near| self.outside(near));
-        let near = near.and_then(|near| self.stands(near));
+        let near = known.near.as_ref();
+        let near = near.and_then(|near| match self.free.get(near) {
+            Some(free) => Some(*free),
+            None => self.stands(self.outside(near)),
+        });
         let (map, floor) = near.map_or((self.first, self.lowest), |near| (near.map, near.floor));
         let on_map = self.spots.values().filter(|spot| spot.map == map);
         if on_map.clone().count() >= MAP_LIMITS.places as usize {
             return;
         }
         let taken = on_map
+            .chain(self.free.values().filter(|spot| spot.map == map))
             .filter(|spot| spot.floor == floor)
             .map(|spot| spot.at);
         // A house around two rooms stands where the first of them stood.
@@ -741,7 +763,12 @@ impl<'a> Sheet<'a> {
         let text = text.strip_suffix(INDOORS).unwrap_or(&text);
         let random = Random::from_text(seed, text);
         let at = best_spot(random, near.map(|near| near.at), taken);
-        self.spots.insert(place, Standing { map, floor, at });
+        let spot = Standing { map, floor, at };
+        if is_free {
+            self.free.insert(place, spot);
+        } else {
+            self.spots.insert(place, spot);
+        }
     }
 
     /// The map and the spot at which somebody shows who is at this place. For a
@@ -1388,6 +1415,32 @@ mod tests {
         assert!(full.spots.iter().all(|s| inside(s.at.0) && inside(s.at.1)));
         assert!(draw(STORY, 8, &[], &many, &[]).maps[0].spots != full.spots);
         assert!(atlas(&[], &[], &[]).maps.is_empty());
+    }
+
+    #[test]
+    fn a_room_that_goes_into_its_house_moves_nothing_else() {
+        for seed in 0..40 {
+            let mut known = all(&["school", "river bank", "sick bay", "park"]);
+            let more = [("station", Some("sick bay")), ("home", Some("station"))];
+            known.extend(more.map(|(name, near)| super::tests::known(name, near)));
+            let before = draw(STORY, seed, &[], &known, &[]);
+            known[2].room = Some(KnownRoom {
+                house: place("school"),
+                kind: RoomKind::Usual,
+                storey: Storey::Entrance,
+                by_kind: true,
+            });
+            let after = draw(STORY, seed, &[], &known, &[]);
+            let was: Vec<&MapSpot> = before.maps[0].spots.iter().collect();
+            let is_bay = |spot: &&&MapSpot| spot.place == place("sick bay");
+            let bay = was.iter().find(is_bay).unwrap().at;
+            let now = &after.maps[0].spots;
+            assert_eq!(now.len(), was.len() - 1);
+            for spot in now {
+                assert!(was.contains(&spot), "{seed}");
+                assert_ne!(spot.at, bay);
+            }
+        }
     }
 
     #[test]

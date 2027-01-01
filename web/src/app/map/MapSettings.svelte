@@ -8,6 +8,7 @@
   import Segments from "../../ui/Segments.svelte";
   import Switch from "../../ui/Switch.svelte";
   import TextField from "../../ui/TextField.svelte";
+  import { toast } from "../../ui/toasts.svelte.ts";
   import HowDrawn from "./HowDrawn.svelte";
   import type { Data } from "../data";
   import MapSharing from "./MapSharing.svelte";
@@ -65,6 +66,19 @@
         bind:theme={() => theme, (from) => setTheme(from, {})}
         bind:own={() => ownOf(ground.theme), (own) => setTheme(theme, own ?? {})}
       />
+    {/if}
+    {#if maps.changing}
+      <section>
+        <h3>More room</h3>
+        <p>Everything comes closer together, so that there is more ground around it.</p>
+        <Button
+          icon="map"
+          onclick={() => {
+            open = false;
+            if (page.makeRoom()) toast("There is more room around it now.", () => page.undo());
+          }}>Make room at the edge</Button
+        >
+      </section>
     {/if}
     {#if page.others?.guest}
       <Notice>

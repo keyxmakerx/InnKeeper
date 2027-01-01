@@ -210,6 +210,17 @@
     page.problem = undefined;
   });
 
+  // What somebody may want after what they just did.
+  $effect(() => {
+    const { offer } = page;
+    if (!offer) return;
+    toast(offer.text, () => {
+      offer.take();
+      if (!page.problem) toast("It is done.", () => page.undo());
+    }, offer.label);
+    page.offer = undefined;
+  });
+
   // What is known about each place
 
   const been = $derived(new Map(maps.knowing.places.map((one) => [one.place, one.been])));
@@ -230,7 +241,7 @@
         ...(src ? { src } : {}),
         ...(isScene || been.get(place) ? { been: page.lastAt(place) ?? "" } : {}),
         ...(holds.length ? { holds } : {}),
-        ...(page.mapIn(place)
+        ...(drafting.mapIn(place)
           ? { map: { inside: inside.get(place) ?? 0 }, building: "house" as const }
           : {}),
       };
@@ -274,6 +285,8 @@
     else open = made;
     toast(`${place.name} is a place of this ${what} now`);
   }
+
+  const listed = (names: readonly string[]) => new Intl.ListFormat("en").format(names);
 
   /** The map that this one lies in. */
   const outer = $derived(page.trail.at(-2));
@@ -391,8 +404,26 @@
         page.joining = place;
       },
     };
-    return [call, look, join, off];
+    const inner = page.mapIn(place);
+    const isTown = inner?.shapes.some(({ ground }) => ground === "building");
+    const rooms: Action = { icon: "door", label: isTown ? "Its map" : "Rooms", onpick: () => enter(place) };
+    return [call, rooms, look, join, off];
   }
+  /** Whether something else is decided first: what Keeper would change is not kept yet. */
+  let entering = $state.raw<Place>();
+  function enter(place: Place) {
+    if (drafting.draft) return void (entering = place);
+    open = undefined;
+    doing = "add";
+    page.makeMap(place);
+  }
+  function keepAndEnter() {
+    const place = entering;
+    entering = undefined;
+    drafting.keep();
+    if (place && !page.problem && ground.spots.some((one) => one.place === place)) enter(place);
+  }
+
   const nameOf = (id: string) => {
     const item = itemOf(ground, id);
     return item && "place" in item ? page.nameOf(item.place) : "What is picked";
@@ -487,14 +518,15 @@
   <div class="page">
     <header>
       <div class="way">
-        {#if maps.changing}<WayBack label={title} onclick={finish} />
+        {#if drafting.outer}<WayBack label={drafting.outer.name} onclick={() => visit(drafting.outer!.id)} />
+        {:else if maps.changing}<WayBack label={title} onclick={finish} />
         {:else if outer}<WayBack label={outer.name} onclick={() => visit(outer.id)} />
         {:else}<WayBack label={story.saved?.name || `The ${what}`} href={way} />{/if}
       </div>
-      <h1>{maps.changing ? (doing === "add" ? "Add" : "Draw") : title}</h1>
+      <h1>{drafting.draft && ground.inside ? drafting.nameOf(ground.inside) : maps.changing ? (doing === "add" ? "Add" : "Draw") : title}</h1>
       {#if maps.changing}
         <p>
-          {#if drafting.draft}This is what Keeper would change.
+          {#if drafting.draft}This is what Keeper would change{drafting.others.length ? `, also inside ${listed(drafting.others)}. Tap a place to look inside` : ""}.
           {:else}You are changing this map. {maps.failed ? "It is not saved yet." : "It saves by itself."}{/if}
         </p>
       {:else if maps.settings.on && page.here}
@@ -582,20 +614,14 @@
             bind:open
             bind:floor={() => drafting.floor, (floor) => (drafting.floor = floor)}
             bind:picked={() => page.picked, pick}
-            onmove={(item, to) => page.move(item, to)}
+            onmove={(item, to, isPast) => page.move(item, to, isPast)}
             onsize={(shape, wide, high) => page.stretch(shape, wide, high)}
             onpaint={(points, width, stroke) => page.paint(points, width, brush, stroke)}
             ondrop={(key) => maps.drop(key)}
             onfloor={(where) => page.addFloor(where)}
-            onopen={(place) => visit(page.mapIn(place.id as Place)?.map ?? ground.map)}
-            onmake={maps.canChange
-              ? (place) => {
-                  open = undefined;
-                  doing = "add";
-                  page.makeMap(place.id as Place);
-                }
-              : undefined}
-            onkeep={maps.canChange ? makePiece : undefined}
+            onopen={(place) => visit(drafting.mapIn(place.id as Place)?.map ?? ground.map)}
+            onmake={maps.canChange ? (place) => enter(place.id as Place) : undefined}
+            onkeep={maps.canChange && !drafting.draft ? makePiece : undefined}
             {homes}
             onhome={maps.canChange && !maps.changing && !isScene ? (person) => (settling = person) : undefined}
             ongo={isScene || maps.changing || (others?.guest && !ongo)
@@ -744,6 +770,13 @@
   {#if settling}
     <UsualPlace {page} person={settling} onclose={() => (settling = undefined)} />
   {/if}
+  <Dialog title="Keep what Keeper drew first?" bind:open={() => entering !== undefined, () => (entering = undefined)}>
+    <p>Rooms can be added once the map is kept. What is ticked goes on the map, and Undo takes it back.</p>
+    {#snippet actions()}
+      <Button onclick={() => (entering = undefined)}>Stay</Button>
+      <Button look="main" icon="done" onclick={keepAndEnter}>Keep it and go on</Button>
+    {/snippet}
+  </Dialog>
   <Dialog
     title="What is it called?"
     open={naming !== undefined}

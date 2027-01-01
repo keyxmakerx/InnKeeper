@@ -26,6 +26,15 @@ AROUND IT
 Yard | well, cart
 END
 
+A building or a wing that has rooms of its own gets an INSIDE of its own below that, with its name behind it:
+INSIDE University
+East wing | large
+Library | large | shelves
+INSIDE East wing
+Lecture hall | large | benches
+Laboratory | small | table
+END
+
 If it plays outdoors, or in more than one house, such as in a village, a city or a whole country:
 OUTSIDE country
 Ferry house | west | house, boat, lake
@@ -34,6 +43,7 @@ Crow Wood | north | wood
 RIVER north to south
 ROAD Ferry house - Old gate
 END
+What the inside of one of these places has to show comes below that, as INSIDE with its name.
 
 INSIDE: behind it stands the name of the building. Then every floor or deck from the lowest to the highest, each with its rooms. One is enough if there are no others. Write how large a room is, small, usual or large, and then what stands in it. AROUND IT only what lies around the building, if anything does.
 OUTSIDE: behind it stands country, city, desert, snow, sea or space. Each place on a line of its own, then where it lies, north, north-east, east, south-east, south, south-west, west, north-west or middle, and then what is there: first the ground if it is sea, lake, wood, hill, field, square or sand, and then what stands on it, such as a house, chapel, shop, tower, bridge, boat, well or rocks. RIVER and ROAD only if there are any.
@@ -80,7 +90,9 @@ pub fn plan_for(
     here: Option<&MapPlace>,
     text: &str,
 ) -> Option<PlanFor> {
-    let plan = plan_of(text)?;
+    let blocks = blocks(text);
+    let Block { plan, text, .. } = blocks.first()?;
+    let (plan, text) = (*plan, &**text);
     let book = Book::new(seen, map, names, Uuid::nil());
     let house = book.ground.and_then(|ground| ground.inside.as_ref());
     if plan == Plan::Outside {
@@ -125,6 +137,13 @@ pub fn plan_for(
     let most = spots.iter().map(|spot| (rooms(&spot.place), &spot.place));
     let most = most.max_by_key(|(rooms, _)| *rooms);
     let most = most.filter(|(rooms, _)| *rooms > 0).map(|(_, place)| place);
+    // One that the map does not have is new, unless it is only called otherwise.
+    let is_here = |here: &&MapPlace| {
+        let own = book.place(here).unwrap_or_default();
+        let house = said.house.as_deref();
+        house.is_none_or(|house| is_same_house(house, own))
+    };
+    let here = here.filter(is_here);
     let Some(house) = named.or(most).or(here).filter(|place| is_house(place)) else {
         return Some(PlanFor::Here);
     };
@@ -150,6 +169,89 @@ pub(super) fn plan_of(text: &str) -> Option<Plan> {
     lines.by_ref().take(3).find_map(|line| head(&line))
 }
 
+/// What an answer says of one map.
+#[derive(Clone)]
+pub(super) struct Block {
+    pub plan: Plan,
+    /// The name behind "INSIDE", if there is one.
+    pub house: Option<String>,
+    pub text: String,
+}
+
+/// A plan in its parts, one for each map. What lies outdoors comes first.
+pub(super) fn blocks(text: &str) -> Vec<Block> {
+    let mut all: Vec<Block> = Vec::new();
+    if plan_of(text).is_none() {
+        return all;
+    }
+    let mut at = None;
+    let mut before = String::new();
+    for raw in text.lines() {
+        let line = bare(raw);
+        // Below the end of a wing it goes on with its building.
+        if let (Some(now), "END") = (at, &*line) {
+            let is_wing = |one: &Block| one.house.as_deref().is_some_and(words::is_part);
+            if is_wing(&all[now]) {
+                let is_house = |one: &Block| one.plan == Plan::Inside && !is_wing(one);
+                at = Some(all.iter().rposition(is_house).unwrap_or(now));
+            }
+            continue;
+        }
+        if let Some(plan) = head(&line) {
+            let house = line.split_once("INSIDE").map(|(_, name)| bare(name));
+            let house = house.map(|name| bare(name.trim_start_matches(':')));
+            let house = house.filter(|name| plan == Plan::Inside && !name.is_empty());
+            let same = |one: &Block| {
+                let named = |name: &Option<String>| name.as_deref().map(key);
+                one.plan == plan && (house.is_none() || named(&one.house) == named(&house))
+            };
+            let old = all.iter().rposition(same);
+            at = Some(old.unwrap_or(all.len()));
+            if old.is_none() {
+                let text = std::mem::take(&mut before);
+                all.push(Block { plan, house, text });
+            }
+        }
+        let text = match at {
+            Some(at) => &mut all[at].text,
+            None => &mut before,
+        };
+        text.push_str(raw);
+        text.push('\n');
+    }
+    all.sort_by_key(|one| one.plan == Plan::Inside);
+    all
+}
+
+/// Whether two names can be meant for one house, such as "Lantern Inn" for "The Lantern"
+/// or "Inn" for "The Lantern Inn".
+pub(super) fn is_same_house(one: &str, other: &str) -> bool {
+    let words = |name: &str| -> HashSet<String> {
+        let name = key(name);
+        let all = name.split([' ', ',']).filter(|word| word.len() > 2);
+        all.map(str::to_owned).collect()
+    };
+    let (one, other) = (words(one), words(other));
+    let own = |all: &HashSet<String>| -> HashSet<String> {
+        let own = all.iter().filter(|word| !words::has_rooms(word));
+        own.cloned().collect()
+    };
+    let (sure, sure_other) = (own(&one), own(&other));
+    if sure.is_empty() || sure_other.is_empty() {
+        // Only the word for its kind.
+        return !one.is_disjoint(&other) || one.is_empty();
+    }
+    !sure.is_disjoint(&sure_other)
+}
+
+impl Block {
+    /// The rooms that it names, as they are written.
+    pub fn rooms(&self) -> Vec<String> {
+        let said = Said::read(&self.text, self.plan, GROUND_FLOOR);
+        said.rooms.into_iter().map(|room| room.name).collect()
+    }
+}
+
 fn head(line: &str) -> Option<Plan> {
     let line = line.trim_start_matches("PLAN").trim_start();
     let word = line.split(|c: char| !c.is_alphabetic()).next()?;
@@ -162,12 +264,14 @@ fn head(line: &str) -> Option<Plan> {
 }
 
 /// One change of a plan.
+#[derive(Clone)]
 pub(super) struct Item {
     /// As the person reads it.
     pub line: String,
     part: Part,
 }
 
+#[derive(Clone)]
 enum Part {
     /// As in [`STEP_LINES`].
     Line(String),
@@ -202,6 +306,7 @@ enum Part {
 }
 
 /// Where a room lies.
+#[derive(Clone)]
 enum Lies {
     /// The app lays out the whole house.
     At(Area, MapGround),
@@ -211,6 +316,7 @@ enum Lies {
     There,
 }
 
+#[derive(Clone)]
 struct Put {
     word: String,
     /// Anywhere in the room if there is none.
@@ -444,6 +550,28 @@ impl Said {
                 let has = things(side.is_some());
                 said.spots.push(Spot { name, side, has });
                 continue;
+            }
+            // "Ground floor | large | hall, kitchen" is a floor, and what it has are rooms.
+            if key(&name).ends_with(" floor") && !out {
+                if cells.is_empty() {
+                    said.floor(name);
+                    continue;
+                }
+                let has = things(cells.first().and_then(|one| size_word(one)).is_some());
+                let is_thing = |one: &str| is_plain(one) || kind_of(&key(one)).is_some();
+                let rooms = has.iter().filter(|one| !is_thing(one));
+                let rooms: Vec<String> = rooms.map(|one| words::capital(one)).collect();
+                if !rooms.is_empty() {
+                    said.floor(name);
+                    said.rooms.extend(rooms.into_iter().map(|name| Room {
+                        name,
+                        size: None,
+                        floor: said.now,
+                        out,
+                        has: Vec::new(),
+                    }));
+                    continue;
+                }
             }
             // "FLOOR Rooftop | large" is both.
             let is_floor = floor_of(line.split('|').next().unwrap_or_default()).is_some();
@@ -863,6 +991,7 @@ impl Book<'_> {
         let mut items = Vec::new();
         let mut lost: Vec<String> = Vec::new();
         self.name_all(&mut said);
+        said.rooms.retain(|room| !self.stands_elsewhere(&room.name));
         match plan {
             Plan::Inside => self.plan_inside(&mut said, &mut items, &mut lost),
             Plan::Outside => self.plan_outside(&mut said, &mut items, &mut lost),
@@ -885,8 +1014,7 @@ impl Book<'_> {
     /// The name that a place has on the map already, or this one. "Captain's cabin, the
     /// Halcyon" is the cabin.
     fn name_here(&self, name: &str) -> String {
-        let house = self.ground.and_then(|ground| ground.inside.as_ref());
-        let house = house.and_then(|place| self.place(place)).map(key);
+        let house = self.house_name().map(|name| key(&name));
         let own = |name: &str| {
             let mut told = self.places.values();
             told.find(|one| key(one) == key(name)).cloned()
@@ -926,7 +1054,9 @@ impl Book<'_> {
                 let rest = one.strip_suffix(&**own);
                 rest.is_some_and(|rest| rest.ends_with(' ')) && !written.contains(&one)
             };
-            let mut same = self.places.values().filter(longer);
+            // The hall of the gym is not the entrance hall of the school.
+            let near = |one: &&String| longer(one) && !self.is_away(one);
+            let mut same = self.places.values().filter(near);
             if let (Some(one), None) = (same.next(), same.next()) {
                 name.clone_from(one);
             }
@@ -970,24 +1100,48 @@ impl Book<'_> {
         })
     }
 
+    /// What the place is called that this is a map of.
+    pub(super) fn house_name(&self) -> Option<String> {
+        let house = self.house.as_ref()?;
+        let loose = || Some(String::from(house.clone()));
+        let is_loose = matches!(house, MapPlace::Loose(_));
+        let own = self.place(house).map(str::to_owned);
+        own.or_else(|| loose().filter(|_| is_loose))
+    }
+
     /// The place of this name lies in another house, or is a room of one.
-    fn is_away(&self, name: &str) -> bool {
+    pub(super) fn is_away(&self, name: &str) -> bool {
         let mut places = self.places.iter();
         let place = places.find(|(_, one)| key(one) == key(name));
         let Some((on, _)) = place.and_then(|(place, _)| self.seen.stands(place)) else {
             return false;
         };
-        let house = self.ground.and_then(|ground| ground.inside.as_ref());
+        let house = self.house.as_ref();
         let around = house.and_then(|house| self.seen.stands(house));
         let is_here = self.ground.is_some_and(|ground| ground.map == on.map);
         let is_around = around.is_some_and(|(around, _)| around.map == on.map);
         on.inside.is_some() && !is_here && !is_around
     }
 
+    /// It has walls on another map. Somebody may have moved it there, so a plan of this one
+    /// leaves it where it is.
+    fn stands_elsewhere(&self, name: &str) -> bool {
+        let is_it = |place: &MapPlace| self.place(place).is_some_and(|one| key(one) == key(name));
+        let mut others = self.seen.maps.iter().filter(|ground| {
+            !ground.laid_out && self.ground.is_none_or(|here| here.map != ground.map)
+        });
+        others.any(|ground| {
+            let mut shapes = ground.shapes.iter();
+            shapes.any(|shape| {
+                let is_walled = matches!(shape.ground, Some(MapGround::Room | MapGround::Building));
+                is_walled && shape.belongs.as_ref().is_some_and(is_it)
+            })
+        })
+    }
+
     fn plan_inside(&self, said: &mut Said, items: &mut Vec<Item>, lost: &mut Vec<String>) {
         let is_blank = self.is_blank();
-        let house = self.ground.and_then(|ground| ground.inside.as_ref());
-        let house = house.and_then(|place| self.place(place)).map(key);
+        let house = self.house_name().map(|name| key(&name));
         let here: Vec<String> = self.ground.map_or_else(Vec::new, |ground| {
             let spots = ground.spots.iter().map(|spot| &spot.place);
             spots
@@ -998,6 +1152,7 @@ impl Book<'_> {
         let elsewhere = |name: &str| {
             !here.contains(&key(name)) && self.places.values().any(|one| key(one) == key(name))
         };
+        let told = |name: &str| self.places.values().any(|one| key(one) == key(name));
         let mut seen: HashSet<String> = HashSet::new();
         said.rooms.retain_mut(|room| {
             // The building itself, and what lies around it on the larger map.
@@ -1008,10 +1163,17 @@ impl Book<'_> {
             if Some(key(&room.name)) == house || (room.out && elsewhere(&room.name)) {
                 return false;
             }
+            // Somebody drew this house already, and a yard is no room of it.
+            if room.out && !is_blank && !here.contains(&key(&room.name)) {
+                return false;
+            }
             let name = room.name.clone();
             let mut numbers = 2..;
             // There can be a kitchen in each house.
-            while self.is_away(&room.name) || !seen.insert(key(&room.name)) {
+            while self.is_away(&room.name)
+                || self.elsewhere.contains(&key(&room.name)) && !told(&room.name)
+                || !seen.insert(key(&room.name))
+            {
                 room.name = format!("{name} {}", numbers.next().unwrap_or(0));
             }
             true
@@ -1054,6 +1216,17 @@ impl Book<'_> {
             }
         }
         let is_new = |name: &str| self.floor(name).is_none();
+        // All that a plan has for a floor can be there already, on another one.
+        let is_empty = |name: &str| {
+            let at = said.floors.iter().position(|one| one == name);
+            !is_blank && is_new(name) && !said.rooms.iter().any(|room| Some(room.floor) == at)
+        };
+        let empty: HashSet<String> = said
+            .floors
+            .iter()
+            .filter(|name| is_empty(name))
+            .cloned()
+            .collect();
         if is_blank {
             // What the story knows and the plan forgot still has to be somewhere.
             let known = self.ground.map_or(&[][..], |ground| &ground.spots);
@@ -1102,7 +1275,8 @@ impl Book<'_> {
             .rev()
             .map(|name| (name, false));
         let above = said.floors[entrance + 1..].iter().map(|name| (name, true));
-        for (name, above) in below.chain(above).filter(|(name, _)| is_new(name)) {
+        let new = below.chain(above).filter(|(name, _)| is_new(name));
+        for (name, above) in new.filter(|(name, _)| !empty.contains(*name)) {
             items.push(Item {
                 line: format!("floor: {name}"),
                 part: Part::Floor {
@@ -1133,6 +1307,9 @@ impl Book<'_> {
                 rooms.filter_map(|(_, area)| *area).collect()
             };
             if !is_blank && !is_new(from) && !is_new(to) {
+                continue;
+            }
+            if empty.contains(from) || empty.contains(to) {
                 continue;
             }
             let at = stairs_at(&on(below), &on(below + 1), below % 2 == 1);
@@ -1345,7 +1522,9 @@ impl Book<'_> {
                     (_, Some(new)) if is_for_rooms(new.kind) => {}
                     (_, Some(new)) if matches!(new.kind, Kind::Thing(..)) => has.push(word.clone()),
                     (Some(_), _) => {}
-                    _ if is_plain(word) => {}
+                    _ if is_plain(word) || is_way(word).is_some() => {}
+                    // "Hill University | north | university".
+                    _ if words::has_rooms(word) => has.push("house".to_owned()),
                     _ => lost.push(word.clone()),
                 }
             }
@@ -1377,6 +1556,15 @@ impl Book<'_> {
             });
         }
         items.extend(roads.into_iter().map(|way| line(way.line())));
+    }
+
+    /// The rooms that these changes add.
+    pub(super) fn rooms_of(items: &[Item]) -> Vec<String> {
+        let rooms = items.iter().filter_map(|item| match &item.part {
+            Part::Room { name, .. } => Some(name.clone()),
+            _ => None,
+        });
+        rooms.collect()
     }
 
     pub(super) fn read_item(&mut self, item: &Item) -> Read<Vec<MapStep>> {

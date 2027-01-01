@@ -216,3 +216,9 @@ export function nicknameIn(name: string, messages: readonly string[]): "given" |
  * here are likely to write in. Whatever is missed still says who reads it. */
 export const isSecret = (title: string) =>
   /\b(secrets?|secretos?|segret[io]|segredos?|sekret\w*|geheim\w*|verborgen\w*|hidden|hid(e|es|ing))\b/i.test(title);
+
+/** “Draw the school as it's described”, “make a map of our village”: the whole place at once.
+ * In doubt, and in other languages, it says no, and the AI can still say so. */
+const ASKS = /^\W*(?:(?:please|now|ok(?:ay)?|can|could|would|you|just|i|want|to|let['’]?s)\W+){0,6}(?:re)?(?:draw|sketch|make|create|build|plan|lay out|map out)\b/i;
+const WHOLE = /\b(?:(?:as|like|how|the way)\s+(?:(?:it|they|that)(?:['’]?s|\s+is|\s+are|\s+was)?\s+)?(?:been\s+)?(?:described|written)|(?:from|by|after|matching)\s+(?:its|the|their)\s+description|map\s+(?:of|for|with))\b/i;
+export const drawsWhole = (words: string): boolean => ASKS.test(words) && WHOLE.test(words);

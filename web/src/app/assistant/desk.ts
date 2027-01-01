@@ -18,7 +18,7 @@ import { asksForEvents, isSpokenOf, asWanted, EVENTS, eventsIn, eventsOf, type H
 import type { MapPlaceOf } from "./formap";
 import { collectionOf, isThrownAway, labelOf, type Draft, type Drafts, isNewKind, isSame, NEW_KINDS, type NewKind, type Wanted } from "./drafts.svelte";
 import { isTopic, TOPICS } from "./help";
-import { type Circle, circleOf, isPlace, type Place, type Told, toldOf } from "./circle";
+import { type Circle, circleOf, isPlace, type Member, type Place, type Told, toldOf } from "./circle";
 import { isOurs, isOurThing, toldOfPlace } from "../characters/examples/ours";
 import { isFromOthers } from "../characters/outside";
 import { corrections, MOST_CORRECTED } from "./correct";
@@ -30,7 +30,7 @@ import { comesIn, loreApart, toldOn } from "./joining";
 import type { Shown } from "../memory/view";
 import type { Published } from "./published";
 import { mapLines, planLines } from "../../engine/map";
-import type { OpenMap, Proposed } from "./onmap.svelte";
+import { DRAW_PLACE, type OpenMap, type Proposed } from "./onmap.svelte";
 import { opener } from "./opener.svelte";
 import { find, plain } from "./search";
 import type { Home } from "../characters/homes";
@@ -508,6 +508,15 @@ const MAP_COMES = ". The app draws the map itself after your answer: say nothing
 
 /** The most letters of a story that go along with its map. */
 const LONGEST_SCENE = 1_500;
+/** A place whose text went to an AI, as its story has it and as it is there. */
+interface Written {
+  thing: Thing;
+  own: Member["own"];
+  isStrange: boolean;
+}
+/** The most of what is written about one place, and about all of them. */
+const LONGEST_PLACE = 700;
+const LONGEST_PLACES = 3_000;
 /** What every AI in the story reads of where it plays. */
 export const whereItPlays = ({ sections }: Pick<SavedRoleplay | Scene, "sections">): string =>
   toldOfPlace({ sections }).slice(0, LONGEST_SCENE);
@@ -1374,7 +1383,7 @@ export class Desk {
   }
 
   /** The open map in words, if this service may read its story. Asks if it may not. */
-  async mapInWords(service: ServiceRef): Promise<{ map: string; places: string; scene: string } | undefined> {
+  async mapInWords(service: ServiceRef, words = this.options.asked()): Promise<{ map: string; places: string; scene: string } | undefined> {
     const { things, map } = this.options;
     await things.ready();
     const story = things.get(map()?.of ?? "");
@@ -1390,6 +1399,7 @@ export class Desk {
     if (needsYes) await this.allowPlaces(keptBack, service);
     await things.ready();
     const now = things.get(story.id);
+    const circle = isPlace(now) ? await circleOf(things, now) : undefined;
     const isOwnText = isPlace(now) && (await isOurs(now.content));
     // “Draw the school as in the story” means what was played, too.
     const told = now?.collection === "chat" && meansStory(this.words) ? await this.toldForMap(now) : "";
@@ -1411,7 +1421,13 @@ export class Desk {
       this.mapsTo.push({ scene: story.id, service });
     }
     this.toldOf.add(story.id);
-    return { map: open.tell(), places: open.tellPlaces(), scene: [scene, told].filter(Boolean).join("\n\n") };
+    const written = this.writtenOnMap(open, circle, service, words);
+    for (const { thing, own, isStrange } of written.told) {
+      this.takeOwn(circle!.place, own);
+      this.sources.set(thing.id, thing);
+      this.hold(isStrange);
+    }
+    return { map: open.tell(), places: open.tellPlaces(), scene: [scene, written.text, told].filter(Boolean).join("\n\n") };
   }
 
   /** The newest messages and what is remembered, without what is covered. Undefined if the
@@ -1435,8 +1451,9 @@ export class Desk {
    * it does not count as read there. `isPressed` if an AI wrote the words, and the person
    * only pressed them.
    */
-  async forCard({ of, isDrafted }: OpenMap, words: string, service: ServiceRef, isPressed = false): Promise<{ scene: string; careful: boolean } | undefined> {
+  async forCard(open: OpenMap, words: string, service: ServiceRef, isPressed = false): Promise<{ scene: string; careful: boolean } | undefined> {
     const { things, drafts } = this.options;
+    const { of, isDrafted } = open;
     await things.ready();
     const thing = things.get(of);
     if (!thing) {
@@ -1472,11 +1489,13 @@ export class Desk {
     const told = now.collection === "chat" && meansStory(words) ? await this.toldForMap(now) : "";
     if (told === undefined || this.placesKeptFrom(now, service).length) return undefined;
     const hasOwnMap = now.collection === "scene" ? await this.hasOwnPlaces(now) : await things.hasOwnMap(of).catch(() => false);
-    const careful = (isPressed && this.texts) || (!isOwn && (isFromOthers(now.content) || !hasOwnMap)) || (told !== "" && things.isFromOutside(now));
+    const written = this.writtenOnMap(open, await circleOf(things, now), service, words);
+    const isStrange = written.told.some((one) => one.isStrange);
+    const careful = isStrange || (isPressed && this.texts) || (!isOwn && (isFromOthers(now.content) || !hasOwnMap)) || (told !== "" && things.isFromOutside(now));
     // It took a while until here.
     if (!this.mayGoTo(now, service)) return undefined;
     if (now.collection === "scene" && isDrafted) this.mapsTo.push({ scene: of, service });
-    return { scene: [whereItPlays(now.content), told].filter(Boolean).join("\n\n"), careful };
+    return { scene: [whereItPlays(now.content), written.text, told].filter(Boolean).join("\n\n"), careful };
   }
 
   /** Places in the lore of a scene that this service may not read. Their names stand on its map.
@@ -1542,6 +1561,39 @@ export class Desk {
       known.has(one.id) ? [] : [{ id: one.id, name: one.title, what: "scene", people: drafts.peopleOf(one).map(({ name }) => name), isOpen: false, drafted: at }],
     );
     return [...saved, ...unsaved];
+  }
+
+  /**
+   * What is written about the places on the map that is looked at, and about those that the
+   * person named: only what everybody may read, of places that their persona knows, and only
+   * what this service may read with the story anyway. After a stranger's text the person has
+   * to tick each change, so that goes along only if they asked for it.
+   */
+  private writtenOnMap(open: OpenMap, circle: Circle | undefined, service: ServiceRef, words: string): { text: string; told: Written[] } {
+    const { things } = this.options;
+    const isNamed = (name: string) => isNamedIn(name, words);
+    const wantsAll = words === DRAW_PLACE || /\bdescri(?:be|ption)/i.test(words);
+    const wanted = open.written().filter(({ name, isHere }) => isHere || isNamed(name));
+    wanted.sort((one, two) => Number(isNamed(two.name)) - Number(isNamed(one.name)));
+    const lines: string[] = [];
+    const told: Written[] = [];
+    let length = 0;
+    for (const { id, name } of wanted) {
+      const member = circle?.members.get(id);
+      if (!circle || !member || !this.isWithin(circle, member.thing, service)) continue;
+      const { thing, own } = member;
+      const isStrange = things.isFromStrangers(thing);
+      if (isStrange && !wantsAll && !isNamed(name)) continue;
+      const open = sectionsForAi(thing).filter(({ reader }) => reader === "everyone");
+      const text = [lineForAi(thing), ...open.map(({ text }) => text.trim())].filter(Boolean).join("\n");
+      if (!text) continue;
+      const one = `${inBrackets(name)}: ${text.slice(0, LONGEST_PLACE)}`;
+      length += one.length;
+      if (length > LONGEST_PLACES) break;
+      lines.push(one);
+      told.push({ thing, own, isStrange });
+    }
+    return { text: lines.length ? `What is written about places on the map:\n${lines.join("\n")}` : "", told };
   }
 
   private async lookAtMap(story: string): Promise<void> {

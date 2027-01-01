@@ -38,7 +38,7 @@ import { type Thing, Things } from "./things";
 import { Voicings } from "./voicing.svelte";
 import type { Waiting } from "./waiting";
 import { isEmptied } from "./ownwords";
-import { inBrackets, isNobody, isPlainYes, offersToClear, saysDraft, wantsCleared, wantsNew, wantsTelling, withoutLines } from "./words";
+import { drawsWhole, inBrackets, isNobody, isPlainYes, offersToClear, saysDraft, wantsCleared, wantsNew, wantsTelling, withoutLines } from "./words";
 import { LINE } from "./whole";
 import { labelsFor, meantBy, wantsMap } from "./formap";
 import { MapCard, OTHERS_PLAY } from "./mapcard.svelte";
@@ -820,7 +820,7 @@ export class Talk {
         if (desk.unsure) return new NotAnswered(NOT_OPEN);
         return new NotAnswered(desk.waits ? WAITS : `${choice.service} may not read this map.`);
       };
-      const map = await desk.mapInWords(service);
+      const map = await desk.mapInWords(service, words);
       signal.throwIfAborted();
       if (map === undefined) throw refused();
       const asked: ChatMessage = { role: "user", content: words };
@@ -850,7 +850,7 @@ export class Talk {
       { role: "system", content: planInstructions() },
       { role: "user", content: planRequest(map.places, words, map.scene) },
     ];
-    let isPlan = whole;
+    let isPlan = whole || drawsWhole(words);
     let messages: ChatMessage[] = isPlan
       ? planning()
       : [

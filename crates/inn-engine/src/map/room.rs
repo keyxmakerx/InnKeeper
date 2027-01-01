@@ -269,9 +269,6 @@ impl Floor<'_> {
                 taken.push(Taken::Ground(&shape.points, Area::of(&shape.points)));
             }
         }
-        if matches!(new, New::Ground(ground) if !solid(Some(ground))) {
-            return taken;
-        }
         for spot in self.map.spots.iter().filter(|spot| self.has(spot.floor)) {
             if !self.is_moved(MapItem::Place(spot.place.clone())) {
                 taken.push(Taken::Area(Area::around(spot.at, 460, 320)));
@@ -294,6 +291,62 @@ impl Floor<'_> {
     /// The free spot closest to where it should be. If nothing is free, the one
     /// where the fewest other things are in the way.
     pub fn find(&self, new: New, wide: i32, high: i32, aim: Aim) -> MapPoint {
+        let (met, at) = self.best(new, wide, high, aim);
+        let near = (met > 0).then(|| aim.near()).flatten();
+        near.and_then(|aim| self.find_free(new, wide, high, aim))
+            .unwrap_or(at)
+    }
+
+    /// The same, or none if something is in the way everywhere.
+    pub fn find_free(&self, new: New, wide: i32, high: i32, aim: Aim) -> Option<MapPoint> {
+        let (met, at) = self.best(new, wide, high, aim);
+        (met == 0).then_some(at)
+    }
+
+    /// Whatever a finger puts on something else lands beside it. A building can stand
+    /// within a larger one, and a pin in a building.
+    pub fn beside_others(&self, new: New, area: Area) -> Area {
+        const NEAR: (i32, i32) = (260, 180);
+        let is_on = |other: Area| {
+            let holds = |one: Area, other: Area| {
+                let [from, _, to, _] = other.corners();
+                one.holds(from) && one.holds(to)
+            };
+            other.meets(area) && !holds(other, area) && !holds(area, other)
+        };
+        let (is_met, wide, high) = match new {
+            New::Ground(ground) if built(Some(ground)) => {
+                let mut others = self.map.shapes.iter().filter(|shape| {
+                    built(shape.ground)
+                        && !shape.line
+                        && self.has(shape.floor)
+                        && !self.is_moved(MapItem::Shape(shape.id))
+                });
+                // Walls that touch are meant to.
+                let is_met = others.any(|shape| is_on(Area::of(&shape.points).wider(-8)));
+                (is_met, area.wide(), area.high())
+            }
+            New::Place => {
+                let near = Area::around(area.middle(), NEAR.0, NEAR.1);
+                let mut others = self.map.spots.iter().filter(|spot| {
+                    self.has(spot.floor) && !self.is_moved(MapItem::Place(spot.place.clone()))
+                });
+                (others.any(|spot| near.holds(spot.at)), NEAR.0, NEAR.1)
+            }
+            _ => return area,
+        };
+        if !is_met {
+            return area;
+        }
+        if new == New::Ground(MapGround::Room) {
+            return self.find_for_room(wide, high, Aim::Beside(area));
+        }
+        let free = self.find_free(new, wide, high, Aim::Beside(area));
+        free.map_or(area, |at| Area::around(at, area.wide(), area.high()))
+    }
+
+    /// How many others are in the way at the best spot.
+    fn best(&self, new: New, wide: i32, high: i32, aim: Aim) -> (usize, MapPoint) {
         let taken = self.taken(new);
         let far = MAP_LIMITS.far as i32;
         let (x, y) = (MARGIN + wide / 2, MARGIN + high / 2);
@@ -321,13 +374,13 @@ impl Floor<'_> {
                 .take(best.0)
                 .count();
             if met == 0 {
-                return at;
+                return (0, at);
             }
             if met < best.0 {
                 best = (met, at);
             }
         }
-        best.1
+        best
     }
 
     /// The middle of what is there, so that a map grows from there.
@@ -460,6 +513,18 @@ impl Aim {
                 let (x, y) = towards(side);
                 Some(point(2048 + x * 1_300, 2048 + y * 1_300))
             }
+        }
+    }
+
+    /// If the side or the part that was asked for is full.
+    pub fn near(self) -> Option<Self> {
+        match self {
+            Self::Side(area, _) => Some(Self::Beside(area)),
+            Self::Part(_) => {
+                let at = self.target()?;
+                Some(Self::Beside(Area::around(at, 0, 0)))
+            }
+            Self::Anywhere | Self::Beside(_) | Self::Inside(_) => None,
         }
     }
 

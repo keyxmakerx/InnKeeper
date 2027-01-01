@@ -65,7 +65,7 @@
         onfocusout={() => (held = false)}
       >
         {toasts.now.text}
-        {#if toasts.now.undo}<button type="button" onclick={undo}>Undo</button>{/if}
+        {#if toasts.now.undo}<button type="button" onclick={undo}>{toasts.now.label ?? "Undo"}</button>{/if}
       </div>
     {/key}
   {/if}
