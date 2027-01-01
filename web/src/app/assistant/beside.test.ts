@@ -6,7 +6,7 @@ import { playInn } from "../chat/testing";
 import stored from "../data/stored/0.1.0-beta.9-keeper-beside.json";
 import { loadVault } from "../data/testing";
 import type { Screen } from "../shell/address";
-import { asStored, besideNow, wantsOutfit } from "./beside";
+import { asStored, besideNow, dressedIn, wantsOutfit } from "./beside";
 import { type Draft, labelOf } from "./drafts.svelte";
 import type { KeptTalk } from "./kept";
 import { opener } from "./opener.svelte";
@@ -226,6 +226,32 @@ test("somebody new has them in one answer if the words speak of them", async () 
   expect(offers(0)).toBe(false);
   expect(JSON.stringify(ai.asked[0]!.tools)).toContain('"outfits"');
   expect(parts(drafted()).slice(-2)).toEqual([["Outfit: Work", "", "overalls"], ["Begins: Carries", "", "a lamp"]]);
+});
+
+test("somebody new is dressed in the same answer, and nobody is asked for it", async () => {
+  ai.moves = [
+    {
+      draft: { ...fair.draft, wears: "bunting" },
+      "draft#2": { ...fair["draft#2"], wears: "grey cloak, wet boots" },
+      "draft#3": fair["draft#3"],
+    },
+  ];
+  await talk.send("Make a scene at a fair with two people");
+  expect(ai.asked).toHaveLength(1);
+  expect(JSON.stringify(ai.asked[0]!.tools)).toContain('"wears"');
+  const wears = talk.drafts.all.flatMap(({ title, fields }) => fields.flatMap(({ what, text }) => (what === "starts" ? [[title, text]] : [])));
+  expect(wears).toEqual([["Mara Quill", "grey cloak, wet boots"]]);
+  expect(told()).not.toContain("has outfits and a beginning");
+  const mara = talk.drafts.all.find(({ title }) => title === "Mara Quill")!;
+  await talk.drafts.keepAll(mara);
+  expect((await saved(mara.id)).voice!.ledger.lines.map(({ line }) => line)).toEqual([{ piece: "grey cloak" }, { piece: "wet boots" }]);
+});
+
+test("what somebody new wears is made to fit", () => {
+  expect(dressedIn("grey cloak, boots (wet)")).toBe("grey cloak, boots (wet)");
+  expect(dressedIn("Flour-dusted apron over a grey wool shirt with rolled sleeves, a scarf tied over her long dark hair, no hat, boots, boots")).toBe("Flour-dusted apron, grey wool shirt, scarf, boots");
+  expect(["none", "Nothing yet", ""].map(dressedIn)).toEqual(["", "", ""]);
+  expect(dressedIn(Array.from({ length: 20 }, (_, at) => `ring ${at}`).join(", ")).split(", ")).toHaveLength(12);
 });
 
 const fair = {

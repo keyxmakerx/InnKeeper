@@ -1500,6 +1500,8 @@ for (const size of ["computer", "phone"] as const) {
     await button(page, "Send").click();
     await page.getByRole("dialog").getByRole("button", { name: "Allow" }).click();
     await expect(page.getByText("The fire crackles.").first()).toBeVisible();
+    // Until then they talk on, and would take an answer that is meant for Keeper.
+    await expect(page.getByText(/^They stopped/)).toBeVisible({ timeout: 30_000 });
     await button(page, "Ask Keeper").click();
     ai.moves = [
       { read: { ref: "story-1", part: "ledger" }, "read#2": { ref: "story-1", part: "remembered" } },
@@ -1526,6 +1528,23 @@ for (const size of ["computer", "phone"] as const) {
     await draft.getByRole("button", { name: "Keep Marta Quill: wears wool shawl" }).click();
     await draft.getByRole("button", { name: "Keep New memory" }).click();
     await expect(draft.getByRole("button", { name: /^Keep / })).toHaveCount(0);
+
+    // Now that somebody's clothes stand there, it says whose are missing.
+    await panel(page).getByRole("button", { name: "Start over" }).click();
+    const line = panel(page).getByRole("group", { name: "What is still empty" });
+    await expect(line).toContainText("Robin, Osric Vane, and Pim Hallow have no clothes in the Ledger yet.");
+    await expectAccessible(page);
+    await line.scrollIntoViewIfNeeded();
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/clothes-line-${size}.png` });
+    const before = ai.asked.length;
+    const wears = (who: string, piece: string, now: string) => ({ who, line: `wears ${piece}`, now });
+    const ledgerOf = [wears("Osric Vane", "fur coat", "wet with snow"), wears("Robin", "travel cloak", "drying by the fire"), wears("Pim Hallow", "straw hat", "worn"), { who: "Osric Vane", line: "doing", now: "Not asked for" }];
+    ai.moves = [{ correct: { ledger: ledgerOf } }];
+    await line.getByRole("button", { name: "Fill in" }).click();
+    await expect(draft).toContainText("wet with snow");
+    await expect(draft).not.toContainText("Not asked for");
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/clothes-card-${size}.png` });
+    expect(ai.asked.length - before).toBe(1);
     await button(page, "Close Keeper").click();
 
     await beside(page, "Ledger");

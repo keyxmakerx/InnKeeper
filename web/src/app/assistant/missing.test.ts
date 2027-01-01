@@ -8,7 +8,7 @@ import { besideCast } from "../chat/begin";
 import { Story } from "../chat/story.svelte";
 import { loadVault } from "../data/testing";
 import type { Screen } from "../shell/address";
-import { gapsOf, type Missing, onlyMissing, saidOf } from "./missing";
+import { gapsOf, type Missing, onlyMissing, saidOf, saidOfAll } from "./missing";
 import { PretendAi } from "./pretendAi";
 import { Talk } from "./talk.svelte";
 import { answerOf, modelsOf, person, section, Store } from "./testing";
@@ -63,6 +63,11 @@ async function beginStory(people: Piece[], readers: object[], change: Record<str
 }
 const saved = async ({ id }: Piece) => ((await store.get(id)) as { content: Piece }).content;
 const names = (all: readonly Missing[]) => all.map(({ name }) => name);
+
+test("whoever lacks the same is said together", () => {
+  const one = (name: string, part: "clothes" | "age"): Missing => ({ id: name, name, gaps: [{ part, title: "" }], isBare: false });
+  expect(saidOfAll([one("Robin", "clothes"), one("Osric", "age"), one("Pim", "clothes")])).toBe("Robin and Pim have no clothes in the Ledger yet. Osric has no age yet.");
+});
 
 test("an empty section is missing, and one that is not there only on a thin page", () => {
   expect(gapsOf(tim())).toEqual([{ part: "appearance", title: "Appearance" }]);

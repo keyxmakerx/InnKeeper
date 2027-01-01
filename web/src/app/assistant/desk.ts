@@ -23,7 +23,7 @@ import { isOurs, isOurThing, toldOfPlace } from "../characters/examples/ours";
 import { isFromOthers } from "../characters/outside";
 import { corrections, MOST_CORRECTED } from "./correct";
 import type { Clearing, Named } from "./clearing.svelte";
-import type { InStory } from "./instory";
+import { type InStory, isClothes } from "./instory";
 import { type KeptDesk, lately, levelsHeldBy, placesOf } from "./kept";
 import { NICKNAMES } from "./instructions";
 import { comesIn, loreApart, toldOn } from "./joining";
@@ -40,8 +40,8 @@ import type { Voicings } from "./voicing.svelte";
 import { givenAway, leftOver, isForAll, isSameTitle, sayYou, tellSecrets, tidy, usualSections } from "./tidy";
 import { ASKS_NOTHING, asksFor, type AsksFor, goesOn, picks, LEVEL_NAMES, LEVELS, LONGEST_NOTE } from "./ownwords";
 import { traitIn } from "./traits";
-import { besideForAi, besideIn, isAboutBeside, wantsOutfit } from "./beside";
-import { filledBy, gapsOf, isBare, type Missing, onlyMissing, toFill } from "./missing";
+import { besideForAi, besideIn, dressedIn, isAboutBeside, WEARS, wantsOutfit } from "./beside";
+import { filledBy, type Gap as Empty, gapsOf, isBare, type Missing, onlyMissing, toFill } from "./missing";
 import { type Adds, onlyAdded } from "./more";
 import { lackingIn, meansOther, withoutPeople } from "./whole";
 import { exceptIn, givesNickname, goesOnClearing, howMany, inBrackets, isForScene, isLeftAlone, isNamedIn, isNobody, isPlayer, isRole, looksWide, meansStory, meansThem, nicknameIn, noesIn, points, saysAll, saysHome, saysMany, saysOneHome, staysOutOfScene, wantsCleared, wantsNew, wantsSeveral, withoutNames } from "./words";
@@ -132,6 +132,8 @@ const LONGEST_LIST = 1400;
 const SHORT_ANSWER = 40;
 /** Characters of a thing that go out at once. */
 const PAGE = 12_000;
+/** So many letters of the newest messages tell what somebody has on. */
+const FOR_CLOTHES = 3_000;
 
 const KINDS: Record<string, readonly ThingKind[]> = {
   any: ["character", "persona", "lore", "lorebook", "scene", "chat"],
@@ -458,6 +460,20 @@ const withNicknames = (one: ToolDefinition): ToolDefinition => {
   const { properties, ...rest } = one.parameters as { properties: object };
   return { ...one, parameters: { ...rest, properties: { ...properties, nicknames: { type: "array", items: TEXT, description: NICKNAMES } } } } as ToolDefinition;
 };
+
+/** Somebody new is dressed in the same answer, so it takes no request of its own. */
+const withClothes = (one: ToolDefinition): ToolDefinition => {
+  if (one.name !== "draft") return one;
+  const { properties, ...rest } = one.parameters as { properties: Record<string, unknown> };
+  // Models fill in what comes early, and leave out what stands behind the sections.
+  const withWears = ({ age, ...others }: Record<string, unknown>) => {
+    const all = Object.entries(others);
+    const at = all.findIndex(([name]) => name === "sections");
+    return Object.fromEntries([...all.slice(0, at), ["age", age], ["wears", { type: "string", description: WEARS_NOW }], ...all.slice(at)]);
+  };
+  return { ...one, parameters: { ...rest, properties: withWears(properties) } } as ToolDefinition;
+};
+const WEARS_NOW = "Never leave it out for a new character: all their clothes when a story begins, such as grey cloak, wet boots. Appearance does not count for that.";
 
 /** Somebody new has these from the start if the person's words speak of them. Their draft is the
  * whole answer, so nothing would come after it. */
@@ -1157,11 +1173,13 @@ export class Desk {
   /** Whether this drafted something new, and nothing is missing in it. `wantsMore` knows
    * whether the people of a scene have come since. */
   isWhole({ name }: ToolCall, result: string): boolean {
+    // What did not fit is about others than those it was asked for.
+    if (name === "correct" && this.dressing.size) return !this.naked.length;
     if (name !== "draft") return false;
     const { draft, problems, problem } = JSON.parse(result) as Record<string, unknown>;
     const others = (Array.isArray(problems) ? problems : []).filter((one) => !String(one).startsWith(NOT_WRITTEN));
     const one = this.options.drafts.byRef(String(draft));
-    return !problem && !others.length && !!one && (one.isNew || !!this.adds?.only?.has(one.id));
+    return !problem && !others.length && !!one && (one.isNew || !!this.adds?.only);
   }
 
   /** New people of a scene who have no draft yet. */
@@ -1270,7 +1288,9 @@ export class Desk {
   /** The person may want more than what is drafted by now. Only a scene says whom it needs. */
   wantsMore(): boolean {
     const { drafts } = this.options;
-    if (this.adds?.only) return [...this.filling].some((id) => !this.wrote.some(({ thing }) => thing === id));
+    if (this.adds?.only) {
+      return this.naked.length > 0 || [...this.filling].some((id) => !this.wrote.some(({ thing }) => thing === id));
+    }
     const people = drafts.all.flatMap((one) => drafts.peopleOf(one));
     return people.length ? people.some(({ draft }) => !draft) : wantsSeveral(this.words);
   }
@@ -1329,6 +1349,7 @@ export class Desk {
     const story = this.home !== undefined && this.options.things.get(this.home);
     return [
       ...TOOLS.filter(({ name }) => !this.makesNew || this.clears || !LOOKING.includes(name) || (story && name === "read")).map((one) => (this.givesNickname ? withNicknames(one) : one))
+        .map((one) => (this.makesNew || !this.hasSomebody ? withClothes(one) : one))
         .map((one) => (isAboutBeside(this.words) && (this.makesNew || !this.hasSomebody) ? withOutfits(one) : one)),
       ...(this.clears ? [CLEAR_TOOL] : []),
       ...(this.options.map()?.canChange ? [MAP_TOOL] : []),
@@ -2199,10 +2220,13 @@ export class Desk {
     });
     const link = there && linkTo(there, home, undefined);
     if (link && this.options.has(link.screen)) this.options.showLink({ label: link.label, href: link.href });
-    if (!all.length) return notDrafted(["Nothing in it is new.", ...problems].join(" "));
+    // Once for each. Small models do it again in other words, and somebody would wear two coats.
+    const { adds, naked } = this;
+    const fitting = adds?.only ? all.filter(({ kept }) => kept?.does === "note" && isClothes(kept.line) && naked.includes(kept.whose)) : all;
+    if (!fitting.length) return notDrafted(["Nothing in it is new.", ...problems].join(" "));
     const draft = drafts.beginFor(home);
     // Asked once. Whoever leaves moods off is not asked with each feeling.
-    const parts = all.filter(({ what }) => what !== "moods" || !draft.fields.some((one) => one.what === what && one.state === "gone"));
+    const parts = fitting.filter(({ what }) => what !== "moods" || !draft.fields.some((one) => one.what === what && one.state === "gone"));
     draft.careful ||= this.outside;
     problems.push(...drafts.correct(draft, parts));
     showDraft(draft);
@@ -2396,24 +2420,43 @@ export class Desk {
     const known = "thing" in screen ? things.get(screen.thing) : undefined;
     const all = place ? await this.peopleOn(place) : known && isPerson(known) && !this.isSpoiler(known) ? [{ thing: known }] : [];
     const those = all.some(({ thing }) => thing.id === one) ? all.filter(({ thing }) => thing.id === one) : all;
+    const story = place?.collection === "chat" ? await things.inStory(place.content) : undefined;
+    const unclothed = new Set(story?.unclothed());
+    for (const draft of drafts.all) if (draft.id === place?.id) for (const id of dressedBy(draft)) unclothed.delete(id);
     return those.flatMap(({ thing: { id, name, collection, content } }) => {
-      if (collection !== "character" || !content.voice) return [];
+      const clothes: Empty[] = unclothed.has(id) ? [{ part: "clothes", title: "" }] : [];
+      if (collection !== "character" || !content.voice) return clothes.length ? [{ id, name, gaps: clothes, isBare: false }] : [];
       // What waits on a card, or was thrown away there, is not offered again.
       const drafted = drafts.all.filter((draft) => draft.id === id).flatMap(({ fields, decided }) => [...fields, ...decided].map(filledBy));
-      const gaps = gapsOf(content).filter(({ part }) => !drafted.includes(part));
+      const gaps = gapsOf(content).filter(({ part }) => !drafted.some((one) => one === part));
       // For ages alone there is a button of its own, for everybody at once.
-      if (!gaps.length || (place && gaps.every(({ part }) => part === "age"))) return [];
-      return [{ id, name, gaps, isBare: isBare(content) }];
+      const rest = place && gaps.every(({ part }) => part === "age") ? [] : gaps;
+      const lacks = [...clothes, ...rest];
+      return lacks.length ? [{ id, name, gaps: lacks, isBare: !clothes.length && isBare(content) }] : [];
     });
   }
 
   /** Whose pages the AI got to fill. */
   private readonly filling = new Set<string>();
+  /** Whose clothes it may note. */
+  private readonly dressing = new Set<string>();
+  /** Of those, whoever has none on a card yet. */
+  private get naked(): string[] {
+    const dressed = this.options.drafts.all.flatMap(dressedBy);
+    return [...this.dressing].filter((id) => !dressed.includes(id));
+  }
+  get isDressing(): boolean {
+    return this.dressing.size > 0;
+  }
   /** The pages of `adds.only` for the AI, with what is empty there. It asks first, as for any
    * other reading. Call it after `where`. */
   async readToFill(service: ServiceRef): Promise<string[]> {
     const { things } = this.options;
     this.filling.clear();
+    this.dressing.clear();
+    const open = this.home === undefined ? undefined : things.get(this.home);
+    const story = open?.collection === "chat" ? await things.inStory(open.content) : undefined;
+    const unclothed = new Set(story?.unclothed());
     const pages: string[] = [];
     for (const [id, parts] of this.adds?.only ?? []) {
       const thing = things.get(id);
@@ -2424,9 +2467,23 @@ export class Desk {
       const home = now && (await this.homeFor(now, service));
       const here = now && home ? (await this.asIn(home.id, now))?.thing : now;
       const gaps = here && isPerson(here) ? gapsOf(here.content).filter(({ part }) => parts.includes(part)) : [];
-      if (!gaps.length) continue;
-      this.filling.add(id);
-      pages.push(`${JSON.stringify(read)}\nMissing there: ${toFill(gaps)}`);
+      const wears = parts.includes("clothes") && unclothed.has(id);
+      if (!gaps.length && !wears) continue;
+      if (gaps.length) this.filling.add(id);
+      if (wears) this.dressing.add(id);
+      const lacks = [...(gaps.length ? [`Missing there: ${toFill(gaps)}`] : []), ...(wears ? ["Missing in the Ledger: what they wear now"] : [])];
+      pages.push(`${JSON.stringify(read)}\n${lacks.join("\n")}`);
+    }
+    if (open && this.dressing.size) {
+      const ledger = await this.read({ ref: this.refOf(open), part: "ledger" }, service);
+      // A question may have been open for long, and the story went on.
+      const still = things.get(open.id);
+      const now = "text" in ledger && still?.collection === "chat" && this.mayGoTo(still, service) ? await things.inStory(still.content) : undefined;
+      if (now) {
+        // Or it looks for what they said of their clothes, which takes more than these.
+        const [newest = ""] = newestFirst(now.messages().map(sayingOf));
+        pages.push(JSON.stringify(ledger), `The newest messages:\n${[...newest].slice(-FOR_CLOTHES).join("")}`);
+      } else this.dressing.clear();
     }
     return pages;
   }
@@ -2772,7 +2829,7 @@ export class Desk {
     if (lacks.length) {
       this.filled.add(draft);
       // First, because small models do only what they hear first.
-      problems.unshift(`${inBrackets(draft.nameForAi)} cannot be played like this yet. Missing: ${lacks.join(", ")}. Make that up and draft it now with ref ${draft.ref}. Leave out what another part says.`);
+      problems.unshift(`${inBrackets(draft.nameForAi)} cannot be played like this yet. Missing: ${lacks.join(", ")}. Make that up and draft it now with ref ${draft.ref}. Leave out what another part says.${draft.fields.some(({ what }) => what === "starts") ? "" : " Give wears with it too."}`);
     }
     if (!this.grown.has(draft) && isMaybeYoung(draft)) {
       this.grown.add(draft);
@@ -3061,6 +3118,10 @@ export function wantedIn(wanted: Record<string, unknown>): Wanted {
     return [{ title: name, text: words, ...(typeof reader === "string" ? { reader } : {}) }];
   };
   const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+  const beside = besideIn(wanted);
+  const wears = dressedIn(textIn(wanted.wears)?.trim() ?? "");
+  // Small models fill it in for a scene as well.
+  const isDressed = !wears || (wanted.kind !== undefined && wanted.kind !== "character" && wanted.kind !== "persona") || beside.some(({ what, title }) => what === "starts" && title === WEARS);
   return {
     name: textIn(wanted.name),
     line: textIn(wanted.line),
@@ -3072,7 +3133,7 @@ export function wantedIn(wanted: Record<string, unknown>): Wanted {
     sections: list(wanted.sections).flatMap(titled),
     opening: titled(wanted.opening)[0],
     traits: list(wanted.traits).flatMap((one) => (typeof one === "string" ? [traitIn(one)] : [])),
-    beside: besideIn(wanted),
+    beside: isDressed ? beside : [...beside, { what: "starts", title: WEARS, text: wears }],
   };
 }
 
@@ -3161,6 +3222,9 @@ function newestFirst(messages: readonly string[]): string[] {
 
 const peopleIn = ({ collection, content }: Thing & { collection: "chat" | "scene" }): string[] =>
   collection === "chat" ? peopleOf(content) : [...new Set(content.cast.map(({ piece }) => piece))];
+/** Whose clothes stand on the card of a story, or were thrown away there. */
+const dressedBy = ({ fields }: Draft): string[] =>
+  fields.flatMap((one) => (one.kept && "line" in one.kept && isClothes(one.kept.line) ? [one.kept.whose] : []));
 const isPerson = (thing: Thing): thing is Person => thing.collection === "character" || thing.collection === "persona";
 
 const peopleOf = ({ playing, cast }: SavedRoleplay): string[] => [

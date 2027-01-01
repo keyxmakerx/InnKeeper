@@ -1,7 +1,7 @@
 <script lang="ts">
   import Button from "../../ui/Button.svelte";
   import type { Screen } from "../shell/address";
-  import { type Missing, MOST_PEOPLE, saidOf } from "./missing";
+  import { type Missing, MOST_PEOPLE, saidOfAll } from "./missing";
   import { opener } from "./opener.svelte";
   import type { Talk } from "./talk.svelte";
 
@@ -20,7 +20,7 @@
 
 {#if shown.length}
   <div class="missing" role="group" aria-label="What is still empty">
-    <p>{shown.map(saidOf).join(" ")}</p>
+    <p>{saidOfAll(shown)}</p>
     <Button small onclick={() => talk.fillIn(shown)}>Fill in</Button>
     <Button small onclick={() => talk.leaveEmpty(shown, page)}>Leave empty</Button>
   </div>

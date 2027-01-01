@@ -2,10 +2,10 @@ import { untrack } from "svelte";
 import type { Accent } from "../../protocol/Accent";
 import type { CatalogueEntry } from "../../protocol/CatalogueEntry";
 import type { ChatMessage } from "../../protocol/ChatMessage";
-import type { EmptyPart } from "../../protocol/EmptyPart";
 import type { FinishReason } from "../../protocol/FinishReason";
 import type { ModelRef } from "../../protocol/ModelRef";
 import type { Piece } from "../../protocol/Piece";
+import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { ServiceRef } from "../../protocol/ServiceRef";
 import type { ToolCall } from "../../protocol/ToolCall";
 import { accepts, AiError, type Chat, contextOf, explain, lasts, readerOf, stream } from "../ai";
@@ -29,8 +29,9 @@ import { Clearing } from "./clearing.svelte";
 import { apartFrom, loreApart } from "./joining";
 import { forgetKept, isGone, type KeptTalk, lately, readKept } from "./kept";
 import { surpriseName } from "../chat/encounters";
+import { inTurnFor } from "../chat/one-by-one";
 import { AGES, placeOf } from "./links";
-import type { Missing } from "./missing";
+import type { Missing, Part } from "./missing";
 import type { Idea } from "./more";
 import { NAME } from "./name";
 import { DRAW_PLACE, onMap, type Proposed } from "./onmap.svelte";
@@ -89,7 +90,7 @@ const AGAIN = JSON.stringify({ problem: "You did exactly that already. Answer th
 /** Small models go on asking, and forget what they heard. */
 const WRITE_NOW = ", no draft yet: if they want something made, write it now with what you know";
 /** It stands last, because small models lose it before the words. */
-const DRAFT_FIRST = "\n[Write the draft now and make up what is missing, the name too. Ask nothing before it. For a scene, draft each of its people as a character as well. Everybody gets an age that fits their words: a young son is a child. If the words leave open whether somebody is a child, ask that beside the draft.]";
+const DRAFT_FIRST = "\n[Write the draft now and make up what is missing, the name too. Ask nothing before it. For a scene, draft each of its people as a character as well. Everybody gets an age that fits their words: a young son is a child. Every character also gets wears: all the clothes they have on, also if Appearance names some. If the words leave open whether somebody is a child, ask that beside the draft.]";
 /** “Make me a baker” says nothing of the person. */
 const FOR_ME = /^\W*(?:\p{L}+ ){1,3}me\b|\bI(?:['’]d| would)? (?:want|like|need)\b/iu;
 const WHO_I_AM = "\n[“I”, “me” and “my” are {{user}}. Their Profile begins with who they are to {{user}}, and the rest keeps what the words say about the two.]";
@@ -98,6 +99,7 @@ const CHANGE_NOW = "\n[If this changes a draft, draft that now with its ref, onl
 const ADD_NOW = "\n[Draft only what is new, with the ref. The app puts it beside what is there, so do not write that again. Ask nothing.]";
 const FILL = "Fill in what is missing.";
 const FILL_NOW = "\n[Under each page above stands what is missing there. Draft each page with its ref, and only those parts, all in one call for each. They fit what stands there and contradict none of it. Give an age only if the page says one, or ask for it in one sentence. Ask nothing else.]";
+const DRESS_NOW = "\n[What somebody wears now goes into the Ledger with the correct tool: for each piece one line, such as wears red coat, and now says its state, such as worn. Name the usual four or five pieces, as their page and the story have them. What they took off is no longer theirs to wear. Do that for all of them in one call, and look nothing up.]";
 const WHO_NOW = "\n[That is who {{user}} is. Draft the opening again with the ref so that it fits, and for a scene its Situation too. Change nothing else, and ask nothing.]";
 /** More of them would cost more than the change. */
 const MOST_WRITTEN = 2;
@@ -122,6 +124,13 @@ const REST_ONLY = "[Your last answer broke off. What is drafted stays as it is. 
 /** What a model leaves unanswered must still be answered. */
 const MOST_ASKED = 300;
 const NOT_RUN = JSON.stringify({ problem: "Not done. That was too much at once." });
+
+/** As many as a story keeps of whom nobody asks what they wear. */
+const MOST_LEFT = 100;
+interface Left {
+  id: string;
+  parts: readonly Part[];
+}
 
 export interface TalkOptions {
   data: Data;
@@ -669,7 +678,7 @@ export class Talk {
   /** The person pressed “Leave empty” in this conversation. */
   isFull = $state(false);
   /** What the last press on it added, to take back while that page is open. */
-  left = $state.raw<{ page: string; added: readonly { id: string; parts: readonly EmptyPart[] }[] }>();
+  left = $state.raw<{ page: string; story: string | undefined; added: readonly Left[] }>();
 
   /** The person wants those parts drafted. */
   async fillIn(all: readonly Missing[]): Promise<void> {
@@ -683,51 +692,64 @@ export class Talk {
     }
   }
 
-  /** They stay empty on purpose, in every story, so it stands on the original. */
+  /** They stay empty on purpose. What a page lacks stands on the original, so it counts in
+   * every story, and clothes only count in the open one. */
   async leaveEmpty(all: readonly Missing[], page = ""): Promise<void> {
-    const added: { id: string; parts: readonly EmptyPart[] }[] = [];
-    const isSaved = await this.markEmpty(all.map(({ id }) => id), (id, before) => {
-      const parts = all.find((one) => one.id === id)!.gaps.flatMap(({ part }) => (before.includes(part) ? [] : [part]));
-      added.push({ id, parts });
-      return [...before, ...parts];
-    });
-    if (!isSaved) return;
+    const story = this.openStory()?.id;
+    const added = await this.markEmpty(all.map(({ id, gaps }) => ({ id, parts: gaps.map(({ part }) => part) })), story, true);
+    if (!added) return;
     this.isFull = true;
-    this.left = { page, added };
+    this.left = { page, story, added };
   }
   /** Takes back only what that press added. */
   async undoEmpty(): Promise<void> {
     const { left } = this;
-    if (!left) return;
-    const isSaved = await this.markEmpty(left.added.map(({ id }) => id), (id, before) => {
-      const { parts } = left.added.find((one) => one.id === id)!;
-      return before.filter((part) => !parts.includes(part));
-    });
-    if (!isSaved || this.left !== left) return;
+    if (!left || !(await this.markEmpty(left.added, left.story, false)) || this.left !== left) return;
     this.left = undefined;
     this.isFull = false;
   }
-  /** Says why if that was not saved. */
-  private async markEmpty(ids: readonly string[], change: (id: string, before: readonly EmptyPart[]) => EmptyPart[]): Promise<boolean> {
+  /** Returns what it changed. If that was not saved it says why and returns nothing. */
+  private markEmpty(all: readonly Left[], story: string | undefined, isEmpty: boolean): Promise<Left[] | undefined> {
+    const mark = () => this.markNow(all, story, isEmpty);
+    // A message that is being saved changes the same record.
+    return story ? inTurnFor(this.options.data, story, mark) : mark();
+  }
+  private async markNow(all: readonly Left[], story: string | undefined, isEmpty: boolean): Promise<Left[] | undefined> {
     const { data } = this.options;
     this.problem = "";
+    const changed = new Map<string, Part[]>();
+    const change = <T>(before: readonly T[], those: readonly T[]) =>
+      isEmpty ? those.filter((one) => !before.includes(one)) : those.filter((one) => before.includes(one));
+    const after = <T>(before: readonly T[], those: readonly T[]) => (isEmpty ? [...before, ...those] : before.filter((one) => !those.includes(one)));
     try {
-      const items = await Promise.all(ids.map((id) => data.get<Piece>(id)));
-      // Of somebody who is only in the story any more there is nothing to write on.
-      const drafts = items.flatMap((item) => {
-        if (item?.state !== "open" || item.collection !== "character") return [];
-        const { id, collection, parent, content } = item;
-        const { left_empty = [], ...rest } = content;
-        const now = change(id, left_empty);
+      const drafts: Parameters<Data["saveAll"]>[0] = [];
+      for (const { id, parts } of all) {
+        const item = await data.get<Piece>(id);
+        // Of somebody who is only in the story any more there is nothing to write on.
+        if (item?.state !== "open" || item.collection !== "character") continue;
+        const { left_empty = [], ...rest } = item.content;
+        const those = change(left_empty, parts.filter((part) => part !== "clothes"));
+        if (!those.length) continue;
+        changed.set(id, those);
+        const now = after(left_empty, those);
         // An older version can't open somebody with the word, so an empty list is not stored.
-        return [{ id, collection, parent, content: now.length ? { ...rest, left_empty: now } : rest }];
-      });
+        drafts.push({ id, collection: item.collection, parent: item.parent, content: now.length ? { ...rest, left_empty: now } : rest });
+      }
+      const naked = all.flatMap(({ id, parts }) => (parts.includes("clothes") ? [id] : []));
+      const place = naked.length && story ? await data.get<SavedRoleplay>(story) : undefined;
+      if (place?.state === "open" && place.collection === "chat") {
+        const { clothes_left = [], ...rest } = place.content;
+        const those = change(clothes_left, naked);
+        for (const id of those) changed.set(id, [...(changed.get(id) ?? []), "clothes"]);
+        const now = after(clothes_left, those).slice(-MOST_LEFT);
+        if (those.length) drafts.push({ id: place.id, collection: "chat", parent: place.parent, content: now.length ? { ...rest, clothes_left: now } : rest });
+      }
       // All of them or none.
       if (drafts.length) await data.saveAll(drafts);
-      return !this.closed;
+      return this.closed ? undefined : [...changed].map(([id, parts]) => ({ id, parts }));
     } catch (error) {
       if (!this.closed) this.problem = wordsFor(error);
-      return false;
+      return undefined;
     }
   }
 
@@ -783,7 +805,7 @@ export class Talk {
     const how = () => {
       if (this.goesOn) return `\n${REST_ONLY}\n${finishWith(desk.gaps, false, desk.asked, "")}`;
       if (desk.awaitsDraft) return `${DRAFT_FIRST}${/\b(?:my|me|I)\b/.test(words.replace(FOR_ME, "")) ? WHO_I_AM : ""}`;
-      if (desk.adds) return desk.adds.isWho ? WHO_NOW : desk.adds.only ? FILL_NOW : ADD_NOW;
+      if (desk.adds) return desk.adds.isWho ? WHO_NOW : desk.adds.only ? `${FILL_NOW}${desk.isDressing ? DRESS_NOW : ""}` : ADD_NOW;
       return isChange ? CHANGE_NOW : "";
     };
     const asked: ChatMessage = {

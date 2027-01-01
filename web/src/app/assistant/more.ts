@@ -1,8 +1,8 @@
 /** What to add to somebody new, to press. It costs nothing until then. */
-import type { EmptyPart } from "../../protocol/EmptyPart";
 import type { IconName } from "../../ui/icons";
 import { type Content, type Field, openingsOf, standing } from "./apply";
 import type { Draft, Wanted } from "./drafts.svelte";
+import type { Part } from "./missing";
 import { isSameTitle } from "./tidy";
 
 export interface More {
@@ -36,7 +36,7 @@ export interface Adds {
    * stand on the page of somebody who can be in other stories too. */
   isWho?: boolean;
   /** Only what is empty: which parts of whom. */
-  only?: ReadonlyMap<string, readonly EmptyPart[]>;
+  only?: ReadonlyMap<string, readonly Part[]>;
 }
 
 const has = ({ fields, decided }: Draft, what: string, title?: string): boolean =>

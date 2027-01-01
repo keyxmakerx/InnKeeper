@@ -37,6 +37,8 @@ pub struct RoleplayLimits {
     pub most_read: u32,
     /// Pieces whose settings differ in this roleplay.
     pub adjusted: u32,
+    /// People of whom it is not asked again what they wear.
+    pub clothes_left: u32,
     /// AI services allowed to read it.
     pub readers: u32,
     /// Changes to events at one message.
@@ -60,6 +62,7 @@ pub const ROLEPLAY_LIMITS: RoleplayLimits = RoleplayLimits {
     least_read: 10,
     most_read: 100,
     adjusted: 2_000,
+    clothes_left: 100,
     readers: 100,
     events: 500,
     hints: 20,
@@ -202,6 +205,12 @@ pub struct SavedRoleplay {
     /// the app does by itself.
     #[serde(default)]
     pub moods: Option<bool>,
+    /// Of whom the user does not want to be asked again what they wear. The assistant
+    /// offers to note that while the Ledger says nothing of it. No AI is told, and it is
+    /// never shared.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<Uuid>>", optional)]
+    pub clothes_left: Vec<Uuid>,
     /// The colours of the page, set by hand. None takes them from the story's picture.
     /// Only for whoever plays, and never shared.
     #[serde(default)]
@@ -824,6 +833,9 @@ impl SavedRoleplay {
         }
 
         self.check_groups()?;
+        let part = StoryPart::Ledger;
+        count(part, self.clothes_left.len(), ROLEPLAY_LIMITS.clothes_left)?;
+        unique(part, self.clothes_left.iter())?;
 
         let voices = [&self.voice, &self.narrator_voice, &self.outside_voice];
         let groups = self.groups.iter().map(|group| &group.voice);

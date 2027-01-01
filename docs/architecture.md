@@ -2358,6 +2358,12 @@ same assistant with the open card in view.
     section that no AI may read counts as filled, and only what is empty can change.
     "Leave empty" stands as `left_empty` on the original. No model is told of it, and it
     leaves with no share, publication, copy or file;
+  - in an open story it also says who has no clothes in the Ledger, once somebody's stand
+    there. Only what the person's own character can see counts, and covered or secret lines
+    change nothing about it. "Fill in" takes along the Ledger and the end of the newest
+    messages, without what is covered, and only clothes of those people get onto the card.
+    "Leave empty" stands in the story there, as `clothes_left`, and leaves with nothing;
+  - somebody new is drafted with what they wear when a story begins, in the same answer;
   - a map can be asked for from any page (`assistant/formap.ts`, `mapcard.svelte.ts`). The
     app itself finds the scene or story that the words mean, and asks on buttons when
     several fit, so the model hears nothing of the others. What it is told of the place
