@@ -27,6 +27,9 @@ export interface OpenMap {
   tell(): string;
   /** Only the names on it, for a plan of the whole place. */
   tellPlaces(): string;
+  /** The places of which the persona knows more than the name. `id` is that of the piece,
+   * and `isHere` whether it is on the map that is looked at. */
+  written(): readonly { id: string; name: string; isHere: boolean }[];
   /** Draws a draft in place of the last one. `careful`: the AI read text by others, so
    * the person ticks each change instead of keeping all. */
   propose(lines: string, asked: string, careful: boolean): Proposed;

@@ -23,6 +23,8 @@
 
   const { drafting, page } = $derived(map);
   const ground = $derived(drafting.ground);
+  const around = $derived(page.trail.at(-2));
+  const outer = $derived(drafting.outer ?? (around && { id: around.id, name: around.name }));
   // svelte-ignore state_referenced_locally
   const pictures = new Pictures(page.data);
   onDestroy(() => pictures.close());
@@ -46,11 +48,12 @@
         been: "",
         ...(text && { text }),
         ...(holds.length && { holds }),
-        ...(page.mapIn(place) && { map: { inside: 0 }, building: "house" as const }),
+        ...(drafting.mapIn(place) && { map: { inside: 0 }, building: "house" as const }),
       };
     }),
   );
   const floors = $derived(ground.floors.map((one) => ({ ...one, name: one.name || "Ground floor" })));
+  const listed = (names: readonly string[]) => new Intl.ListFormat("en").format(names);
   const href = $derived("scene" in map.to ? address.sceneMap(map.to.scene) : address.map(map.to.story));
 
   async function keep() {
@@ -77,7 +80,7 @@
         bind:open
         bind:floor={() => drafting.floor, (floor) => (drafting.floor = floor)}
         onopen={(place) => {
-          const inner = page.mapIn(place.id as Place);
+          const inner = drafting.mapIn(place.id as Place);
           if (inner) page.visit(inner.map);
         }}
       />
@@ -87,8 +90,12 @@
     <Button small icon={isStill ? "show" : "hide"} aria-expanded={!isStill} onclick={() => (isStill = !isStill)}>
       {isStill ? "Look closer" : "Make it small"}
     </Button>
+    {#if outer}<Button small icon="back" onclick={() => page.visit(outer.id)}>{outer.name}</Button>{/if}
     {#if map.isKept}<Button small icon="map" {href}>Open the map</Button>{/if}
   </div>
+  {#if map.draft && drafting.others.length}
+    <p class="note">It also changes the inside of {listed(drafting.others)}.{isStill ? "" : " Tap a place to look inside."}</p>
+  {/if}
   {#if map.problem}<Notice look="warning">{map.problem}</Notice>{/if}
   {#if drafting.leftOut.length}
     <div class="note" role="status">

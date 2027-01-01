@@ -5,7 +5,7 @@ export type Place = Extract<Thing, { collection: "chat" | "scene" }>;
 export const isPlace = (thing: Thing | undefined): thing is Place => thing?.collection === "chat" || thing?.collection === "scene";
 
 /** Something in a circle, as it is there. */
-interface Member {
+export interface Member {
   thing: Thing;
   /** It has a version of its own in this story. An AI may have written some of that. */
   own?: { byAi: boolean };

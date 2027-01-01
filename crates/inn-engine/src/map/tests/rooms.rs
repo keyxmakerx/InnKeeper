@@ -1093,3 +1093,161 @@ fn rooms_of_the_same_name_in_two_houses_are_two_rooms() {
         assert!(!question.is_same_place(MARA), "{one} and {other}");
     }
 }
+
+#[test]
+fn one_room_is_enough_for_a_house_that_is_known_to_have_it() {
+    let school = "Brook Vale School";
+    for (stamps, around, name, rooms) in [
+        (
+            &[school, "Sick bay"][..],
+            &[school][..],
+            school,
+            &["Sick bay"][..],
+        ),
+        // Also for whoever comes from elsewhere, if there is only one.
+        (
+            &["Station", school, "River bank", "Sick bay", "Hallway"],
+            &["Station", school, "River bank"],
+            school,
+            &["Sick bay", "Hallway"],
+        ),
+        (
+            &[school, "Brook Vale School sick bay"],
+            &[school],
+            school,
+            &["Brook Vale School sick bay"],
+        ),
+        (
+            &[school, "The gym", "The library", "Headmaster's office"],
+            &[school],
+            school,
+            &["The gym", "The library", "Headmaster's office"],
+        ),
+        (
+            &["St Mary's Hospital", "Ward 3", "Operating theatre"],
+            &["St Mary's Hospital"],
+            "St Mary's Hospital",
+            &["Ward 3", "Operating theatre"],
+        ),
+        (
+            &["The police station", "Holding cell"],
+            &["The police station"],
+            "The police station",
+            &["Holding cell"],
+        ),
+        (
+            &["Harlow Office Tower", "Meeting room"],
+            &["Harlow Office Tower"],
+            "Harlow Office Tower",
+            &["Meeting room"],
+        ),
+    ] {
+        let (outer, houses) = drawn(&story(stamps));
+        assert_eq!(outer, around, "{stamps:?}");
+        assert_eq!(houses, [house(name, rooms)]);
+    }
+    // Nobody can say in which one, or whether in one at all.
+    for stamps in [
+        &["Station", "Sick bay"][..],
+        &["School gate", "Sick bay"],
+        &["Hill School", "Wood Academy", "The park", "Sick bay"],
+        &[school, "The park", "The gym"],
+    ] {
+        let (outer, houses) = drawn(&story(stamps));
+        assert_eq!(outer, stamps);
+        assert_eq!(houses, []);
+    }
+}
+
+/// Where everything lies on the map around the houses.
+fn spots(question: &MapQuestion) -> HashMap<MapPlace, MapPoint> {
+    let maps = question.view().atlas.maps;
+    let outer = maps.into_iter().filter(|ground| ground.inside.is_none());
+    let spots = outer.flat_map(|ground| ground.spots);
+    spots.map(|spot| (spot.place, spot.at)).collect()
+}
+
+#[test]
+fn a_room_that_somebody_put_outdoors_stays_there() {
+    let bay = loose("sick bay");
+    let mut question = story(&["Hill School", "River bank", "Sick bay", "Station"]);
+    let mut map = StoryMap::new(first_map(question.story), String::new().into());
+    map.spots = vec![MapSpot {
+        place: bay.clone(),
+        at: MapPoint(3_000, 700),
+        floor: Uuid::nil(),
+    }];
+    question.maps.push(map);
+    assert_eq!(spots(&question)[&bay], MapPoint(3_000, 700));
+    assert_eq!(drawn(&question).1, []);
+}
+
+#[test]
+fn a_school_that_nobody_may_know_of_takes_no_rooms() {
+    let mut question = question();
+    question.maps.clear();
+    question.pieces[1].name = "Hill School".to_owned().into();
+    question.say("Market", &[TOM, MARA], "One.");
+    question.say("Market", &[TOM], "They speak of the Hill School.");
+    question.say("Sick bay", &[TOM], "Three.");
+    let view = question.view();
+    assert_eq!(view.atlas.maps.len(), 1);
+    assert_eq!(view.drawn.len(), 0);
+}
+
+#[test]
+fn a_room_that_somebody_put_outside_of_its_house_stays_there() {
+    let mut question = story(&["The Lantern Inn, taproom", "The Lantern Inn, kitchen"]);
+    let kitchen = loose("kitchen, lantern inn");
+    let first = first_map(question.story);
+    let mut outside = StoryMap::new(first, String::new().into());
+    outside.spots.push(MapSpot {
+        place: kitchen.clone(),
+        at: MapPoint(3_000, 3_000),
+        floor: Uuid::nil(),
+    });
+    question.maps.push(outside);
+    let atlas = question.view().atlas;
+    let on = |map: &Ground| map.spots.iter().any(|spot| spot.place == kitchen);
+    let maps: Vec<Uuid> = atlas
+        .maps
+        .iter()
+        .filter(|map| on(map))
+        .map(|map| map.map)
+        .collect();
+    assert_eq!(maps, [first]);
+}
+
+/// What somebody put on a map before rooms knew their house stays where it is.
+#[test]
+fn a_map_from_beta_8_stays_as_it_was() {
+    let stored = include_str!("../../../tests/stored/0.1.0-beta.8.json");
+    let stored: serde_json::Value = serde_json::from_str(stored).unwrap();
+    let map: StoryMap = serde_json::from_value(stored["map"][0].clone()).unwrap();
+    let spots = map.spots.iter().map(|spot| spot.place.clone());
+    let known: Vec<KnownPlace> = spots
+        .map(|place| KnownPlace {
+            place,
+            near: None,
+            been: true,
+            open: true,
+            room: None,
+            part: false,
+        })
+        .collect();
+    let drawn = draw_to_change(
+        Uuid::from_u128(1),
+        7,
+        std::slice::from_ref(&map),
+        &known,
+        &[],
+    );
+    let ground = drawn.maps.iter().find(|one| one.map == map.id).unwrap();
+    assert_eq!(ground.shapes.len(), map.shapes.len());
+    assert_eq!(ground.things.len(), map.things.len());
+    for spot in &map.spots {
+        let mut all = ground.spots.iter();
+        let now = all.find(|one| one.place == spot.place).unwrap();
+        assert_eq!(now.at, spot.at);
+    }
+}

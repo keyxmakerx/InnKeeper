@@ -605,11 +605,213 @@ pub fn inner(place: &str) -> Option<RoomKind> {
         .map(|one| one.kind)
 }
 
+/// A kind of house, by its words. Then rooms that hardly any other house has, and rooms
+/// that it has too, where somebody who is in there says no more than "the library".
+type Belongs = (
+    &'static [&'static str],
+    &'static [&'static str],
+    &'static [&'static str],
+);
+const BELONGS: [Belongs; 6] = [
+    (
+        &["school", "academy", "university", "college"],
+        &[
+            "classroom",
+            "sick bay",
+            "sickbay",
+            "nurse s office",
+            "nurses office",
+            "headmaster s office",
+            "headmistress s office",
+            "principal s office",
+            "staff room",
+            "staffroom",
+            "teachers lounge",
+            "lecture hall",
+            "assembly hall",
+            "detention room",
+        ],
+        &[
+            "infirmary",
+            "gym",
+            "gymnasium",
+            "library",
+            "hall",
+            "auditorium",
+            "courtyard",
+            "roof",
+            "office",
+        ],
+    ),
+    (
+        &["hospital", "clinic"],
+        &[
+            "operating theatre",
+            "operating theater",
+            "operating room",
+            "emergency room",
+            "examination room",
+            "exam room",
+            "recovery room",
+            "patient room",
+            "maternity ward",
+            "hospital ward",
+        ],
+        &[
+            "ward",
+            "reception",
+            "office",
+            "pharmacy",
+            "morgue",
+            "courtyard",
+            "roof",
+        ],
+    ),
+    (
+        &["office", "offices", "headquarters"],
+        &["meeting room", "conference room", "boardroom", "break room"],
+        &["reception", "roof"],
+    ),
+    (
+        &["police station", "prison", "jail"],
+        &[
+            "holding cell",
+            "holding cells",
+            "interview room",
+            "interrogation room",
+            "evidence room",
+        ],
+        &["cell", "cells", "reception", "office", "yard"],
+    ),
+    (
+        &["castle", "palace", "keep", "fortress", "manor", "mansion"],
+        &["throne room", "throne hall", "great hall", "banquet hall"],
+        &[
+            "library", "study", "gallery", "hall", "armoury", "armory", "crypt",
+        ],
+    ),
+    (
+        &[
+            "ship",
+            "boat",
+            "yacht",
+            "submarine",
+            "spaceship",
+            "starship",
+            "space station",
+        ],
+        &[
+            "sick bay",
+            "sickbay",
+            "med bay",
+            "medbay",
+            "medical bay",
+            "cargo hold",
+            "cargo bay",
+            "engine room",
+            "crew quarters",
+            "captain s cabin",
+        ],
+        &["bridge", "deck", "hold", "cabin", "infirmary"],
+    ),
+];
+
+/// Whether the last word is for something that stands by itself.
+pub fn is_landmark(name: &str) -> bool {
+    let name = words(main_part(name));
+    let last = name.rsplit(' ').next().unwrap_or_default();
+    LANDMARKS.contains(&last)
+}
+
+/// How a room goes with a house by the names of both.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fits {
+    /// Houses of this kind have such a room, and so do others.
+    Also(RoomKind),
+    /// Hardly any other house has one.
+    Own(RoomKind),
+}
+
+impl Fits {
+    pub fn kind(self) -> RoomKind {
+        match self {
+            Self::Also(kind) | Self::Own(kind) => kind,
+        }
+    }
+}
+
+/// Whether a house of this name has such a room: a school has a sick bay. None too for
+/// what is a house itself, such as another school's library.
+pub fn fits(room: &str, house: &str) -> Option<Fits> {
+    let place = words(&bare(main_part(room)));
+    let number = |word: &str| word.contains(|c: char| c.is_ascii_digit());
+    let name = place.rsplit_once(' ').filter(|(_, last)| number(last));
+    let name = name.map_or(&*place, |(name, _)| name);
+    let house = words(main_part(house));
+    let kind = part(&place).map_or(RoomKind::Usual, |part| part.kind);
+    // The school gate is no school.
+    let is_house = |one: &&str| {
+        house.ends_with(*one) || (find_word(&house, one).is_some() && !is_landmark(&house))
+    };
+    let of_house = |(houses, ..): &&Belongs| houses.iter().any(is_house);
+    let mut kinds = BELONGS.iter().filter(of_house).map(|(_, own, also)| {
+        let is_own = own.iter().any(|one| {
+            let before = name.strip_suffix(one);
+            before.is_some_and(|before| before.is_empty() || before.ends_with(' '))
+        });
+        if is_own {
+            Some(Fits::Own(kind))
+        } else {
+            // "The city library" is another one.
+            also.contains(&name).then_some(Fits::Also(kind))
+        }
+    });
+    kinds.find_map(|fits| fits)
+}
+
 /// Whether a place of this name has rooms, so that one that could also stand alone is
 /// one of them.
 pub fn has_rooms(name: &str) -> bool {
     let name = words(main_part(name));
     is_building(&name) || name.split(' ').any(|word| MORE_BUILDINGS.contains(&word))
+}
+
+/// Whether a building of this name is so large that it stands by itself in a town.
+pub fn is_large(name: &str) -> bool {
+    let name = words(main_part(name));
+    let is_it = |word| {
+        matches!(
+            word,
+            "university"
+                | "college"
+                | "school"
+                | "academy"
+                | "hospital"
+                | "castle"
+                | "palace"
+                | "cathedral"
+                | "abbey"
+                | "monastery"
+        )
+    };
+    name.split(' ').any(is_it)
+}
+
+/// Whether a place of this name lies in a building.
+pub fn is_indoors(name: &str) -> bool {
+    inner(name).is_some() || is_room(name)
+}
+
+/// Whether it is a part of a larger building, such as a wing, that has rooms of its own.
+pub fn is_part(name: &str) -> bool {
+    let words = words(main_part(name));
+    let is_wing = |word| {
+        matches!(
+            word,
+            "wing" | "annex" | "annexe" | "department" | "quarters"
+        )
+    };
+    words.split(' ').any(is_wing) || (is_indoors(name) && !has_rooms(name))
 }
 
 /// What a place in several parts says of a house.
@@ -924,6 +1126,33 @@ mod tests {
             "",
         ] {
             assert_eq!(inner(other), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn a_kind_of_house_has_its_rooms() {
+        let school = "Brook Vale School";
+        for (room, house) in [
+            ("Sick bay", school),
+            ("Classroom 2B", school),
+            ("The headmaster's office", school),
+            ("Interview room 2", "The police station"),
+            ("Sick bay", "The good ship Halcyon"),
+        ] {
+            assert!(matches!(fits(room, house), Some(Fits::Own(_))), "{room}");
+        }
+        for (room, house) in [("The library", school), ("Ward 3", "St Mary's Hospital")] {
+            assert!(matches!(fits(room, house), Some(Fits::Also(_))), "{room}");
+        }
+        for (room, house) in [
+            ("The city library", school),
+            ("Kitchen", school),
+            ("Sick bay", "Station"),
+            ("The library", "The Lantern Inn"),
+            ("Old schoolyard", school),
+            ("Sick bay", "The school gate"),
+        ] {
+            assert_eq!(fits(room, house), None, "{room}");
         }
     }
 

@@ -67,7 +67,7 @@ async function isCareful(story: SavedRoleplay): Promise<boolean> {
     canChange: true,
     unsure: false,
     tell: () => "",
-    tellPlaces: () => "",
+    tellPlaces: () => "", written: () => [],
     propose: (_lines, _asked, isStrange) => {
       careful = isStrange;
       return { shown: 1, problems: [] };

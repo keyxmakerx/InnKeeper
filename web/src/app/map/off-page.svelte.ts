@@ -84,6 +84,9 @@ export class OffPageMap implements OpenMap {
   tellPlaces(): string {
     return this.drafting.tellPlaces();
   }
+  written(): ReturnType<OpenMap["written"]> {
+    return this.drafting.written();
+  }
   propose: OpenMap["propose"] = (lines, asked, careful) => {
     const done = this.drafting.propose(lines, asked, careful);
     if (done.shown) this.isKept = false;

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { isNamedIn, isNobody, isRole, meansStory, wantsNew, wantsTelling, withoutNames } from "./words";
+import { drawsWhole, isNamedIn, isNobody, isRole, meansStory, wantsNew, wantsTelling, withoutNames } from "./words";
 
 test.each([
   "make a new scene with characters",
@@ -99,6 +99,13 @@ test("a name in quotes counts, and one that is to be left alone does not", () =>
 test("knows what small models write instead of a name", () => {
   expect(["Person 2", "name1", "character", "ferryman_son", "New woman"].map(isNobody)).toEqual([true, true, true, true, true]);
   expect(["The Stranger", "Persona", "Vera"].map(isNobody)).toEqual([false, false, false]);
+});
+
+test("knows when a whole place is to be drawn", () => {
+  for (const words of ["draw the school as it's described", "I want you to draw it like it is described", "Make a map of the city with a university in it", "please redraw the inn from its description"])
+    expect(drawsWhole(words), words).toBe(true);
+  for (const words of ["draw a river through the map", "move the dorms outside as described", "add a gym", "Is there a map of the city?"])
+    expect(drawsWhole(words), words).toBe(false);
 });
 
 test.each([

@@ -7,6 +7,7 @@ import type { MapPlace } from "../../protocol/MapPlace";
 import type { OpenMap, Proposed } from "../assistant/onmap.svelte";
 import type { Draft } from "../data";
 import type { MapPage } from "./page.svelte";
+import { isOn } from "./people";
 
 type Mark = "new" | "moved" | "gone";
 
@@ -73,6 +74,14 @@ export class MapDrafting implements OpenMap {
       "Places that the story knows already:",
       ...(names.length ? names : ["- none"]),
     ].join("\n");
+  }
+
+  written(): ReturnType<OpenMap["written"]> {
+    const { ground, knows } = this.page;
+    const here = new Set([ground.inside, ...[...ground.spots, ...ground.within].map(({ place }) => place)]);
+    return knows.names.flatMap(({ place, name }) =>
+      this.page.knowsAbout(place) ? [{ id: place.slice("piece:".length), name, isHere: here.has(place) }] : [],
+    );
   }
 
   /** The map that these words are for, and what makes it if it is new. */
@@ -144,37 +153,50 @@ export class MapDrafting implements OpenMap {
       this.page.picked = this.page.joining = undefined;
       this.lookedAt = undefined;
       this.drafted = { map, from: ground.map, first, asked, lines };
-      if (map !== ground.map) this.page.visit(map);
+      const only = lines.length === 1 && !careful ? drawnIn(map, lines[0]!.steps) : undefined;
+      if (only ?? map !== ground.map) this.page.visit(only ?? map);
     }
     return isThere ? { shown, problems, isThere } : { shown, problems };
   }
 
   // For the person
 
-  readonly draft = $derived.by(() => {
-    const { drafted, page } = this;
-    // A house has another id once it is stored.
-    const map = drafted && page.maps.idOf(drafted.map);
-    return drafted && map === page.ground.map ? { ...drafted, map } : undefined;
+  private readonly steps = $derived.by(() => {
+    const steps = this.drafted?.lines.flatMap(({ on, steps }) => (on ? steps : [])) ?? [];
+    return steps.length ? [...this.drafted!.first, ...steps] : [];
   });
 
-  private readonly steps = $derived.by(() => {
-    const steps = this.draft?.lines.flatMap(({ on, steps }) => (on ? steps : [])) ?? [];
-    return steps.length ? [...this.draft!.first, ...steps] : [];
+  /** All maps as they would be. */
+  private readonly then = $derived.by(() => {
+    const { drafted, steps } = this;
+    const { knowing, all, story, settings, idOf } = this.page.maps;
+    if (!drafted || !settings) return undefined;
+    // A house has another id once it is stored.
+    const map = idOf.call(this.page.maps, drafted.map);
+    const changed = changeMaps(story, settings, all, knowing, map, steps).maps;
+    const ids = new Set(changed.map(({ id }) => id));
+    const then = [...all.filter(({ id }) => !ids.has(id)), ...changed];
+    const knows: Knowing = withNew(knowing, changed.flatMap(({ thought_of }) => thought_of));
+    return { map, changed, ids: ids.add(map), atlas: drawMaps(story, settings.seed, then, knows, true) };
+  });
+
+  /** It shows on each of the maps that it would change. */
+  readonly draft = $derived.by(() => {
+    const { drafted, then, page } = this;
+    const { map } = page.ground;
+    // Whoever takes a line out sees it still, to put it back.
+    const isOut = () => drafted!.lines.some(({ steps }) => steps.some((one) => typeof one === "object" && "go" in one && one.go === map));
+    return drafted && then && (then.ids.has(map) || isOut()) ? { ...drafted, map: then.map } : undefined;
   });
 
   /** The map as it would be, and how each thing on it differs. */
   private readonly drawn = $derived.by(() => {
-    const { page, draft, steps } = this;
-    const { maps, ground: now } = page;
-    if (!draft || !maps.settings) return undefined;
-    const { knowing, all, story, settings } = maps;
-    const changed = changeMaps(story, settings, all, knowing, draft.map, steps).maps;
-    const ids = new Set(changed.map(({ id }) => id));
-    const then = [...all.filter(({ id }) => !ids.has(id)), ...changed];
-    const knows: Knowing = withNew(knowing, changed.flatMap(({ thought_of }) => thought_of));
-    const atlas = drawMaps(story, settings.seed, then, knows, true);
-    const ground = atlas.maps.find(({ map }) => map === draft.map);
+    const { page, draft, then } = this;
+    const { ground: now, maps } = page;
+    if (!draft || !then) return undefined;
+    const { changed, atlas } = then;
+    const { all } = maps;
+    const ground = atlas.maps.find(({ map }) => map === now.map);
     if (!ground) return undefined;
     const theme = { ...ground.theme, from: ground.theme.from || now.theme.from };
     // What an AI named does not count as the person's own when a map is published.
@@ -184,6 +206,36 @@ export class MapDrafting implements OpenMap {
       .flatMap(({ thought_of }) => thought_of)
       .filter((place) => !old.has(place) || marked.has(place));
     return { ...compared(now, { ...ground, theme }), called: atlas.called, suggested };
+  });
+
+  /** The map of a place, also if only the draft has one. */
+  mapIn(place: MapPlace): Ground | undefined {
+    if (!this.draft) return this.page.mapIn(place);
+    return this.then!.atlas.maps.find(({ inside }) => inside === place);
+  }
+  /** The map around the one that is looked at, while a draft shows. */
+  get outer(): { id: string; name: string } | undefined {
+    const inside = this.draft && this.ground.inside;
+    const around = inside && this.then!.atlas.maps.find((map) => isOn(map, inside));
+    if (!around) return undefined;
+    const name = around.name || (around.inside ? this.nameOf(around.inside) : this.page.nameOfMap(around));
+    return { id: around.map, name };
+  }
+
+  /** The places whose maps it changes too, apart from the one that is looked at. */
+  readonly others = $derived.by((): string[] => {
+    const { draft, then, page } = this;
+    if (!draft || !then) return [];
+    const { maps } = then.atlas;
+    // The outer ones first, such as a school before its wings.
+    const deep = (place: MapPlace, most = 9): number => {
+      const around = maps.find((map) => isOn(map, place))?.inside;
+      return around && most ? 1 + deep(around, most - 1) : 0;
+    };
+    const inner = maps.flatMap(({ map, inside }) =>
+      inside && then.ids.has(map) && map !== page.ground.map ? [{ name: this.nameOf(inside), deep: deep(inside) }] : [],
+    );
+    return inner.sort((one, two) => one.deep - two.deep || one.name.localeCompare(two.name)).map(({ name }) => name);
   });
 
   /** What to draw: the draft, or the map as it is. */
@@ -228,10 +280,13 @@ export class MapDrafting implements OpenMap {
 
   /** The person's own press, and nothing else, may call this. One Undo takes it all back. */
   keep(): void {
-    const { kept, floor, draft } = this;
+    const { kept, floor, draft, page } = this;
+    const map = page.ground.map;
     this.drop();
-    if (draft && kept.length) this.page.visit(draft.map);
-    if (this.page.take(kept)) this.page.floor = floor;
+    if (!draft || !kept.length) return;
+    const isDone = page.take(kept, undefined, draft.map);
+    page.visit(page.maps.idOf(map));
+    if (isDone) page.floor = floor;
   }
 
   /** What `keep` would store, for whoever stores it together with something else. */
@@ -242,13 +297,25 @@ export class MapDrafting implements OpenMap {
 
   /** Gives back the words that asked for it. */
   drop(): string {
-    const { asked = "", map, from } = this.drafted ?? {};
-    // Back to where they were, unless they went elsewhere since.
-    if (from && from !== map && this.draft) this.page.visit(from);
+    const { asked = "", from } = this.drafted ?? {};
+    // Back to where they were, unless they went elsewhere since. What only the draft had is gone.
+    if (from && from !== this.page.ground.map && this.draft) this.page.visit(from);
     this.drafted = undefined;
     this.leftOut = [];
     return asked;
   }
+}
+
+/** The one other map that gets all the rooms of this, such as that of a school. */
+function drawnIn(first: string, steps: readonly MapStep[]): string | undefined {
+  let now = first;
+  const maps = new Set<string>();
+  for (const step of steps) {
+    if (typeof step !== "object") continue;
+    if ("go" in step) now = step.go;
+    else if (now !== first && ("room" in step || "ground" in step)) maps.add(now);
+  }
+  return maps.size === 1 ? [...maps][0] : undefined;
 }
 
 function withNew(knowing: Knowing, own: readonly MapPlace[]): Knowing {

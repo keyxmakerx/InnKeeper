@@ -4,6 +4,7 @@ import { newPiece } from "../../engine";
 import { drawMaps, FIRST_FLOOR, type Knowing, knowingOf, storyMap } from "../../engine/map";
 import type { Atlas } from "../../engine/types/Atlas";
 import type { Ground } from "../../engine/types/Ground";
+import type { GroundShape } from "../../engine/types/GroundShape";
 import type { MapArea } from "../../engine/types/MapArea";
 import type { MapItem } from "../../engine/types/MapItem";
 import type { MapLooks } from "../../engine/types/MapLooks";
@@ -50,6 +51,14 @@ const REFUSED: Record<MapRefusal, string> = {
   impossible: "That does not fit there.",
   unknown: "That is not on the map any more.",
 };
+
+const TOO_DEEP = "Maps can lie in each other only five deep.";
+/** Something that the user may want next, to be offered once. */
+export interface Offer {
+  text: string;
+  label: string;
+  take: () => void;
+}
 
 /** One of the many that a brush laid is a thing of its own only once somebody changes it. */
 export type Picked = MapItem | { laid: Laid };
@@ -128,6 +137,7 @@ export class MapPage<S extends MapStory = MapStory> {
   joining = $state.raw<MapPlace>();
   /** The last thing that could not be done. */
   problem = $state<string>();
+  offer = $state.raw<Offer>();
 
   private wanted = $state<string>();
   private lookedAt = $state<string>();
@@ -334,6 +344,12 @@ export class MapPage<S extends MapStory = MapStory> {
     return shown?.summary || shown?.sections.find(({ text }) => text)?.text || "";
   }
 
+  /** Whether the persona knows what is written about it, and not only its name. */
+  knowsAbout(place: MapPlace): boolean {
+    const known = place.startsWith("piece:") && this.known?.places.find(({ id }) => id === place);
+    return !!known && known.known !== "shown" && (!!known.summary || known.sections.length > 0);
+  }
+
   private isTaken(name: string): boolean {
     return (
       allOf(this.everything).some((one) => one.id === loose(name) || same(one.name, name)) ||
@@ -477,10 +493,19 @@ export class MapPage<S extends MapStory = MapStory> {
   }
 
   /** Whether all of it was done. If not, `problem` says why. */
-  take(steps: MapStep[], stroke?: string, map = this.ground.map): boolean {
+  take(steps: MapStep[], stroke?: string, map = this.ground.map, why: Partial<typeof REFUSED> = {}): boolean {
     const [refused] = this.maps.change(map, steps, stroke, this.guess);
-    this.problem = refused && REFUSED[refused[1]];
+    this.problem = refused && (why[refused[1]] ?? REFUSED[refused[1]]);
     return !refused;
+  }
+
+  /** Everything comes closer together, so that there is more around it. */
+  makeRoom(): boolean {
+    this.offer = undefined;
+    return this.take(["make_room"], undefined, undefined, {
+      impossible: "There is a picture under this map, so it keeps its size.",
+      full: "This map is as large as it can be. A place can have a map of its own for more.",
+    });
   }
 
   /** What `take` would store. */
@@ -777,13 +802,49 @@ export class MapPage<S extends MapStory = MapStory> {
     return own;
   }
 
-  move(item: Picked, to: MapPoint): void {
+  move(item: Picked, to: MapPoint, isPast = false): void {
     const [own, steps] = this.own(item);
-    if (this.take([...steps, { move: { item: own, to: { exactly: to } } }])) this.picked = own;
+    const { shapes, spots, floors } = this.ground;
+    const walls = areaOf(this.wallsOf(own));
+    const was = "place" in own ? spots.find(({ place }) => place === own.place)?.at : undefined;
+    // Its walls can reach the edge while the middle of it is still far from there.
+    const isAtEdge = walls && was && [0, 1].some((way) => {
+      const by = to[way]! - was[way]!;
+      return walls.from[way]! + by < 0 || walls.to[way]! + by > EDGE;
+    });
+    const floor = floors.length > 1 ? this.floor : floors[0]?.id;
+    const onto = shapes.find((one) => {
+      const isHouse = one.belongs && one.ground === "building" && one.floor === floor;
+      return isHouse && !("place" in own && one.belongs === own.place) && isIn(to, areaOf(one));
+    })?.belongs;
+    const isDone = this.take([...steps, { move: { item: own, to: { exactly: to } } }]);
+    if (isDone) this.picked = own;
+    if (isPast || isAtEdge) this.offerRoom();
+    else if (isDone && onto && "place" in own) {
+      const { place } = own;
+      this.offer = {
+        text: `${this.nameOf(place)} stands beside ${this.nameOf(onto)}.`,
+        label: "Put it inside",
+        take: () => this.carry(place, { inside: onto }),
+      };
+    }
+  }
+  private offerRoom(): void {
+    this.problem = undefined;
+    this.offer = { text: "This is the edge of the map.", label: "Make room", take: () => this.makeRoom() };
+  }
+  /** The walls of a place, or a room that nobody named. */
+  private wallsOf(item: MapItem): GroundShape | undefined {
+    return this.ground.shapes.find(({ id, belongs, ground }) => {
+      if ("shape" in item) return id === item.shape;
+      return "place" in item && belongs === item.place && (ground === "building" || ground === "room");
+    });
   }
 
   stretch(shape: string, wide: number, high: number): void {
+    const area = areaOf(this.wallsOf({ shape }));
     this.take([{ stretch: { shape, wide, high } }]);
+    if (area && (area.from[0] + wide > EDGE || area.from[1] + high > EDGE)) this.offerRoom();
   }
 
   look(item: MapItem, looks: MapLooks, stroke?: string): boolean {
@@ -916,8 +977,37 @@ export class MapPage<S extends MapStory = MapStory> {
     const own = this.maps.all.find(({ inside }) => inside === place)?.id;
     const map = own ?? drawn ?? crypto.randomUUID();
     this.begin();
-    if (map !== drawn && !this.maps.saved(map) && !this.take([{ map_of: { place, id: map, name: "" } }])) return;
+    if (map !== drawn && !this.maps.saved(map)) {
+      const isMade = this.take([{ map_of: { place, id: map, name: "" } }], undefined, undefined, { impossible: TOO_DEEP });
+      if (!isMade) return;
+    }
     this.visit(map);
+  }
+
+  /**
+   * Takes a place to another map, or into a place that may have no map yet. Its rooms and
+   * whoever is there go along. A building outdoors is a room indoors, and the other way.
+   */
+  carry(place: MapPlace, to: { map: string } | { inside: MapPlace }): boolean {
+    this.offer = undefined;
+    const from = this.ground;
+    const steps: MapStep[] = [];
+    let map = "map" in to ? to.map : (this.mapIn(to.inside)?.map ?? this.maps.all.find(({ inside }) => inside === to.inside)?.id);
+    if (map === undefined) {
+      map = crypto.randomUUID();
+      steps.push({ map_of: { place: (to as { inside: MapPlace }).inside, id: map, name: "" } });
+    }
+    const there = this.maps.ground(map);
+    const isIndoors = ("inside" in to || !!there.inside) && !there.shapes.some(({ ground }) => ground === "building");
+    const floor = (there.floors.find(({ id }) => id === FIRST_FLOOR) ?? there.floors[0])?.id ?? FIRST_FLOOR;
+    const at: MapWhere = from.inside && isOn(there, from.inside) ? { beside: { place: from.inside } } : "anywhere";
+    const walls = isIndoors ? "room" : this.wallsOf({ place }) ? "building" : null;
+    steps.push({ carry: { place, to: map, at, floor, walls, size: null, id: crypto.randomUUID() } });
+    if (!this.take(steps, undefined, undefined, { impossible: TOO_DEEP, full: "There is no room for it there." })) return false;
+    this.visit(this.maps.idOf(map));
+    this.floor = this.ground.spots.find((one) => one.place === place)?.floor;
+    this.picked = { place };
+    return true;
   }
 
   /** Puts a larger map around this one, on which it lies in a place. */
@@ -984,6 +1074,17 @@ export class MapPage<S extends MapStory = MapStory> {
 
 const isThere = ({ spots }: Ground, item: MapItem | undefined) =>
   item !== undefined && "place" in item && spots.some(({ place }) => place === item.place);
+
+/** The numbers on a map end there. */
+const EDGE = 4095;
+function areaOf(shape: GroundShape | undefined): { from: MapPoint; to: MapPoint } | undefined {
+  const points = shape?.edges.flat() ?? [];
+  if (!points.length) return undefined;
+  const [across, down] = [points.map(([x]) => x), points.map(([, y]) => y)];
+  return { from: [Math.min(...across), Math.min(...down)], to: [Math.max(...across), Math.max(...down)] };
+}
+const isIn = ([x, y]: MapPoint, area: ReturnType<typeof areaOf>) =>
+  !!area && x >= area.from[0] && x <= area.to[0] && y >= area.from[1] && y <= area.to[1];
 
 /** The same kind of thing with another id. */
 function renamed(item: MapItem, id: string): MapItem {

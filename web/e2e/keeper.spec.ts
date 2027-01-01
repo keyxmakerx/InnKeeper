@@ -1832,6 +1832,65 @@ for (const isAllowed of [true, false]) test(`a new story gets its page after the
   await expect(page.getByRole("dialog", { name: "A new story" })).toContainText("The Quay");
 });
 
+for (const [name, size] of Object.entries({ phone: { width: 390, height: 844 }, computer: { width: 1280, height: 800 } }))
+  test(`a university has wings and they have rooms, all in one draft, on a ${name}`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await enter(page);
+    const picture = async (what: string) => {
+      if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/university-${what}-${name}.png` });
+    };
+    await page.locator('[data-part="world"]').getByRole("link", { name: "Map" }).click();
+    await button(page, "Draw").click();
+    await button(page, "Say what to change").click();
+    const inside = (wing: string, ...rooms: string[]) => `INSIDE ${wing}\nFLOOR Ground floor\n${rooms.map((one) => `${one} | large | tables`).join("\n")}`;
+    ai.moves = [
+      ["OUTSIDE city\nHill University | north | university\nMarket square | middle | square\nHarbour | south | lighthouse",
+        inside("Hill University", "North Wing", "South Wing"),
+        inside("North Wing", "Library", "Lecture hall"),
+        inside("South Wing", "Laboratory", "Canteen"), "END"].join("\n"),
+    ];
+    await button(page, "Draw this place").click();
+    await panel(page).getByRole("button", { name: "Let it read" }).click();
+    const mark = (name: string) => page.locator("[data-mark]").filter({ hasText: name });
+    const back = page.locator(".way-back");
+    await expect(page.getByText("also inside Hill University, North Wing, and South Wing")).toBeVisible();
+    await expect(mark("Hill University")).toBeVisible();
+    await picture("city");
+
+    // One can look around in the draft.
+    const into = async (name: string) => {
+      await mark(name).click();
+      await button(page, "Open its map").click();
+      await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+    };
+    await into("Hill University");
+    await expect(mark("South Wing")).toBeVisible();
+    await picture("wings");
+    await expectAccessible(page);
+    await into("North Wing");
+    await expect(mark("Library")).toBeVisible();
+    await picture("rooms");
+    await back.click();
+    await expect(mark("South Wing")).toBeVisible();
+
+    // More rooms by hand come once it is decided.
+    await mark("South Wing").click();
+    await button(page, "Open its map").click();
+    await mark("Canteen").click();
+    await button(page, "Make a map of it").click();
+    const asks = page.getByRole("dialog", { name: "Keep what Keeper drew first?" });
+    await picture("asks");
+    await asks.getByRole("button", { name: "Stay" }).click();
+    await expect(asks).toBeHidden();
+    await button(page, "Make a map of it").click();
+    await asks.getByRole("button", { name: "Keep it and go on" }).click();
+    await expect(page.getByText("Nothing is on this map yet.")).toBeVisible();
+    await button(page, "Room").click();
+    await button(page, "1 room").click();
+    await expect(mark("Room 1")).toBeVisible();
+    await picture("canteen");
+  });
+
 test("a village that was just drawn is in sight with its roofs", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await enter(page);
@@ -1882,6 +1941,8 @@ for (const size of ["computer", "phone"] as const) {
     await expect(card).toContainText("The map is kept.");
     await card.getByRole("link", { name: "Open the map" }).click();
     await expect(page).toHaveURL(/#\/collection\/[^/]+\/map/);
-    await expect(page.getByRole("main").locator("[data-mark]").filter({ hasText: "Taproom" })).toBeVisible();
+    // The scene has other places too, so the boathouse stands among them.
+    await expect(page.getByRole("main").locator("[data-mark]").filter({ hasText: "Boathouse" })).toBeVisible();
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/map-card-opened-${size}.png` });
   });
 }

@@ -202,9 +202,13 @@ impl MapQuestion {
         let charts = self.sent_charts(sent);
         let mut guessed: HashSet<&MapPlace> = HashSet::new();
         guessed.extend(charts.iter().flat_map(|chart| &chart.places.guessed));
+        guessed.extend(charts.iter().flat_map(|chart| chart.places.rooms(false)));
         guessed.retain(|place| {
             let mut all = charts.iter().map(|chart| &chart.places);
-            all.all(|one| one.guessed.contains(*place) || one.position(place).is_none())
+            let is_told = |one: &Gazetteer| one.rooms(true).any(|room| room == *place);
+            all.all(|one| {
+                one.guessed.contains(*place) || (one.position(place).is_none() && !is_told(one))
+            })
         });
         if guessed.is_empty() {
             return Cow::Borrowed(self);

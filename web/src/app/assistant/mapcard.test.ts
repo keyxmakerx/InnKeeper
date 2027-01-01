@@ -304,3 +304,21 @@ test("somebody with a map is drafted, and no map is drawn", async () => {
   expect(answerOf(talk).maps).toEqual([]);
   expect(answerOf(talk).drafts.map(({ title }) => title)).toEqual(["Ondra"]);
 });
+
+test("what is written about a place goes along with a map from the talk, but not what is no AI's", async () => {
+  const book = { ...emptyBook(), name: "The coast" };
+  store.put("lorebook", book);
+  const shed = {
+    ...newPiece({ built_in: "place" }, []),
+    name: "The Net Shed",
+    sections: [section("Looks", "TWO ROOMS UNDER A TIN ROOF."), { ...section("Mine", "FOR ME ALONE."), reader: "nobody" as const }],
+  };
+  store.put("lore", shed, book.id);
+  const quay = scene("The Quay");
+  store.put("scene", { ...quay, books: [book.id] } as { id: string });
+  await say("Make a map for The Quay", PLAN);
+  expect(talk.problem).toBe("");
+  expect(sent()).toContain("TWO ROOMS UNDER A TIN ROOF");
+  expect(sent()).not.toContain("FOR ME ALONE");
+  expect(ticked()).not.toContain(false);
+});

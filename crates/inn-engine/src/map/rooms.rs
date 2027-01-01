@@ -13,7 +13,8 @@
 use super::ground::INDOORS;
 use super::house::is_laid_out;
 use super::words::{
-    Parts, RoomKind, Storey, capital, has_rooms, inner, is_bedroom, parts, room_name, storey,
+    Fits, Parts, RoomKind, Storey, capital, fits, has_rooms, inner, is_bedroom, is_landmark, parts,
+    room_name, storey,
 };
 use super::*;
 
@@ -112,6 +113,9 @@ pub(super) struct Rooms {
     extra: Vec<Extra>,
     /// Houses, because the story named a room of theirs.
     proven: HashSet<MapPlace>,
+    /// Houses because of a room that such houses have, though the story named no more. With
+    /// whether the story went there straight from the house.
+    by_kind: HashMap<MapPlace, HashMap<MapPlace, bool>>,
     /// More than a house, whatever else the story says.
     areas: HashSet<MapPlace>,
     /// For each message that the reader knows, the house where it was.
@@ -188,18 +192,37 @@ impl Rooms {
             house,
             kind,
             storey,
+            by_kind: false,
         }
     }
 
     /// A house without a name needs two rooms, or it is only another word for the one.
     fn is_house(&self, house: &MapPlace) -> bool {
         let rooms = self.of.values().filter(|room| room.house == *house);
-        !self.areas.contains(house) && (self.proven.contains(house) || rooms.count() > 1)
+        !self.areas.contains(house)
+            && (self.proven.contains(house)
+                || self.by_kind.contains_key(house)
+                || rooms.count() > 1)
     }
 
-    fn room_of(&self, place: &MapPlace) -> Option<&KnownRoom> {
+    /// Whether only the kind of its house says that this is one of its rooms.
+    fn is_by_kind(&self, place: &MapPlace, house: &MapPlace) -> bool {
+        let Some(by_kind) = self.by_kind.get(house) else {
+            return false;
+        };
+        let is_told = |room: &MapPlace| by_kind.get(room).is_none_or(|is_straight| *is_straight);
+        let rooms = self.of.iter().filter(|(_, room)| room.house == *house);
+        let is_house =
+            self.proven.contains(house) || rooms.filter(|(place, _)| is_told(place)).count() > 1;
+        by_kind.contains_key(place) && !(is_house && is_told(place))
+    }
+
+    fn room_of(&self, place: &MapPlace) -> Option<KnownRoom> {
         let room = self.of.get(place)?;
-        self.is_house(&room.house).then_some(room)
+        self.is_house(&room.house).then(|| KnownRoom {
+            by_kind: self.is_by_kind(place, &room.house),
+            ..room.clone()
+        })
     }
 
     fn shows(&self, extra: &Extra) -> bool {
@@ -318,6 +341,15 @@ impl<'a> Gazetteer<'a> {
         extra.filter(|(_, id)| !is_found(id)).collect()
     }
 
+    /// Rooms that are only drawn: those that the story went to, or those that only a player
+    /// has spoken of.
+    pub(super) fn rooms(&self, told: bool) -> impl Iterator<Item = &MapPlace> {
+        let extra = self.rooms.extra.iter();
+        extra
+            .filter(move |one| one.told == told)
+            .map(|one| &one.place)
+    }
+
     /// The room in which the reader was in this message, if it is not the place itself.
     pub(super) fn room_at(&self, message: usize) -> Option<&MapPlace> {
         let place = self.rooms.stood(message)?;
@@ -332,7 +364,7 @@ impl<'a> Gazetteer<'a> {
             near: found.near.clone().filter(|near| *near != found.id),
             been: self.knows_all || found.known == MapKnown::Visited,
             open,
-            room: self.rooms.room_of(&found.id).filter(|_| open).cloned(),
+            room: self.rooms.room_of(&found.id).filter(|_| open),
             part: false,
         }
     }
@@ -342,9 +374,7 @@ impl<'a> Gazetteer<'a> {
         let links = self.links();
         for at in 0..self.found.len() {
             let name = &self.found[at].name;
-            let Some(kind) = inner(name).filter(|_| !has_rooms(name)) else {
-                continue;
-            };
+            let kind = inner(name).filter(|_| !has_rooms(name));
             let others = links.iter().filter_map(|&(one, other)| match at {
                 _ if one == at => Some(other),
                 _ if other == at => Some(one),
@@ -352,6 +382,9 @@ impl<'a> Gazetteer<'a> {
             });
             let mut houses = others.filter(|&other| has_rooms(&self.found[other].name));
             if let (Some(house), None) = (houses.next(), houses.next()) {
+                // The library of the school is one of its rooms, and that of the town is not.
+                let fits = fits(name, &self.found[house].name).map(Fits::kind);
+                let Some(kind) = kind.or(fits) else { continue };
                 let house = self.found[house].id.clone();
                 self.rooms.proven.insert(house.clone());
                 let room = self.rooms.new_room(house, &self.found[at].name, kind);
@@ -405,7 +438,7 @@ impl<'a> Gazetteer<'a> {
             }
             // The words speak of a house, but not plainly enough.
             Some(None) => return,
-            None => match inner(place) {
+            None => match inner(place).or_else(|| self.fits_before(place, &id, before)) {
                 Some(kind) => {
                     let Some(found) = self.straight_on(place, &id, kind, before, moment, by_player)
                     else {
@@ -527,6 +560,15 @@ impl<'a> Gazetteer<'a> {
             .cloned();
         let was = was.filter(|house| self.is_plain_house(house));
         let own = self.rooms.of.get(id).map(|room| room.house.clone());
+        let was = match self.house_for(place, id, was.as_ref()) {
+            Some(house) if own.is_none() => {
+                let is_straight = was.as_ref() == Some(&house);
+                let rooms = self.rooms.by_kind.entry(house.clone()).or_default();
+                rooms.insert(id.clone(), is_straight);
+                Some(house)
+            }
+            _ => was,
+        };
         let house = match (was, own) {
             // In another house, a room of the same name is another one.
             (Some(was), Some(own)) if was != own && self.rooms.proven.contains(&was) => {
@@ -554,6 +596,52 @@ impl<'a> Gazetteer<'a> {
         let room = self.rooms.new_room(house.clone(), place, kind);
         self.rooms.of.entry(id.clone()).or_insert(room);
         Some((house, None))
+    }
+
+    /// Such a room as the house has where the story was before: "The library" in a school.
+    fn fits_before(&self, place: &str, id: &MapPlace, before: Option<usize>) -> Option<RoomKind> {
+        let house = self.rooms.houses.get(&before?)?;
+        let found = &self.found[self.position(house)?];
+        let own = &self.found[self.position(id)?];
+        // A place with a piece is its own, unless the piece is linked with the house.
+        let is_free = house != id && own.piece.is_none();
+        let fits = fits(place, &found.name).filter(|_| is_free);
+        fits.map(Fits::kind)
+    }
+
+    /// The house of a room that names none, if that is plain from what the reader knows:
+    /// the one where they were, if its name says that it has rooms, or else the only one
+    /// they know that has such a room. A sick bay is in the school, also for whoever comes
+    /// from the river.
+    fn house_for(&self, place: &str, id: &MapPlace, was: Option<&MapPlace>) -> Option<MapPlace> {
+        let name_of = |house: &MapPlace| Some(&*self.found[self.position(house)?].name);
+        // "Brook Vale School sick bay".
+        let words = bare(main_part(place));
+        let is_told = |found: &&Found| {
+            let rest = words.strip_prefix(&*bare(&found.name));
+            found.id != *id && has_rooms(&found.name) && rest.is_some_and(|s| s.starts_with(' '))
+        };
+        let mut open = self
+            .found
+            .iter()
+            .filter(|found| Self::is_open(found) && !self.is_shut(&found.id));
+        if let Some(told) = open.clone().find(is_told) {
+            return Some(told.id.clone());
+        }
+        let was_name = was.and_then(name_of);
+        if was_name.is_some_and(|name| fits(place, name).is_some()) {
+            return was.cloned();
+        }
+        let is_own = |found: &&Found| {
+            found.id != *id
+                && inner(&found.name).is_none()
+                && matches!(fits(place, &found.name), Some(Fits::Own(_)))
+        };
+        if let (Some(only), None) = (open.by_ref().find(is_own), open.find(is_own)) {
+            return Some(only.id.clone());
+        }
+        let is_house = |name: &str| is_building(name) && !is_landmark(name);
+        was.filter(|_| was_name.is_some_and(is_house)).cloned()
     }
 
     /// The house where this message was, if the reader knows it.
@@ -659,6 +747,16 @@ impl<'a> Gazetteer<'a> {
             }
         }
         self.rooms.proven.extend(other.proven.iter().cloned());
+        for (house, rooms) in &other.by_kind {
+            let new = rooms.iter().filter(|(place, _)| !before.contains(place));
+            let new: HashMap<MapPlace, bool> = new
+                .map(|(place, straight)| (place.clone(), *straight))
+                .collect();
+            if !new.is_empty() {
+                let own = self.rooms.by_kind.entry(house.clone()).or_default();
+                own.extend(new);
+            }
+        }
         self.rooms.areas.extend(other.areas.iter().cloned());
     }
 

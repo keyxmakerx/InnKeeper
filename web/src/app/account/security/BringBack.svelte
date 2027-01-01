@@ -141,8 +141,8 @@
     {/if}
     {#if result.alone > 0}
       <p>
-        {result.alone.toLocaleString()} could not come back, because the story or lorebook they belong to
-        is not in the file.
+        {result.alone.toLocaleString()} could not come back, because the story, scene or lorebook they
+        belong to is not in the file.
       </p>
     {/if}
     {#if result.unfit > 0}
