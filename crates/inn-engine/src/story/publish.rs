@@ -244,6 +244,8 @@ impl Publisher<'_> {
             // The screen asks the user to read it over first.
             drafted_from_private: _,
             drafted_from_outside: _,
+            // When it was made is for its owner alone.
+            made: _,
             // Which story of theirs it was made for is nobody else's either.
             for_story: _,
             // What its player wishes and does not want is nobody else's.
@@ -436,6 +438,8 @@ impl Publisher<'_> {
             // The screen asks the user to read it over first.
             drafted_from_private: _,
             drafted_from_outside: _,
+            // When it was made is for its owner alone.
+            made: _,
         } = scene;
         let mut public = PublicScene {
             name: text(name),
@@ -888,6 +892,7 @@ mod tests {
             }),
             drafted_from_private: false,
             drafted_from_outside: false,
+            made: None,
         };
         Example {
             scene,
@@ -958,6 +963,7 @@ mod tests {
         let mut marked = example();
         marked.scene.drafted_from_private = true;
         marked.scene.drafted_from_outside = true;
+        marked.scene.made = Some(77);
         marked.book.drafted_from_private = true;
         marked.book.drafted_from_outside = true;
         marked.book.for_story = true;
@@ -965,13 +971,19 @@ mod tests {
             piece.drafted_from_private = true;
             piece.drafted_from_outside = true;
             piece.for_story = true;
+            piece.made = Some(77);
         }
         let [plain, marked] = [plain, marked].map(|one| {
             let Published { story, .. } = publish_scene(&one, &mut Numbers::default());
             serde_json::to_string(&story).unwrap()
         });
         assert_eq!(plain, marked);
-        for mark in ["drafted_from_private", "drafted_from_outside", "for_story"] {
+        for mark in [
+            "drafted_from_private",
+            "drafted_from_outside",
+            "for_story",
+            "\"made\"",
+        ] {
             assert!(!marked.contains(mark));
         }
     }

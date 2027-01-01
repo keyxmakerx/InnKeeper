@@ -322,6 +322,7 @@ pub(crate) fn scene_of(story: &SavedRoleplay) -> Scene {
         note: None,
         drafted_from_private: false,
         drafted_from_outside: false,
+        made: None,
     }
 }
 
@@ -1350,6 +1351,7 @@ mod tests {
             piece.drafted_from_private = true;
             piece.drafted_from_outside = true;
             piece.for_story = true;
+            piece.made = Some(77);
         }
         for (plain, marked) in [
             (make(&plain, all), make(&marked, all)),
@@ -1357,7 +1359,12 @@ mod tests {
         ] {
             let marked = serde_json::to_string(&marked).unwrap();
             assert_eq!(serde_json::to_string(&plain).unwrap(), marked);
-            for mark in ["drafted_from_private", "drafted_from_outside", "for_story"] {
+            for mark in [
+                "drafted_from_private",
+                "drafted_from_outside",
+                "for_story",
+                "\"made\"",
+            ] {
                 assert!(!marked.contains(mark));
             }
         }

@@ -232,6 +232,18 @@ fn each_voice_is_told_what_it_may_read() {
 }
 
 #[test]
+fn no_ai_that_plays_is_told_when_somebody_was_made() {
+    let plain = story();
+    let mut dated = story();
+    for piece in &mut dated.characters {
+        piece.made = Some(4_242_424_242);
+    }
+    for voice in [wren(), Audience::Narrator] {
+        assert_eq!(sent(&plain, voice), sent(&dated, voice));
+    }
+}
+
+#[test]
 fn no_level_invites_sexual_scenes_while_somebody_is_under_18() {
     let mut story = story();
     story.roleplay.level = Some(LibraryLevel::Edge);

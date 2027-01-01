@@ -68,8 +68,8 @@ function within(few: unknown, all: unknown): boolean {
   return one.every((entry) => two.some((other) => same(entry, other)));
 }
 
-/** Nobody sees them, so nobody is asked. What is here stays. */
-const UNSEEN = new Set(["seed", "seen", "written"]);
+/** Nobody sees them, or minds which of the two it is, so nobody is asked. What is here stays. */
+const UNSEEN = new Set(["seed", "seen", "written", "made"]);
 /** The same, of a story's own version of a piece. Deeper inside, the words mean more. */
 const UNSEEN_OF_OWN = new Set(["change", "turn", "original"]);
 

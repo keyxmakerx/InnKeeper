@@ -51,7 +51,7 @@ const isId = (what: unknown): boolean => what === null || (typeof what === "stri
  * hold nothing else. */
 const IDS: ReadonlySet<string> = new Set(["id", "picture", "links", "books", "piece", "group", "speaker", "stage", "event"]);
 /** What `isOurThing` looks at by itself, and where somebody keeps it. */
-const APART: ReadonlySet<string> = new Set(["creator", "kept", "drafted_from_outside", "for_story"]);
+const APART: ReadonlySet<string> = new Set(["creator", "kept", "drafted_from_outside", "for_story", "made"]);
 /** On a scene these are the person's own, and none comes from outside. */
 const OWN: ReadonlySet<string> = new Set(["level", "note"]);
 

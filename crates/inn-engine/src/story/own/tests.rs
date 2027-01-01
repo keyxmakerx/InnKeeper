@@ -1153,6 +1153,7 @@ fn what_is_the_same_in_every_story_stands_only_on_the_original() {
     let print = print_of(&story.characters[0]);
     with_wishes(&mut story.characters[0], "a letter");
     story.characters[0].for_story = true;
+    story.characters[0].made = Some(4_242_424_242);
     let original = story.characters[0].clone();
     // A change to them says nothing about the story's own version.
     assert_eq!(print_of(&original), print);
