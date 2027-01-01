@@ -261,6 +261,7 @@ impl Publisher<'_> {
             made: _,
             // Which story of theirs it was made for is nobody else's either.
             for_story: _,
+            shipped: _,
             left_empty: _,
             // What its player wishes and does not want is nobody else's.
             limits: _,
@@ -439,6 +440,7 @@ impl Publisher<'_> {
             drafted_from_private: _,
             drafted_from_outside: _,
             for_story: _,
+            shipped: _,
             kept: _,
         } = book;
         Ok(PublicBook {
@@ -482,6 +484,7 @@ impl Publisher<'_> {
             // The screen asks the user to read it over first.
             drafted_from_private: _,
             drafted_from_outside: _,
+            shipped: _,
             // When it was made is for its owner alone.
             made: _,
         } = scene;
@@ -773,7 +776,7 @@ mod tests {
 
     use super::super::WHOEVER_PLAYS;
     use super::super::testing::{counter, id, piece, section, tie, with_wishes};
-    use super::super::{CopiedSubject, copy_story};
+    use super::super::{CopiedSubject, ImportedBook, copy_story};
     use super::*;
 
     struct Example {
@@ -1010,6 +1013,7 @@ mod tests {
             }),
             drafted_from_private: false,
             drafted_from_outside: false,
+            shipped: false,
             made: None,
         };
         Example {
@@ -1084,14 +1088,17 @@ mod tests {
         let mut marked = example();
         marked.scene.drafted_from_private = true;
         marked.scene.drafted_from_outside = true;
+        marked.scene.shipped = true;
         marked.scene.made = Some(77);
         marked.book.drafted_from_private = true;
         marked.book.drafted_from_outside = true;
         marked.book.for_story = true;
+        marked.book.shipped = true;
         for piece in marked.cast.iter_mut().chain(&mut marked.lore) {
             piece.drafted_from_private = true;
             piece.drafted_from_outside = true;
             piece.for_story = true;
+            piece.shipped = true;
             piece.left_empty = vec![EmptyPart::Age];
             piece.made = Some(77);
         }
@@ -1104,9 +1111,30 @@ mod tests {
             "drafted_from_private",
             "drafted_from_outside",
             "for_story",
+            "shipped",
             "\"made\"",
         ] {
             assert!(!marked.contains(mark));
+        }
+    }
+
+    #[test]
+    fn nobody_else_can_say_that_something_came_with_the_app() {
+        let Published { story, .. } = publish_scene(&example(), &mut Numbers::default());
+        let sent = serde_json::to_string(&story).unwrap();
+        for name in ["Wren", "Sam"] {
+            let field = format!("\"name\":\"{name}\"");
+            assert!(sent.contains(&field));
+            let lie = sent.replace(&field, &format!("{field},\"shipped\":true"));
+            assert!(serde_json::from_str::<PublicStory>(&lie).is_err());
+        }
+        let copied = copy_story(&story, "InnKeeper", &[], &mut counter());
+        let CopiedSubject::Scene(scene, cast) = copied.subject else {
+            panic!("a scene");
+        };
+        assert!(!scene.shipped && cast.iter().all(|one| !one.shipped));
+        for ImportedBook { book, pieces } in copied.books {
+            assert!(!book.shipped && pieces.iter().all(|one| !one.shipped));
         }
     }
 

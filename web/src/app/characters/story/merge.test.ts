@@ -35,6 +35,12 @@ test("the marks of a draft stay if either side has it", () => {
   expect(merge(base, mine, base)).toEqual(mine);
 });
 
+test("something came with the app only if both sides say so", () => {
+  const base = { summary: "Tall", age: 30, shipped: true };
+  expect(merge(base, { ...base, age: 31 }, { ...base, shipped: false })).toEqual({ ...base, age: 31, shipped: false });
+  expect(merge(base, { ...base, age: 31 }, { ...base, summary: "Small" })).toEqual({ summary: "Small", age: 31, shipped: true });
+});
+
 test("what both sides added keeps ours, with the narrower reader", () => {
   const [mine, theirs] = [section("a", "x", "narrator"), section("a", "y", "nobody")];
   expect(merge({ gone: [] as object[] }, { gone: [mine] }, { gone: [theirs] })).toEqual({ gone: [section("a", "x", "nobody")] });

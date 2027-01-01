@@ -215,6 +215,11 @@ function fields(
       joined[name] = narrower(mine, theirs);
       continue;
     }
+    // What one side wrote is not ours because the other side is.
+    if (name === "shipped") {
+      if (mine && theirs) joined[name] = true;
+      continue;
+    }
     const most = LEFT_EMPTY[name];
     if (most !== undefined && !same(mine, theirs)) {
       const [one, two, before] = [mine ?? [], theirs ?? [], was?.[name] ?? []];

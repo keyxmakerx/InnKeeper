@@ -486,6 +486,7 @@ pub fn cast_of(
         drafted_from_private: _,
         drafted_from_outside: _,
         for_story: _,
+        shipped: _,
         left_empty: _,
         // When it was made is for its owner alone.
         made: _,
@@ -813,6 +814,7 @@ pub fn persona_to_send(piece: &Piece, picture: Option<Uuid>) -> PlayerPersona {
         drafted_from_private: _,
         drafted_from_outside: _,
         for_story: _,
+        shipped: _,
         left_empty: _,
         // When it was made is for its owner alone.
         made: _,

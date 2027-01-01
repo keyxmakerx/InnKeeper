@@ -366,6 +366,7 @@ pub(crate) fn scene_of(story: &SavedRoleplay) -> Scene {
         note: None,
         drafted_from_private: false,
         drafted_from_outside: false,
+        shipped: false,
         made: None,
     }
 }
@@ -1425,11 +1426,13 @@ mod tests {
         marked.book.drafted_from_private = true;
         marked.book.drafted_from_outside = true;
         marked.book.for_story = true;
+        marked.book.shipped = true;
         let pieces = marked.cast.iter_mut().chain(&mut marked.personas);
         for piece in pieces.chain(&mut marked.lore) {
             piece.drafted_from_private = true;
             piece.drafted_from_outside = true;
             piece.for_story = true;
+            piece.shipped = true;
             piece.left_empty = vec![EmptyPart::Age];
             piece.made = Some(77);
         }
@@ -1443,6 +1446,7 @@ mod tests {
                 "drafted_from_private",
                 "drafted_from_outside",
                 "for_story",
+                "shipped",
                 "left_empty",
                 "\"made\"",
             ] {

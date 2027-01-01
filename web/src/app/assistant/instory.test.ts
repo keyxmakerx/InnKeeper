@@ -736,7 +736,7 @@ test("what it read stays named as it was told, and not once it is hidden", async
 test.each([true, false])("what a conversation with a stranger's text puts into the Ledger marks the story, and one with our own example does not: %s", async (isStrange) => {
   const { story, store, marta } = await inn();
   const item = store.items.get(marta)!;
-  if (isStrange && item.state === "open") store.items.set(marta, { ...item, content: { ...(item.content as Piece), summary: "Somebody else wrote this." } });
+  if (isStrange && item.state === "open") store.items.set(marta, { ...item, content: { ...(item.content as Piece), summary: "Somebody else wrote this.", shipped: false } });
   expect(story.saved!.drafted_from_outside).toBeFalsy();
   const change = { correct: { ledger: [{ who: "Marta Quill", line: "doing", now: "sleeps" }] } };
   ai.moves = [{ read: { ref: "story-1", part: "ledger" } }, change, "Look."];

@@ -44,6 +44,10 @@ drafted_from_private: boolean,
  */
 drafted_from_outside: boolean, 
 /**
+ * See [`Piece::shipped`].
+ */
+shipped?: boolean, 
+/**
  * See [`Piece::made`].
  */
 made?: number, };

@@ -51,7 +51,7 @@ const isId = (what: unknown): boolean => what === null || (typeof what === "stri
  * hold nothing else. */
 const IDS: ReadonlySet<string> = new Set(["id", "picture", "links", "books", "piece", "group", "speaker", "stage", "event"]);
 /** What `isOurThing` looks at by itself, and where somebody keeps it. */
-const APART: ReadonlySet<string> = new Set(["creator", "kept", "drafted_from_outside", "for_story", "made"]);
+const APART: ReadonlySet<string> = new Set(["creator", "kept", "drafted_from_outside", "for_story", "made", "shipped"]);
 /** On a scene these are the person's own, and none comes from outside. */
 const OWN: ReadonlySet<string> = new Set(["level", "note"]);
 
@@ -76,6 +76,9 @@ export const printOfThing = (thing: Pick<Named, "collection" | "content">): Prom
  * proves nothing, because anybody can call themselves by our name. */
 export const saysOurs = ({ content }: Pick<Named, "content">): boolean => content.creator === MADE_BY && !isFromOthers({ ...content, creator: "" });
 
-/** Whether it still says, word for word, what the app wrote. */
+/** Whether only the app and the person wrote it: it came with the app, or it still says, word
+ * for word, what the app wrote. That is about what a text by others could hide, and not about
+ * who made it. */
 export const isOurThing = async (thing: Pick<Named, "collection" | "content">): Promise<boolean> =>
-  saysOurs(thing) && (things as readonly string[]).includes(await printOfThing(thing));
+  saysOurs(thing) && (!!thing.content.shipped || (await isPrinted(thing)));
+export const isPrinted = async (thing: Pick<Named, "collection" | "content">): Promise<boolean> => (things as readonly string[]).includes(await printOfThing(thing));

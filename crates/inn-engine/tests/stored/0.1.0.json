@@ -232,6 +232,7 @@
     }
    },
    "drafted_from_private": true,
+   "shipped": true,
    "made": 1798761600000,
    "drafted_from_outside": true,
    "for_story": true,
@@ -444,6 +445,7 @@
    "spoiler": false,
    "voice": null,
    "drafted_from_private": false,
+   "shipped": true,
    "drafted_from_outside": true,
    "for_story": true,
    "plan": {
@@ -598,6 +600,7 @@
    "creator": "A made-up name",
    "look_back": 4,
    "drafted_from_private": true,
+   "shipped": true,
    "drafted_from_outside": true,
    "for_story": true,
    "kept": {
@@ -700,6 +703,7 @@
     "below": 3
    },
    "drafted_from_private": true,
+   "shipped": true,
    "made": 1798761600000,
    "drafted_from_outside": true
   }
