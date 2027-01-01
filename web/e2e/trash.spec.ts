@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { button, join } from "./account/people";
+import { button, join, signIn } from "./account/people";
 import { expectAccessible } from "./gallery/checks";
 
 const open = (page: Page) => page.getByRole("dialog").filter({ visible: true });
@@ -88,3 +88,37 @@ for (const [size, viewport] of Object.entries({ phone: { width: 390, height: 800
     await expect(page.getByRole("button", { name: /Pim Hallow/ })).toBeVisible();
   });
 }
+
+test("the open page of the trash can says what another device goes on changing", async ({ page, browser }) => {
+  test.slow();
+  const { email } = await join(page);
+  await begin(page, /Snowed In/);
+  const other = await (await browser.newContext()).newPage();
+  await signIn(other, email);
+  await other.getByRole("link", { name: "Yours" }).click();
+  await other.getByRole("radio", { name: "In your stories (3)" }).check();
+  await other.getByRole("button", { name: /Osric Vane/ }).click();
+  await other.getByRole("dialog").getByRole("link", { name: "Change" }).click();
+  await expect(other.getByRole("textbox", { name: "In one line" })).toBeVisible();
+  // It does not hear of the deletion before it has changed something.
+  await other.context().setOffline(true);
+
+  await page.goto("/#/collection");
+  await page.getByRole("radio", { name: "In your stories (3)" }).check();
+  await page.getByRole("button", { name: /Osric Vane/ }).click();
+  await button(page, "Share, save or delete").click();
+  await button(page, "Delete").click();
+  await button(page, "Delete it").click();
+  await expect(open(page)).toHaveCount(0);
+  await page.getByRole("link", { name: "Trash can" }).click();
+  const group = page.getByRole("group", { name: NAME });
+  await expect(group).toContainText("Osric Vane");
+
+  await other.getByRole("textbox", { name: "In one line" }).fill("Carries a map of the pass.");
+  await other.keyboard.press("Tab");
+  await other.context().setOffline(false);
+  // The page is never left, and looks for news by itself.
+  await expect(group).toContainText("Changed on another device after you deleted it", { timeout: 60_000 });
+  await expect(group).toContainText("Carries a map of the pass.");
+  await other.context().close();
+});

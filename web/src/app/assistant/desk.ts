@@ -637,6 +637,8 @@ export class Desk {
   /** One of these maps may hold names by others. It stays so, because the names stay in the
    * conversation when what they came with leaves the story. */
   private hasTheirMap = false;
+  /** It was told a map before a reload. Whose names were on it then is not kept. */
+  private hasOlderMap = false;
   /** Nothing in it is by others, though a map makes it careful. */
   get hasOnlyOwn(): boolean {
     return !this.theirs && !this.hasTheirMap;
@@ -829,6 +831,7 @@ export class Desk {
       this.maps.add(id);
       // What was on them then is not kept, so it may have been drafted.
       this.draftedMaps.add(id);
+      this.hasOlderMap = true;
     }
     for (const id of kept.maps) await this.lookAtMap(id);
     for (const id of kept.refused) this.refused.add(id);
@@ -1500,7 +1503,7 @@ export class Desk {
       if (lacking.length && !(await this.askFor(lacking, service, false, true))) return undefined;
       // What the person wrote over it on the card is told to no AI.
       const sections = draft.fields.flatMap(({ what, title, text, reader, own, state }) => (what === "section" && !own && state !== "gone" && reader === "everyone" ? [{ title, text, reader }] : []));
-      return { scene: whereItPlays({ sections: sections as Scene["sections"] }), careful: draft.careful };
+      return { scene: whereItPlays({ sections: sections as Scene["sections"] }), careful: draft.careful && (!this.hasOnlyOwn || this.hasOlderMap) };
     }
     if (!isPlace(thing)) return undefined;
     // What is said here can tell of it, so the conversation is not kept once it is deleted.

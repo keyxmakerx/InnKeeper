@@ -536,7 +536,8 @@ export class Handover {
         if (one.id !== "madeUp" && !all.some(({ text }) => text === one.text)) all.push({ ...one, id: `${event.id} ${one.id}` });
       }
     }
-    if (this.options.talk.mapFor(scene)) all.push({ id: "map", text: "Its map comes along.", ...(this.busy ? {} : { act: "Look at it" }) });
+    const map = this.options.talk.mapFor(scene);
+    if (map) all.push({ id: "map", text: map.isTicked ? "Its map comes along." : "Nothing on its map is ticked yet, so the story would begin without it.", ...(this.busy ? {} : { act: "Look at it" }) });
     const lore = this.options.talk.drafts.all.filter((one) => one.forScene === scene.id && one.kind !== "event" && !one.exists && !isThrownAway(one));
     if (lore.length) {
       all.push({ id: "lore", text: `${listed.format(lore.map(({ title }) => `“${title}”`))} ${lore.length > 1 ? "have cards of their own" : "has a card of its own"} in ${NAME}’s window. Keep ${lore.length > 1 ? "them" : "it"} there if you want ${lore.length > 1 ? "them" : "it"} in the story.` });
@@ -643,7 +644,8 @@ export class Handover {
     if (!(await this.dressAll(scene))) return false;
     // Before a story begins, which takes a copy of it along.
     const card = this.options.talk.mapFor(scene);
-    if (!card) return true;
+    // With nothing ticked it waits on its card, and is not lost.
+    if (!card?.isTicked) return true;
     await card.keep();
     if (card.map.isKept) return true;
     this.problem = `${card.map.problem || "The map could not be saved."} What was kept stays, and the next press goes on from there.`;
