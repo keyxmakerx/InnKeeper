@@ -170,6 +170,7 @@ pub fn new_piece(kind: KindRef, kinds: &[Kind], new_id: &mut dyn FnMut() -> Uuid
         drafted_from_private: false,
         drafted_from_outside: false,
         for_story: false,
+        made: None,
     }
 }
 

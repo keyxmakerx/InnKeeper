@@ -3,10 +3,12 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import type { LedgerStart } from "../../protocol/LedgerStart";
 import type { Piece } from "../../protocol/Piece";
 import { playInn } from "../chat/testing";
+import stored from "../data/stored/0.1.0-beta.9-keeper-beside.json";
 import { loadVault } from "../data/testing";
 import type { Screen } from "../shell/address";
 import { asStored, besideNow, wantsOutfit } from "./beside";
 import { type Draft, labelOf } from "./drafts.svelte";
+import type { KeptTalk } from "./kept";
 import { opener } from "./opener.svelte";
 import { PretendAi } from "./pretendAi";
 import { Talk } from "./talk.svelte";
@@ -324,4 +326,26 @@ test("names with a comma and states with brackets do not come apart", () => {
   const now = besideNow(odd, { what: "outfit", title: "odd" })!;
   expect(now).toBe("Coat long (torn left)");
   expect(asStored({ what: "outfit", title: "Odd" }, now)).toBe(now);
+});
+
+test("a conversation that beta 9 kept opens as it was, and all that it drafted can be kept", async () => {
+  // Never edit that file, as `data/stored.test.ts` says.
+  const [piece, { id, content }] = structuredClone(stored) as unknown as [{ content: Piece }, { id: string; content: KeptTalk }];
+  talk.close();
+  store.put("character", piece.content);
+  store.put("settings", { ...content, id });
+  talk = talkWith(store.data, HOME);
+  await talk.loaded;
+  expect(talk.drafts.all.map((one) => JSON.parse(JSON.stringify(one.toKeep())) as unknown)).toEqual(content.drafts);
+  for (const one of talk.drafts.all) {
+    await talk.drafts.keepAll(one);
+    expect(one.problem).toBe("");
+  }
+  const [wren, tomas] = [await saved(piece.content.id), await saved(content.drafts[1]!.id)];
+  expect(wren).toMatchObject({ importance: "critical", tags: ["inn", "bridge"], voice: { wordiness: "few_words", talkativeness: 20 } });
+  const { outfits, lines } = wren.voice!.ledger;
+  expect(outfits.map(({ name, pieces }) => [name, pieces.length])).toEqual([["Travel", 2], ["Festival", 1]]);
+  expect(outfits[0]!.id).toBe(piece.content.voice!.ledger.outfits[0]!.id);
+  expect(lines.map(({ now, secret }) => [now, secret])).toEqual([["torn", false], ["hidden", true], ["burnt", true]]);
+  expect(tomas).toMatchObject({ name: "Tomas", age: 40, voice: { ledger: { outfits: [{ name: "Work" }], lines: [{ now: "a lamp" }] } } });
 });

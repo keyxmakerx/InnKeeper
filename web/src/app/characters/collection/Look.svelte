@@ -20,6 +20,7 @@
   import Losing from "../Losing.svelte";
   import LosingActions from "../LosingActions.svelte";
   import { calledHome, homesOf } from "../homes";
+  import { whenMade, withCapital } from "../made";
   import { type Closed, closedFor, removeOriginal, StoriesClosed, whyNotRemoved } from "../removing";
   import Shown from "../Shown.svelte";
   import { download, writeBook, without, writeCharacter, type Written } from "./files";
@@ -67,7 +68,6 @@
   let closed = $state.raw<readonly Closed[]>([]);
 
   const listed = new Intl.ListFormat("en", { type: "conjunction" });
-  const sentence = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
   const name = $derived(piece?.name ?? book!.book.name);
   const id = $derived(piece?.id ?? book!.book.id);
   const title = $derived({ look: name, export: `Save ${name} as a file`, delete: `Delete ${name}?` }[doing]);
@@ -157,6 +157,8 @@
     }
   }
 
+  const made = $derived(whenMade(piece?.made));
+
   async function askToDelete() {
     doing = "delete";
     used = undefined;
@@ -202,6 +204,7 @@
         {#if piece.tags.length}<p class="note"><Shown text={piece.tags.join(", ")} /></p>{/if}
         {#if origin}<p class="note"><Shown text={origin} /></p>{/if}
         {#if piece.creator && !origin?.endsWith(piece.creator)}<p class="note">Made by <Shown text={piece.creator} /></p>{/if}
+        {#if made}<p class="note">{withCapital(made)}</p>{/if}
       </div>
     </div>
     {@render kept()}
@@ -276,7 +279,7 @@
     </p>
     {#if losing.length}
       <Notice look="warning" title={losing.length === 1 ? "One scene loses it" : `${losing.length} scenes lose it`}>
-        <Shown text={`${sentence(listed.format(losing))} ${losing.length === 1 ? "stays, but without it" : "stay, but without it"}.`} />
+        <Shown text={`${withCapital(listed.format(losing))} ${losing.length === 1 ? "stays, but without it" : "stay, but without it"}.`} />
       </Notice>
     {/if}
     <p>

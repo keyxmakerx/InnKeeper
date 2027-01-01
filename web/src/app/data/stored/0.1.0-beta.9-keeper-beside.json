@@ -1,0 +1,514 @@
+[
+  {
+    "id": "00000000-0000-4000-8000-000000000900",
+    "collection": "character",
+    "content": {
+      "id": "00000000-0000-4000-8000-000000000900",
+      "kind": {
+        "built_in": "person"
+      },
+      "name": "Wren",
+      "summary": "Keeps the inn by the bridge.",
+      "picture": null,
+      "accent": null,
+      "tags": [
+        "inn"
+      ],
+      "creator": "",
+      "age": 30,
+      "sections": [
+        {
+          "id": "00000000-0000-4000-8000-000000000901",
+          "title": "Profile",
+          "text": "Up before the baker, and last to bed.",
+          "reader": "everyone",
+          "locked": false,
+          "place": null,
+          "shows": null
+        }
+      ],
+      "importance": "standard",
+      "usage": {
+        "enabled": true,
+        "always": false,
+        "words": {
+          "any": [],
+          "also": [],
+          "also_rule": "any",
+          "exact_case": false,
+          "whole_words": false,
+          "patterns": false,
+          "look_back": null
+        },
+        "when_it_fits": false,
+        "when_linked": false,
+        "chance": 100,
+        "order": 100
+      },
+      "place": "auto",
+      "links": [],
+      "spoiler": false,
+      "voice": {
+        "called": "",
+        "openings": [],
+        "examples": "",
+        "talkativeness": 50,
+        "wordiness": "usual",
+        "playable": false,
+        "books": [],
+        "ledger": {
+          "lines": [
+            {
+              "line": {
+                "piece": "Boots"
+              },
+              "now": "worn",
+              "secret": false
+            },
+            {
+              "line": {
+                "piece": "Knife"
+              },
+              "now": "hidden",
+              "secret": true
+            },
+            {
+              "line": "doing",
+              "now": "Sweeping",
+              "secret": false
+            },
+            {
+              "line": {
+                "other": "Letter"
+              },
+              "now": "sewn into the coat",
+              "secret": true
+            }
+          ],
+          "outfits": [
+            {
+              "id": "00000000-0000-4000-8000-000000000902",
+              "name": "Travel",
+              "pieces": [
+                {
+                  "name": "Grey cloak",
+                  "state": "open"
+                }
+              ]
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000903",
+              "name": "Garden",
+              "pieces": [
+                {
+                  "name": "Straw hat",
+                  "state": "worn"
+                }
+              ]
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000904",
+              "name": "Festival",
+              "pieces": [
+                {
+                  "name": "red scarf",
+                  "state": "worn"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "drafted_from_private": false,
+      "drafted_from_outside": false,
+      "for_story": false,
+      "plan": null,
+      "limits": [],
+      "wishes": [],
+      "kept": {}
+    }
+  },
+  {
+    "id": "00000000-0000-4000-8000-000000000905",
+    "collection": "settings",
+    "content": {
+      "about": "keeper",
+      "form": 1,
+      "said": [
+        {
+          "from": "person",
+          "text": "Look at her",
+          "drafts": []
+        },
+        {
+          "from": "assistant",
+          "text": "She keeps an inn.",
+          "drafts": []
+        },
+        {
+          "from": "person",
+          "text": "Give her outfits, another beginning and tags",
+          "drafts": []
+        },
+        {
+          "from": "assistant",
+          "text": "",
+          "drafts": [
+            "draft-1"
+          ]
+        },
+        {
+          "from": "assistant",
+          "text": "Here.",
+          "drafts": []
+        },
+        {
+          "from": "person",
+          "text": "Make Tomas, who mends lamps, with a work outfit",
+          "drafts": []
+        },
+        {
+          "from": "assistant",
+          "text": "",
+          "drafts": [
+            "draft-2"
+          ]
+        },
+        {
+          "from": "assistant",
+          "text": "Done.",
+          "drafts": []
+        }
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": "[Open page: change, ref character-1]\nLook at her"
+        },
+        {
+          "role": "assistant",
+          "content": "She keeps an inn."
+        },
+        {
+          "role": "user",
+          "content": "[Open page: change, ref character-1]\nGive her outfits, another beginning and tags"
+        },
+        {
+          "role": "assistant",
+          "content": "Here."
+        },
+        {
+          "role": "user",
+          "content": "[Open page: change, ref character-1]\nMake Tomas, who mends lamps, with a work outfit"
+        },
+        {
+          "role": "assistant",
+          "content": "Here.\n\nDone.\n\nDone."
+        }
+      ],
+      "drafts": [
+        {
+          "ref": "draft-1",
+          "collection": "character",
+          "ofAges": false,
+          "exists": true,
+          "careful": false,
+          "marked": false,
+          "borrowed": false,
+          "book": null,
+          "picked": false,
+          "comesIn": false,
+          "isSettled": false,
+          "isTemplate": false,
+          "kind": null,
+          "id": "00000000-0000-4000-8000-000000000900",
+          "start": null,
+          "only": null,
+          "home": null,
+          "goes": null,
+          "joined": null,
+          "readBy": null,
+          "apartFrom": null,
+          "fields": [
+            {
+              "what": "outfit",
+              "title": "Travel",
+              "text": "Grey cloak, wet boots (off)",
+              "home": "00000000-0000-4000-8000-000000000902",
+              "before": "Grey cloak (open)",
+              "id": "00000000-0000-4000-8000-000000000906"
+            },
+            {
+              "what": "outfit",
+              "title": "Garden",
+              "text": "Taken out",
+              "off": true,
+              "home": "00000000-0000-4000-8000-000000000903",
+              "before": "Straw hat",
+              "id": "00000000-0000-4000-8000-000000000907"
+            },
+            {
+              "what": "starts",
+              "title": "Wears",
+              "text": "Boots (torn), knife (hidden, secret)",
+              "before": "Boots, Knife (hidden, secret)",
+              "id": "00000000-0000-4000-8000-000000000908"
+            },
+            {
+              "what": "starts",
+              "title": "Letter",
+              "text": "burnt",
+              "isSecret": true,
+              "known": "Wren and the narrator alone",
+              "before": "sewn into the coat",
+              "id": "00000000-0000-4000-8000-000000000909"
+            },
+            {
+              "what": "starts",
+              "title": "Doing",
+              "text": "Taken out",
+              "off": true,
+              "before": "Sweeping",
+              "id": "00000000-0000-4000-8000-000000000910"
+            },
+            {
+              "what": "says",
+              "title": "",
+              "text": "Few words",
+              "before": "Usual",
+              "id": "00000000-0000-4000-8000-000000000911"
+            },
+            {
+              "what": "speaks_up",
+              "title": "",
+              "text": "20%",
+              "before": "50%",
+              "id": "00000000-0000-4000-8000-000000000912"
+            },
+            {
+              "what": "importance",
+              "title": "",
+              "text": "Critical",
+              "before": "Standard",
+              "id": "00000000-0000-4000-8000-000000000913"
+            },
+            {
+              "what": "tags",
+              "title": "",
+              "text": "inn, bridge",
+              "before": "inn",
+              "id": "00000000-0000-4000-8000-000000000914"
+            }
+          ],
+          "decided": [
+            {
+              "what": "outfit",
+              "title": "Festival",
+              "state": "kept"
+            },
+            {
+              "what": "starts",
+              "title": "Wound",
+              "state": "gone"
+            }
+          ],
+          "line": null,
+          "names": [],
+          "told": [],
+          "awaited": [],
+          "arrived": []
+        },
+        {
+          "ref": "draft-2",
+          "collection": "character",
+          "ofAges": false,
+          "exists": false,
+          "careful": false,
+          "marked": true,
+          "borrowed": false,
+          "book": null,
+          "picked": false,
+          "comesIn": false,
+          "isSettled": false,
+          "isTemplate": false,
+          "kind": "character",
+          "id": "00000000-0000-4000-8000-000000000915",
+          "start": {
+            "id": "00000000-0000-4000-8000-000000000915",
+            "kind": {
+              "built_in": "person"
+            },
+            "name": "",
+            "summary": "",
+            "picture": null,
+            "accent": null,
+            "tags": [],
+            "creator": "",
+            "age": null,
+            "sections": [
+              {
+                "id": "00000000-0000-4000-8000-000000000916",
+                "title": "Profile",
+                "text": "",
+                "reader": "everyone",
+                "locked": false,
+                "place": null,
+                "shows": null
+              },
+              {
+                "id": "00000000-0000-4000-8000-000000000917",
+                "title": "Appearance",
+                "text": "",
+                "reader": "everyone",
+                "locked": false,
+                "place": null,
+                "shows": null
+              },
+              {
+                "id": "00000000-0000-4000-8000-000000000918",
+                "title": "Personality",
+                "text": "",
+                "reader": "character",
+                "locked": false,
+                "place": null,
+                "shows": "hint"
+              },
+              {
+                "id": "00000000-0000-4000-8000-000000000919",
+                "title": "Secrets",
+                "text": "",
+                "reader": "character",
+                "locked": false,
+                "place": null,
+                "shows": null
+              }
+            ],
+            "importance": "standard",
+            "usage": {
+              "enabled": true,
+              "always": false,
+              "words": {
+                "any": [],
+                "also": [],
+                "also_rule": "any",
+                "exact_case": false,
+                "whole_words": false,
+                "patterns": false,
+                "look_back": null
+              },
+              "when_it_fits": false,
+              "when_linked": false,
+              "chance": 100,
+              "order": 100
+            },
+            "place": "auto",
+            "links": [],
+            "spoiler": false,
+            "voice": {
+              "called": "",
+              "openings": [],
+              "examples": "",
+              "talkativeness": 50,
+              "wordiness": "usual",
+              "playable": false,
+              "books": [],
+              "ledger": {
+                "lines": [],
+                "outfits": []
+              }
+            },
+            "drafted_from_private": false,
+            "drafted_from_outside": false,
+            "for_story": false,
+            "plan": null,
+            "limits": [],
+            "wishes": [],
+            "kept": {}
+          },
+          "only": null,
+          "home": null,
+          "goes": null,
+          "joined": null,
+          "readBy": null,
+          "apartFrom": null,
+          "fields": [
+            {
+              "what": "name",
+              "title": "",
+              "text": "Tomas",
+              "before": "",
+              "id": "00000000-0000-4000-8000-000000000920"
+            },
+            {
+              "what": "line",
+              "title": "",
+              "text": "Mends lamps.",
+              "before": "",
+              "id": "00000000-0000-4000-8000-000000000921"
+            },
+            {
+              "what": "age",
+              "title": "",
+              "text": "40",
+              "before": "",
+              "id": "00000000-0000-4000-8000-000000000922"
+            },
+            {
+              "what": "outfit",
+              "title": "Work",
+              "text": "overalls",
+              "before": "",
+              "id": "00000000-0000-4000-8000-000000000923"
+            },
+            {
+              "what": "starts",
+              "title": "Carries",
+              "text": "a lamp",
+              "before": "",
+              "id": "00000000-0000-4000-8000-000000000924"
+            }
+          ],
+          "decided": [],
+          "line": "Mends lamps.",
+          "names": [
+            "Tomas"
+          ],
+          "told": [
+            "00000000-0000-4000-8000-000000000900"
+          ],
+          "awaited": [],
+          "arrived": []
+        }
+      ],
+      "made": 2,
+      "desk": {
+        "refs": [
+          [
+            "character-1",
+            "00000000-0000-4000-8000-000000000900"
+          ]
+        ],
+        "gone": [],
+        "sources": [
+          {
+            "id": "00000000-0000-4000-8000-000000000900",
+            "collection": "character",
+            "name": "Wren"
+          }
+        ],
+        "inside": [],
+        "texts": false,
+        "published": false,
+        "maps": [],
+        "refused": [],
+        "typed": [
+          "Look at her",
+          "Give her outfits, another beginning and tags",
+          "Make Tomas, who mends lamps, with a work outfit"
+        ]
+      },
+      "at": 1798779600000,
+      "id": "00000000-0000-4000-8000-000000000905"
+    }
+  }
+]

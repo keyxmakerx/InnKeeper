@@ -3,6 +3,7 @@ import type { Piece } from "../../protocol/Piece";
 import type { Scene } from "../../protocol/Scene";
 import type { Data, Item } from "../data";
 import { isPlayedWithOthers } from "./level";
+import { whenMade } from "./made";
 import { whatStoriesUse } from "./using";
 
 /** A story or a scene, with what stands in it. */
@@ -21,15 +22,22 @@ export interface Home {
   shared: boolean;
   /** Names of who is in a scene, to tell it from another with the same name. */
   people?: readonly string[];
+  /** When a scene was made. Older ones do not say. */
+  made?: number;
 }
 
 const listed = new Intl.ListFormat("en", { type: "conjunction" });
 /** As many names as fit in one line. */
 const NAMES = 4;
 
-/** Who is in a scene, as “with Vera and Tom”. Empty for a story, or where nobody can say. */
-export function withWhom({ what, people }: Pick<Home, "what" | "people">): string {
+/** Who is in a scene and since when there is one, as “with Vera and Tom, made today at
+ * 14:05”. Empty for a story, or where nobody can say. */
+export function withWhom({ what, people, made }: Pick<Home, "what" | "people" | "made">): string {
   if (what !== "scene" || !people) return "";
+  return [inIt(people), whenMade(made)].filter(Boolean).join(", ");
+}
+
+function inIt(people: readonly string[]): string {
   if (!people.length) return "with nobody in it";
   const more = people.length - NAMES;
   return `with ${listed.format(more > 1 ? [...people.slice(0, NAMES), `${more} more`] : people)}`;
@@ -70,7 +78,7 @@ function sceneHome(item: Item<Scene>, people: ReadonlyMap<string, Item<Piece>>):
   if (item.state !== "open") {
     return { id, name: item.last?.name ?? "", what: "scene", scene: null, uses: new Set(), closed: true, shared: false };
   }
-  const { name, cast, books } = item.content;
+  const { name, cast, books, made } = item.content;
   const uses = new Set([...cast.map(({ piece }) => piece), ...books]);
   let closed = false;
   for (const { piece } of cast) {
@@ -85,7 +93,7 @@ function sceneHome(item: Item<Scene>, people: ReadonlyMap<string, Item<Piece>>):
     if (person.state === "open" && person.content.spoiler) return "somebody hidden";
     return (person.state === "open" ? person.content.name : person.last?.name) || "somebody with no name";
   });
-  return { id, name, what: "scene", scene: null, uses, closed, shared: false, people: names };
+  return { id, name, what: "scene", scene: null, uses, closed, shared: false, people: names, ...(made && { made }) };
 }
 
 /** What a list shows together: a scene with the stories that began from it, or one story. */

@@ -135,7 +135,7 @@ export async function keep(
   let pictures: Omit<CopiedPicture, "id">[] = item.pictures;
   if (play) {
     records.push(
-      ...play.personas.map((one) => ({ id: one.id, collection: "persona" as const, parent: null, content: one })),
+      ...play.personas.map((one) => ({ id: one.id, collection: "persona" as const, parent: null, content: { ...one, made: Date.now() } })),
       { id: play.story.id, collection: "chat", parent: null, content: JSON.parse(saveRoleplay(play.story)) },
       ...play.messages.map((one) => ({
         id: one.id,

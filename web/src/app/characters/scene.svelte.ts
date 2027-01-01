@@ -119,7 +119,7 @@ export class ScenePage extends Editing {
 
   /** Adds someone new. Returns the id. */
   addPerson(name: string, kind: KindRef = { built_in: "person" }): string {
-    const piece = { ...newPiece(kind, this.kinds), name, for_story: true };
+    const piece = { ...newPiece(kind, this.kinds), name, for_story: true, made: Date.now() };
     this.unnamed.add(piece.id);
     this.change("people", [
       [piece.id, { collection: "character", parent: null, content: piece }],

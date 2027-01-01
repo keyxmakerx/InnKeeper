@@ -286,7 +286,7 @@ export const TOOLS: readonly ToolDefinition[] = [
 /** Only offered after the person typed that they want something deleted. */
 export const CLEAR_TOOL: ToolDefinition = tool(
   "clear_out",
-  "Shows the person a card on which they can delete things of theirs. You delete nothing: they look through it and press. Show it at once and ask nothing first, also if they only ask whether you can. Never say that you cannot delete: say that the card is there. For single things give refs, so search before. A story or scene goes only if they say so: whoever is deleted just leaves it, and it stays. If two have one name, `with` says who is in which. For many, or for everything, give a group and no refs, and the app finds them. What belongs to a story or scene comes along by itself.",
+  "Shows the person a card on which they can delete things of theirs. You delete nothing: they look through it and press. Show it at once and ask nothing first, also if they only ask whether you can. Never say that you cannot delete: say that the card is there. For single things give refs, so search before. A story or scene goes only if they say so: whoever is deleted just leaves it, and it stays. If two have one name, `with` says who is in which, and `made` when it was made. For many, or for everything, give a group and no refs, and the app finds them. What belongs to a story or scene comes along by itself.",
   {
     refs: { type: "array", items: TEXT, description: "Of what they want to delete, and of nothing else." },
     group: {
@@ -2752,12 +2752,15 @@ export class Desk {
     };
   }
 
-  /** Two scenes can have one name. Who is in them tells which one somebody wants deleted.
-   * Nobody who is hidden here, and of a scene that the person was asked about only the name,
-   * because the question said no more. */
+  /** Two scenes can have one name. Who is in them tells which one somebody wants deleted,
+   * and so does when they were made, which is said nowhere else. Nobody who is hidden
+   * here, and of a scene that the person was asked about only the name, because the
+   * question said no more. */
   private withPeople(thing: Thing, service: ServiceRef, isHidden: (thing: Thing) => boolean): object {
-    const line = this.lineOf(thing);
-    if (!this.clears || thing.collection !== "scene") return line;
+    if (!this.clears) return this.lineOf(thing);
+    const { made } = thing.content as { made?: number };
+    const line = { ...this.lineOf(thing), ...(made && { made: new Date(made).toLocaleString("sv", { dateStyle: "short", timeStyle: "short" }) }) };
+    if (thing.collection !== "scene") return line;
     const cast = thing.content.cast.flatMap(({ piece }) => this.options.things.get(piece) ?? []);
     const people = this.named(cast.filter((one) => !isHidden(one)).map(({ id }) => id), service) as { name: string }[];
     return people.length ? { ...line, with: people.map(({ name }) => name) } : line;

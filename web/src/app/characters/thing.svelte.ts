@@ -120,13 +120,14 @@ export const newPlayed = () => newPersona("New person", "");
 const withoutIds = (content: Piece | Book) => ({
   ...content,
   id: "",
+  made: 0,
   ...("sections" in content ? { sections: content.sections.map((one) => ({ ...one, id: "" })) } : {}),
 });
 
 /** Somebody new for the collection, or a new lorebook. */
 export function newThing(what: "character" | "lorebook"): NewRecord {
   if (what === "character") {
-    const content = { ...newPiece({ built_in: "person" }, []), name: "New person" };
+    const content = { ...newPiece({ built_in: "person" }, []), name: "New person", made: Date.now() };
     return { id: content.id, collection: what, parent: null, content };
   }
   const content: Book = { ...emptyBook(), name: "New lorebook" };

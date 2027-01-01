@@ -86,6 +86,7 @@ function readCard(bytes: Uint8Array): Brought | undefined {
   }
   const { piece, book } = characterFromCard(card, true);
   if (!piece.name.trim()) piece.name = "No name";
+  piece.made = Date.now();
   checkPiece(piece);
   if (book) check(book);
   return {

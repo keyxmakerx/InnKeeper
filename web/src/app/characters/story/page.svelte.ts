@@ -733,7 +733,7 @@ export class StoryPage extends Editing {
 
   /** Adds someone new, who is on stage. Returns the id. */
   addPerson(name: string, kind: KindRef = { built_in: "person" }): string {
-    const piece = { ...newPiece(kind, this.kinds), name, for_story: true };
+    const piece = { ...newPiece(kind, this.kinds), name, for_story: true, made: Date.now() };
     const cast = [onStage(piece.id), ...this.story!.cast];
     this.made.add(piece.id);
     this.joined.add(piece.id);
