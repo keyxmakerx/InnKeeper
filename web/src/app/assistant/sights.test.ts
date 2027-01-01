@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { newPiece, openScene } from "../../engine";
 import { firstMap } from "../../engine/map";
 import type { Piece } from "../../protocol/Piece";
@@ -13,6 +13,7 @@ import type { Screen } from "../shell/address";
 import { saidOfAll } from "./missing";
 import { PretendAi } from "./pretendAi";
 import { Talk } from "./talk.svelte";
+import { Things } from "./things";
 import { answerOf, modelsOf } from "./testing";
 
 loadVault();
@@ -225,4 +226,21 @@ test("a page that is open asks only for itself", async () => {
   expect(await names()).toEqual([]);
   show({ name: "write", story: story.id });
   expect(await names()).toEqual(["Old Harbour"]);
+});
+
+test("where others play, a place is described without what was played", async () => {
+  const { names, show, story } = await inn(["Old Harbour"], [], "Gulls scream.");
+  const shared = vi.spyOn(Things.prototype, "isShared").mockImplementation(({ id }) => id === story.id);
+  try {
+    expect(await names()).toEqual([]);
+    show({ name: "map", story: story.id });
+    expect(await names()).toEqual(["Old Harbour"]);
+    ai.moves = [describes("Old Harbour"), "Done."];
+    await fill();
+    expect(ai.sent).toContain("Places without a page: “Old Harbour”");
+    expect(ai.sent).not.toContain("Gulls scream.");
+    expect(answerOf(talk).drafts.map(({ title }) => title)).toEqual(["Old Harbour"]);
+  } finally {
+    shared.mockRestore();
+  }
 });

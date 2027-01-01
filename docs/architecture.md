@@ -2368,7 +2368,8 @@ same assistant with the open card in view.
     what was named last. A spoiler is never named, a page with any text for anybody counts as
     filled, and rooms that the story named with their house are left out. It is not offered
     while others play, except to the host on the map itself. "Fill in" sends what any request
-    about that map sends, and with it the newest messages; the answer becomes a draft of a
+    about that map sends, and with it the newest messages, unless others play in the story
+    too; the answer becomes a draft of a
     page, which takes the place of the name where it lies (`Draft.place`). "Leave empty" is
     `left_empty` on a page, and for a mere name `plain_left` on the first map. That list goes
     into no published or shared map, no model is told of it, and a name that the story took

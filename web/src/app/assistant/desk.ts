@@ -1431,7 +1431,9 @@ export class Desk {
     const circle = isPlace(now) ? await circleOf(things, now) : undefined;
     const isOwnText = isPlace(now) && (await isOurs(now.content));
     // “Draw the school as in the story” means what was played, too.
-    const told = now?.collection === "chat" && (toFill || meansStory(this.words)) ? await this.toldForMap(now) : "";
+    // What is written about a place goes to whoever plays there too. They may not know all of it.
+    const goesAlong = toFill ? !this.isPlayedByOthers(story.id) : meansStory(this.words);
+    const told = now?.collection === "chat" && goesAlong ? await this.toldForMap(now) : "";
     if (told === undefined || (isPlace(now) && this.placesKeptFrom(now, service).length)) return undefined;
     // Before the last look at what is open, or that could change once more until it is told.
     await this.lookAtMap(story.id);
