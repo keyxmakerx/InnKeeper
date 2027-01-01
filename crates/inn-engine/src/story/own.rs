@@ -669,6 +669,7 @@ fn joined(roleplay: &SavedRoleplay, is: &dyn Fn(Uuid) -> Uuid) -> SavedRoleplay 
         one.whose = is(one.whose);
         kept.insert((one.whose, one.line.clone()))
     });
+    rename_all(&mut roleplay.clothes_left, is);
     for opening in &mut roleplay.openings {
         opening.speaker = opening.speaker.map(is);
         rename_all(&mut opening.stage, is);

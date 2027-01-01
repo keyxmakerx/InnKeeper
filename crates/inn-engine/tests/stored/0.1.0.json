@@ -1102,6 +1102,9 @@
    "skip_dull": false,
    "traits": true,
    "moods": false,
+   "clothes_left": [
+    "00000000-0000-4000-8000-000000000005"
+   ],
    "colours": {
     "room": 265,
     "light": 75,

@@ -276,6 +276,7 @@ pub(crate) fn scene_of(story: &SavedRoleplay) -> Scene {
         skip_dull: _,
         traits: _,
         moods: _,
+        clothes_left: _,
         colours: _,
         // It can show places that the receiver does not get.
         map: _,
@@ -699,6 +700,7 @@ fn copy_play(
         skip_dull: None,
         traits: None,
         moods: None,
+        clothes_left: Vec::new(),
         colours: None,
         narrator: scene.narrator.clone(),
         narrator_voice: VoiceSettings::default(),
@@ -948,6 +950,7 @@ mod tests {
             skip_dull: None,
             traits: None,
             moods: None,
+            clothes_left: Vec::new(),
             colours: Some(StoryColours {
                 room: 265,
                 light: 75,

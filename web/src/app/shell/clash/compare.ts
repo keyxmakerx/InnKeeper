@@ -70,6 +70,9 @@ function within(few: unknown, all: unknown): boolean {
 
 /** Nobody sees them, or minds which of the two it is, so nobody is asked. What is here stays. */
 const UNSEEN = new Set(["seed", "seen", "written", "made"]);
+/** What the person wants to stay empty. A device that has none of it has no such field, and
+ * nobody is asked about it. With so many at most, or the story would not open any more. */
+const LEFT_EMPTY: Readonly<Record<string, number>> = { left_empty: 8, clothes_left: 100 };
 /** The same, of a story's own version of a piece. Deeper inside, the words mean more. */
 const UNSEEN_OF_OWN = new Set(["change", "turn", "original"]);
 
@@ -211,6 +214,16 @@ function fields(
     if (name === "reader" && path[0] === "gone") {
       joined[name] = narrower(mine, theirs);
       continue;
+    }
+    const most = LEFT_EMPTY[name];
+    if (most !== undefined && !same(mine, theirs)) {
+      const [one, two, before] = [mine ?? [], theirs ?? [], was?.[name] ?? []];
+      const left = [one, two, before].every(Array.isArray) ? lists(found, [...path, name], before as unknown[], one as unknown[], two as unknown[]) : undefined;
+      if (left) {
+        // An empty one is never stored.
+        if (left.length) joined[name] = left.slice(-most);
+        continue;
+      }
     }
     const narrows = GUARDS[name];
     const isNew = was && was[name] === undefined && (mine === undefined || theirs === undefined);

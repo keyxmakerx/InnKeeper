@@ -74,6 +74,24 @@ function clothesIn(text: string): Garment[] | undefined {
   return !all.length || all.length > MOST_PIECES || all.some(isBad) ? undefined : all;
 }
 
+/** What somebody new has on, made to fit: no AI is asked again because of a long word. Empty if
+ * nothing of it is a garment. */
+export function dressedIn(text: string): string {
+  if (/^\W*(?:none|nothing|n\/?a|unknown)\b[^,;]*$/i.test(text)) return "";
+  if (clothesIn(text) && !/(?:^|,)\s*no /i.test(text)) return text;
+  const fitting = text.split(/[,;\n](?![^()]*\))/u).map(oneLine).flatMap((part) => {
+    const isLong = [...part].length > longestName && !part.includes("(");
+    // “A scarf tied over her hair”, and then “an apron over a shirt”.
+    const all = isLong ? part.replace(/ (?:with|that|which|tied|from|of|in|at|on) .*$/i, "").split(/ (?:over|under|and|beneath) /i) : [part];
+    return all.flatMap((one) => {
+      const name = one.replace(/^(?:and|an?|the|his|her|their) /i, "");
+      // “No hat” is nothing to wear.
+      return /^no /i.test(name) ? [] : (clothesIn(name) ?? []);
+    });
+  });
+  return clothesText(fitting.filter(({ name }, at) => fitting.findIndex((one) => isSameName(one.name, name)) === at).slice(0, MOST_PIECES));
+}
+
 const NUMBER = /^(\d{1,4})\s*(?:of|\/)\s*(\d{1,4})$/;
 /** Words, or a number with a most, such as 30 of 50. Built-in lines hold only words. */
 function valueIn(title: string, text: string): LedgerValue | undefined {

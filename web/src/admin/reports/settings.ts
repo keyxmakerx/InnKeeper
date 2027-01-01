@@ -20,7 +20,7 @@ export const FIELDS = new Set(
   outline part points shapes size solid solids sown spots stairs tall theme thick thing
   things to top turn upright wall ways wide width within word grid
   by covered drafted_from_outside drafted_from_private entry firmness for_story hints kept ledger level limits line
-  at_time clock hour minute left_empty
+  at_time clock hour minute left_empty clothes_left
   lines locked now on other outfits revision revisions secret shows state wishes
   `.match(/\w+/g),
 );

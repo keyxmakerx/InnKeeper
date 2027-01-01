@@ -5,8 +5,10 @@ import { wholeText } from "../characters/whole";
 import { isStated, textsOf } from "./ages";
 import type { Wanted } from "./drafts.svelte";
 
+/** What can be missing. Clothes are those in the Ledger of the open story, right now. */
+export type Part = EmptyPart | "clothes";
 export interface Gap {
-  part: EmptyPart;
+  part: Part;
   /** What the section is called there, or would be. Empty for what is no section. */
   title: string;
 }
@@ -63,7 +65,7 @@ export function gapsOf({ summary, age, sections, voice, left_empty: left = [] }:
     ...(voice && !voice.examples.trim() ? [{ part: "examples" as const, title: "" }] : []),
     ...(age === null ? [{ part: "age" as const, title: "" }] : []),
   ];
-  return all.filter(({ part }) => !left.includes(part));
+  return all.filter(({ part }) => part === "clothes" || !left.includes(part));
 }
 
 export const isBare = ({ summary, sections, voice, age }: Piece): boolean =>
@@ -73,28 +75,43 @@ export const isBare = ({ summary, sections, voice, age }: Piece): boolean =>
 export const filledBy = ({ what, title }: { what: string; title: string }): EmptyPart | undefined =>
   what === "section" ? partOf(title) : what === "line" || what === "age" || what === "examples" ? what : undefined;
 
-const NAMES: Partial<Record<EmptyPart, string>> = { line: "line under the name", age: "age", examples: "example lines" };
+const NAMES: Partial<Record<Part, string>> = {
+  clothes: "clothes in the Ledger",
+  line: "line under the name",
+  age: "age",
+  examples: "example lines",
+};
 const nameOf = ({ part, title }: Gap): string => NAMES[part] ?? title;
 
 /** For the person: “Tim has no Appearance and no age yet.” */
-export function saidOf({ name, gaps, isBare }: Missing): string {
-  const who = name.trim() || "Somebody without a name";
-  if (isBare) return `${who} has only a name so far.`;
+export const saidOf = (one: Missing): string => `${whoIs(one)} has ${lacksOf(one)}.`;
+
+/** Whoever lacks the same is said together. */
+export function saidOfAll(all: readonly Missing[]): string {
+  const same = new Map<string, Missing[]>();
+  for (const one of all) same.set(lacksOf(one), [...(same.get(lacksOf(one)) ?? []), one]);
+  const said = [...same].map(([lacks, those]) => `${new Intl.ListFormat("en").format(those.map(whoIs))} ${those.length > 1 ? "have" : "has"} ${lacks}.`);
+  return said.join(" ");
+}
+
+const whoIs = ({ name }: Missing) => name.trim() || "Somebody without a name";
+function lacksOf({ gaps, isBare }: Missing): string {
+  if (isBare) return "only a name so far";
   const named = gaps.slice(0, MOST_NAMED).map((one) => `no ${nameOf(one)}`);
   const more = gaps.length - named.length;
-  return `${who} has ${new Intl.ListFormat("en").format([...named, ...(more ? [`${more} more empty ${more === 1 ? "part" : "parts"}`] : [])])}${more ? "" : " yet"}.`;
+  return `${new Intl.ListFormat("en").format([...named, ...(more ? [`${more} more empty ${more === 1 ? "part" : "parts"}`] : [])])}${more ? "" : " yet"}`;
 }
 
 /** For the AI, by the names that its tool has for them. */
 export const toFill = (gaps: readonly Gap[]): string =>
-  gaps.map(({ part, title }) => (part === "line" || part === "age" || part === "examples" ? part : `section “${title}”`)).join(", ");
+  gaps.filter(({ part }) => part !== "clothes").map(({ part, title }) => (part === "line" || part === "age" || part === "examples" ? part : `section “${title}”`)).join(", ");
 
 export const NO_AGE = "No age stands there, and a guess would be wrong. Ask the person how old they are.";
 
 /** Of what the AI wrote, only what fills one of these parts, if it is empty now. */
-export function onlyMissing(wanted: Wanted, now: Piece, asked: readonly EmptyPart[]): { fitting: Wanted; problems: string[] } {
+export function onlyMissing(wanted: Wanted, now: Piece, asked: readonly Part[]): { fitting: Wanted; problems: string[] } {
   const gaps = gapsOf(now).filter(({ part }) => asked.includes(part));
-  const may = (part: EmptyPart) => gaps.some((one) => one.part === part);
+  const may = (part: Part) => gaps.some((one) => one.part === part);
   const isGuess = may("age") && !!wanted.age?.trim() && !isStated(Number(wanted.age), textsOf(now, true));
   return {
     problems: isGuess ? [NO_AGE] : [],
