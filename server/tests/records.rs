@@ -750,17 +750,19 @@ async fn lore_belongs_to_a_lorebook_and_goes_with_it() {
 }
 
 #[tokio::test]
-async fn a_map_belongs_to_a_story_and_goes_with_it() {
+async fn a_map_belongs_to_a_story_or_a_scene_and_goes_with_it() {
     let (inn, app, _) = two_users().await;
     let record = |collection, id| RecordWrite {
         collection,
         ..write(id, 0, 1)
     };
-    let [story, book, map] = [(); 3].map(|()| Uuid::new_v4());
+    let [story, scene, book, map, its_map] = [(); 5].map(|()| Uuid::new_v4());
     let new = vec![
         record(Collection::Chat, story),
+        record(Collection::Scene, scene),
         record(Collection::Lorebook, book),
         below(story, record(Collection::Map, map)),
+        below(scene, record(Collection::Map, its_map)),
     ];
     batch(&app, new).await.unwrap();
     let another = || record(Collection::Map, Uuid::new_v4());
@@ -768,15 +770,20 @@ async fn a_map_belongs_to_a_story_and_goes_with_it() {
         let refused = batch(&app, vec![misplaced]).await;
         assert_eq!(refused, Err(ErrorCode::BadRequest));
     }
-    let put = picture(&app, "PUT", Uuid::new_v4(), map, sealed(1)).await;
-    assert_eq!(put.status(), 204);
+    for map in [map, its_map] {
+        let put = picture(&app, "PUT", Uuid::new_v4(), map, sealed(1)).await;
+        assert_eq!(put.status(), 204);
+    }
 
-    let gone = RecordWrite {
+    let gone = |collection, id| RecordWrite {
         base_version: 1,
         blob: None,
-        ..record(Collection::Chat, story)
+        ..record(collection, id)
     };
-    batch(&app, vec![gone]).await.unwrap();
+    let both = [(Collection::Chat, story), (Collection::Scene, scene)];
+    batch(&app, both.map(|(kind, id)| gone(kind, id)).to_vec())
+        .await
+        .unwrap();
     let left: (i64, i64) = sqlx::query_as(
         "SELECT (SELECT count(*) FROM records WHERE blob IS NOT NULL), \
          (SELECT count(*) FROM blobs)",
