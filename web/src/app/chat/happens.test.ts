@@ -8,7 +8,7 @@ import type { Plan } from "../../protocol/Plan";
 import { planned } from "../assistant/events";
 import { initSync } from "../../wasm/inn_wasm";
 import Events from "./Events.svelte";
-import { addEvents, calledFor, todayIn, whatHappened } from "./happens";
+import { addEvents, calledFor, plannedIn, todayIn, whatHappened } from "./happens";
 import { playInn } from "./testing";
 
 beforeAll(() => {
@@ -107,6 +107,7 @@ test("the page begins and ends an event by hand, and keeps a surprise", async ()
   const inn = await withEvent([], [], { spoiler: true });
   const target = document.createElement("div");
   document.body.append(target);
+  const before = plannedIn(inn.story);
   const page = mount(Events, { target, props: { playing: inn.playing } });
   const press = async (label: string) => {
     flushSync();
@@ -127,6 +128,8 @@ test("the page begins and ends an event by hand, and keeps a surprise", async ()
     await press("It ends");
     expect(target.textContent).toContain(`Over: ${OVER}`);
     expect(steps(inn).at(-1)).toEqual(["started", { ended: { outcome: THAW.outcome } }]);
+    // Only what can still come counts as planned.
+    expect(plannedIn(inn.story)).toBe(before - 1);
   } finally {
     await unmount(page);
     target.remove();

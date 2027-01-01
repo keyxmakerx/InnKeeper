@@ -4,6 +4,7 @@ import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { ServiceRef } from "../../protocol/ServiceRef";
 import type { ToolCall } from "../../protocol/ToolCall";
 import type { ToolDefinition } from "../../protocol/ToolDefinition";
+import { importances } from "../../ui/importance";
 import { sameService } from "../ai";
 import { traitLines } from "../characters/whole";
 import { LibraryError } from "../library/api";
@@ -36,9 +37,10 @@ import type { Voicings } from "./voicing.svelte";
 import { givenAway, leftOver, isForAll, isSameTitle, sayYou, tellSecrets, tidy, usualSections } from "./tidy";
 import { ASKS_NOTHING, asksFor, type AsksFor, goesOn, picks, LEVEL_NAMES, LEVELS, LONGEST_NOTE } from "./ownwords";
 import { traitIn } from "./traits";
+import { besideForAi, besideIn, isAboutBeside } from "./beside";
 import { type Adds, onlyAdded } from "./more";
 import { lackingIn, meansOther, withoutPeople } from "./whole";
-import { exceptIn, givesNickname, goesOnClearing, inBrackets, isLeftAlone, isNamedIn, isNobody, nicknameIn, isPlayer, isRole, looksWide, noesIn, points, saysAll, wantsCleared, wantsNew, wantsSeveral, withoutNames } from "./words";
+import { exceptIn, givesNickname, goesOnClearing, howMany, inBrackets, isForScene, isLeftAlone, isNamedIn, isNobody, isPlayer, isRole, looksWide, meansStory, meansThem, nicknameIn, noesIn, points, saysAll, saysHome, saysMany, saysOneHome, staysOutOfScene, wantsCleared, wantsNew, wantsSeveral, withoutNames } from "./words";
 import {
   kindForAi,
   lineForAi,
@@ -142,6 +144,10 @@ const GROUPS: Record<string, readonly ThingKind[]> = { everything: KINDS.any!, .
 
 /** Tools that look at what is there. */
 const LOOKING: readonly string[] = ["search", "library", "read"];
+/** Beside the open page, when they want something new while a story is open. */
+const FROM_STORY = ". If their wish means somebody or something from this story, read the story first and draft from what it says";
+/** Letters of a story that go along with a wish for its map. */
+const FOR_MAP = { messages: 6_000, remembered: 2_000 };
 
 const LIBRARY_KINDS = ["character", "lorebook", "scene", "map"] as const;
 
@@ -277,7 +283,7 @@ export const TOOLS: readonly ToolDefinition[] = [
 /** Only offered after the person typed that they want something deleted. */
 export const CLEAR_TOOL: ToolDefinition = tool(
   "clear_out",
-  "Shows the person a card on which they can delete things of theirs. You delete nothing: they look through it and press. Show it at once and ask nothing first, also if they only ask whether you can. Never say that you cannot delete: say that the card is there. For single things give refs, so search before. For many, or for everything, give a group and no refs, and the app finds them. What belongs to a story or scene comes along by itself.",
+  "Shows the person a card on which they can delete things of theirs. You delete nothing: they look through it and press. Show it at once and ask nothing first, also if they only ask whether you can. Never say that you cannot delete: say that the card is there. For single things give refs, so search before. A story or scene goes only if they say so: whoever is deleted just leaves it, and it stays. If two have one name, `with` says who is in which, and `made` when it was made. For many, or for everything, give a group and no refs, and the app finds them. What belongs to a story or scene comes along by itself.",
   {
     refs: { type: "array", items: TEXT, description: "Of what they want to delete, and of nothing else." },
     group: {
@@ -389,6 +395,47 @@ export const AGE_TOOL: ToolDefinition = tool(
   [],
 );
 
+const BESIDE_PARTS = {
+  outfits: {
+    type: "array",
+    description: "Clothes under a name, to put on in any story.",
+    items: {
+      type: "object",
+      properties: { name: TEXT, wears: { type: "string", description: "All of it, such as grey cloak, boots (open), gloves (off)." }, remove: { type: "boolean" } },
+      required: ["name"],
+    },
+  },
+  starts: {
+    type: "array",
+    description: "What is true of them when a story begins.",
+    items: {
+      type: "object",
+      properties: {
+        line: { type: "string", description: "wears, doing, feeling (a mood in a word or two), carries, wound, or any other name." },
+        now: { type: "string", description: "In a few words. After wears all their clothes, such as grey cloak, wet boots, belt knife (hidden, secret)." },
+        secret: { type: "boolean", description: "Only they and the narrator know it." },
+        remove: { type: "boolean" },
+      },
+      required: ["line"],
+    },
+  },
+};
+
+/** Only offered once a character is in play. */
+export const MORE_TOOL: ToolDefinition = tool(
+  "more_of_them",
+  "What a character or persona has beside their sections: outfits, how they begin each new story, how much they say, how important they are, and tags. A wish about one of these belongs here, and never in a section such as Appearance or Background. Read them first, and give only what changes. The person sees a draft and keeps or throws away each part.",
+  {
+    ref: { type: "string", description: "Of the character or persona, or of your draft of one." },
+    ...BESIDE_PARTS,
+    says: { type: "string", enum: ["few_words", "usual", "talkative"] },
+    speaks_up: { type: "integer", description: "How often they speak up unasked, 0 to 100." },
+    importance: { type: "string", enum: [...importances] },
+    tags: { type: "array", items: TEXT, description: "All of them, also those that stay." },
+  },
+  ["ref"],
+);
+
 /** Only offered when the person's own words ask about such a text. */
 export const TELLS_TOOL: ToolDefinition = tool(
   "own_words",
@@ -406,6 +453,14 @@ const withNicknames = (one: ToolDefinition): ToolDefinition => {
   if (one.name !== "draft") return one;
   const { properties, ...rest } = one.parameters as { properties: object };
   return { ...one, parameters: { ...rest, properties: { ...properties, nicknames: { type: "array", items: TEXT, description: NICKNAMES } } } } as ToolDefinition;
+};
+
+/** Somebody new has these from the start if the person's words speak of them. Their draft is the
+ * whole answer, so nothing would come after it. */
+const withOutfits = (one: ToolDefinition): ToolDefinition => {
+  if (one.name !== "draft") return one;
+  const { properties, ...rest } = one.parameters as { properties: object };
+  return { ...one, parameters: { ...rest, properties: { ...properties, ...BESIDE_PARTS } } } as ToolDefinition;
 };
 
 const problem = (text: string) => ({ problem: text });
@@ -499,6 +554,8 @@ export class Desk {
   makesNew = false;
   /** Drafted before the person wrote last. */
   private older: ReadonlySet<Draft> = new Set();
+  /** The new people of the last answer that had some, for “a scene with them”. */
+  private lastMade: readonly Draft[] = [];
   /** They asked for something new, and no draft was begun since. */
   awaitsDraft = false;
   /** All that they wrote in this conversation. */
@@ -602,7 +659,7 @@ export class Desk {
       return [];
     });
     if (asked.length > MOST_CLEARED) problems.push(`Only the first ${MOST_CLEARED} are on the card.`);
-    const named = new Map(found.map((one): [string, Named] => [one.id, { id: one.id, kind: things.kindOf(one) }]));
+    const named = new Map(this.withNamesakes(found, isHidden).map((one): [string, Named] => [one.id, one]));
     let isGroup = false;
     let stays: readonly string[] = [];
     if (typeof group === "object" && group !== null && !(asked.length && isEverything(group as Record<string, unknown>))) {
@@ -621,9 +678,11 @@ export class Desk {
         // Who asks for everything means what they keep in Yours too. The AI's word alone is not enough.
         const isAll = isEverything(group as Record<string, unknown>) && saysAll(this.wish);
         const isHome = ({ collection }: Thing) => collection === "chat" || collection === "scene";
+        // They wrote “my new scene”, and the AI asks for all scenes.
+        const isOne = saysOneHome(this.wish) && inGroup.filter(isHome).length > 1;
         // Stories and scenes first, as they bring along what belongs to them.
         for (const one of [...inGroup.filter(isHome), ...inGroup.filter((one) => !isHome(one))]) {
-          if (!named.has(one.id) && !stays.includes(one.id)) named.set(one.id, { id: one.id, kind: things.kindOf(one), ...(!isAll && isTemplate(one, things) ? { apart: true } : {}) });
+          if (!named.has(one.id) && !stays.includes(one.id)) named.set(one.id, { id: one.id, kind: things.kindOf(one), ...(!isAll && isTemplate(one, things) ? { apart: true } : {}), ...(isOne && isHome(one) ? { unsure: true } : {}) });
         }
       }
     }
@@ -636,6 +695,30 @@ export class Desk {
     if (!card) return { problem: ["No card was shown.", ...problems].join(" ") };
     this.clearing = card;
     return { note: "The person sees the card and decides. Nothing is deleted yet.", ...(problems.length ? { problems } : {}) };
+  }
+
+  /**
+   * The AI names single things, and may take the wrong one, or two where one is meant. So
+   * the card also holds whatever else has the same name, and nothing starts ticked that
+   * could be mistaken for another, unless the person's own words speak of several.
+   */
+  private withNamesakes(found: readonly Thing[], isHidden: (thing: Thing) => boolean): Named[] {
+    const { things } = this.options;
+    if (saysMany(this.wish)) return found.map((one) => ({ id: one.id, kind: things.kindOf(one) }));
+    const isHome = ({ collection }: Thing) => collection === "chat" || collection === "scene";
+    const isTwin = (one: Thing, other: Thing) => one.id !== other.id && one.collection === other.collection && plain(one.name.trim()) === plain(other.name.trim());
+    const mayShow = (one: Thing) => !isHidden(one) && !this.isSpoiler(one) && !things.isShared(one);
+    const names = new Map<string, Named>();
+    for (const one of found) {
+      const twins = one.collection === "lore" ? [] : things.list().filter((other) => isTwin(one, other) && mayShow(other));
+      const isMeant = !isHome(one) || isNamedIn(one.name, this.wish);
+      const hasOthers = found.some((other) => other.id !== one.id && other.collection === one.collection);
+      // Somebody should go, and the AI adds a scene that nobody spoke of.
+      const isAdded = !saysHome(this.wish) && found.some((other) => !isHome(other));
+      const unsure = twins.length > 0 || (!isMeant && (hasOthers || isAdded));
+      for (const it of [one, ...twins]) names.set(it.id, { id: it.id, kind: things.kindOf(it), ...(unsure ? { unsure } : {}) });
+    }
+    return [...names.values()];
   }
 
   /** What a group stands for. The app looks it up, and the AI is told none of the names. */
@@ -771,6 +854,8 @@ export class Desk {
     const { things } = this.options;
     const theirs = things.of("character").flatMap((one) => (this.isSpoiler(one) ? [] : [one.name]));
     const isNew = wantsNew(withoutNames(words, drafted), theirs);
+    const made = this.options.drafts.all.filter((one) => one.kind === "character" && one.isNew && !this.older.has(one));
+    if (made.length) this.lastMade = made;
     this.older = new Set(this.options.drafts.all);
     this.makesNew = isNew || (this.makesNew && !points(words) && !words.includes("?"));
     this.awaitsDraft = isNew || (this.awaitsDraft && this.makesNew);
@@ -943,7 +1028,7 @@ export class Desk {
     const { entry } = opener;
     const open = entry && entry !== id ? refOf(entry) : undefined;
     const isScene = things.get(id)?.collection === "scene" && /\bmaps?\b/i.test(this.words);
-    return `Open page: ${screen.name}${ref ? `, ref ${ref}` : ""}${open ? `, open on it: ref ${open}` : ""}${isScene ? NO_MAP_YET : ""}`;
+    return `Open page: ${screen.name}${ref ? `, ref ${ref}` : ""}${open ? `, open on it: ref ${open}` : ""}${isScene ? NO_MAP_YET : ""}${ref && this.home !== undefined && this.makesNew ? FROM_STORY : ""}`;
   }
 
   /**
@@ -1166,7 +1251,7 @@ export class Desk {
   }
 
   private pick(name: string, wanted: Record<string, unknown>, service: ServiceRef) {
-    if (this.makesNew && !this.clears && LOOKING.includes(name)) return problem("The person wants something new. Draft it now from their words.");
+    if (this.makesNew && !this.clears && LOOKING.includes(name) && !(name === "read" && this.isOpenHere(wanted.ref))) return problem("The person wants something new. Draft it now from their words.");
     switch (name) {
       case "search":
         return this.search(wanted, service);
@@ -1186,6 +1271,8 @@ export class Desk {
         return this.map(wanted, service);
       case "correct":
         return this.correct(wanted, service);
+      case "more_of_them":
+        return this.moreOfThem(wanted, service);
       case "voice":
         return this.voice(wanted, service);
       case "ages":
@@ -1199,6 +1286,14 @@ export class Desk {
     }
   }
 
+  /** The open story, or somebody in it: read also for something new. */
+  private isOpenHere(ref: unknown): boolean {
+    const { home } = this;
+    const id = typeof ref === "string" ? this.refs.get(ref) : undefined;
+    const thing = id === undefined ? undefined : this.options.things.get(id);
+    return home !== undefined && !!thing && (id === home || this.options.things.isUsedIn(thing, home));
+  }
+
   /** They wrote what somebody is called, in one of their last messages. */
   get givesNickname(): boolean {
     return this.messages.slice(-3).some(givesNickname);
@@ -1208,14 +1303,41 @@ export class Desk {
   get tools(): readonly ToolDefinition[] {
     const story = this.home !== undefined && this.options.things.get(this.home);
     return [
-      ...TOOLS.filter(({ name }) => !this.makesNew || this.clears || !LOOKING.includes(name)).map((one) => (this.givesNickname ? withNicknames(one) : one)),
+      ...TOOLS.filter(({ name }) => !this.makesNew || this.clears || !LOOKING.includes(name) || (story && name === "read")).map((one) => (this.givesNickname ? withNicknames(one) : one))
+        .map((one) => (isAboutBeside(this.words) && (this.makesNew || !this.hasSomebody) ? withOutfits(one) : one)),
       ...(this.clears ? [CLEAR_TOOL] : []),
       ...(this.options.map()?.canChange ? [MAP_TOOL] : []),
       ...(story ? [CORRECT_TOOL] : []),
+      ...(this.hasSomebody ? [MORE_TOOL] : []),
       ...(this.options.voicings.source ? [VOICE_TOOL] : []),
       ...(this.mayLackAges ? [AGE_TOOL] : []),
       ...(this.asksOf.any ? [TELLS_TOOL] : []),
     ];
+  }
+
+  /** Whether a character is in play: on the open page, found, read or drafted. That
+   * the person wrote a name is not enough: the tool would tell that they have somebody of it. */
+  private get hasSomebody(): boolean {
+    const { things, drafts } = this.options;
+    const isOne = (thing: Thing | undefined) => !!thing && !this.isSpoiler(thing) && isPerson(thing);
+    return (
+      // Also where everybody is hidden, or it would tell that.
+      !!this.placeOn(this.screen) ||
+      drafts.all.some(({ collection }) => collection === "character" || collection === "persona") ||
+      [...this.sources.values()].some(isOne) ||
+      [...this.inFront].some((id) => isOne(things.get(id)))
+    );
+  }
+
+  /** Drafts what stands beside the texts of somebody. The rules are those of every draft. */
+  private moreOfThem(wanted: Record<string, unknown>, service: ServiceRef): Promise<object> | object {
+    const { things, drafts } = this.options;
+    const said = textIn(wanted.ref)?.trim() ?? "";
+    if (!besideIn(wanted).length) return notDrafted("Say what to change, each part with its text.");
+    const known = this.refs.has(said) || drafts.byRef(said) ? undefined : things.get(this.called(said) ?? "");
+    const ref = known ? this.refOf(known) : (drafts.byRef(said) ?? drafts.named("character", said) ?? drafts.named("persona", said))?.ref ?? said;
+    const { outfits, starts, says, speaks_up, importance, tags } = wanted;
+    return this.draft({ ref, outfits, starts, says, speaks_up, importance, tags }, service);
   }
 
   // The map
@@ -1254,6 +1376,9 @@ export class Desk {
     await things.ready();
     const now = things.get(story.id);
     const isOwnText = now?.collection === "chat" && (await isOurs(now.content));
+    // “Draw the school as in the story” means what was played, too.
+    const told = now?.collection === "chat" && meansStory(this.words) ? await this.toldForMap(now) : "";
+    if (told === undefined) return undefined;
     // Before the last look at what is open, or that could change once more until it is told.
     await this.lookAtMap(story.id);
     const open = map();
@@ -1261,7 +1386,7 @@ export class Desk {
     if (!now || !this.mayGoTo(now, service) || open?.of !== story.id || !open.canChange || open.unsure) return undefined;
     const scene = now.collection === "chat" ? whereItPlays(now.content) : "";
     // The text goes along here, and not only a name.
-    const isMarked = scene !== "" && isFromOthers(now.content);
+    const isMarked = (scene !== "" && isFromOthers(now.content)) || (told !== "" && things.isFromOutside(now));
     if (isOwnText && !isMarked) this.sources.set(now.id, now);
     else this.take(now, true);
     this.hold(isMarked);
@@ -1271,7 +1396,22 @@ export class Desk {
       this.mapsTo.push({ scene: story.id, service });
     }
     this.toldOf.add(story.id);
-    return { map: open.tell(), places: open.tellPlaces(), scene };
+    return { map: open.tell(), places: open.tellPlaces(), scene: [scene, told].filter(Boolean).join("\n\n") };
+  }
+
+  /** The newest messages and what is remembered, without what is covered. Undefined if the
+   * story does not open. */
+  private async toldForMap({ content }: Thing & { collection: "chat" }): Promise<string | undefined> {
+    const { things } = this.options;
+    const story = await things.inStory(content);
+    if (!story) return undefined;
+    const lines = (await story.remembered(things.records)).map(({ line }) => `- ${line}`);
+    const [newest = ""] = newestFirst(story.messages().map(sayingOf));
+    const parts = [
+      lines.length ? `Remembered:\n${[...lines.join("\n")].slice(-FOR_MAP.remembered).join("")}` : "",
+      newest ? `Newest messages:\n${[...newest].slice(-FOR_MAP.messages).join("")}` : "",
+    ];
+    return parts.filter(Boolean).join("\n\n");
   }
 
   private async lookAtMap(story: string): Promise<void> {
@@ -1329,6 +1469,12 @@ export class Desk {
     const free = all.filter((one) => this.mayGoTo(one, service));
     let told = free.slice(0, MOST_FOUND);
     const back = all.filter((one) => !free.includes(one)).slice(0, MOST_KEPT_BACK);
+    const meant = this.storyMeant(all, free);
+    // “Read my story” is a wish to have it read. Without a yes the AI hears nothing of it.
+    if (meant && (await this.askFor([meant], service, false))) {
+      const now = things.get(meant.id);
+      if (now && this.mayGoTo(now, service)) return this.search(wanted, service);
+    }
     showFound([
       ...told.map((thing) => ({ thing, keptBack: false })),
       ...back.map((thing) => ({ thing, keptBack: true })),
@@ -1348,10 +1494,21 @@ export class Desk {
     const [only] = told;
     if (told.length === 1 && this.isPlain(only!)) return { found: [await this.read({ ref: this.refOf(only!) }, service)], ...near };
     return {
-      found: told.map((thing) => this.lineOf(thing)),
+      found: told.map((thing) => (strange.includes(thing) ? this.lineOf(thing) : this.withPeople(thing, service, isHidden))),
       ...(free.length > told.length ? { more: free.length - told.length } : {}),
       ...near,
     };
+  }
+
+  /** The story that they want read, if this service may not read it yet: the one that they
+   * named, or the only one. */
+  private storyMeant(all: readonly Thing[], free: readonly Thing[]): Thing | undefined {
+    if (this.makesNew || this.clears || !meansStory(this.words)) return undefined;
+    const { things } = this.options;
+    const stories = all.filter((one) => one.collection === "chat" && !things.isShared(one));
+    const named = stories.filter(({ name }) => isNamedIn(name, this.words));
+    const [one, ...others] = named.length ? named : stories;
+    return one && !others.length && !free.includes(one) && !this.refused.has(one.id) && !this.isLeftAlone(one) ? one : undefined;
   }
 
   /** What belongs to the open page, or to the drafts, or was named by the person. Nothing
@@ -1466,7 +1623,7 @@ export class Desk {
       if (this.isSpoiler(thing)) return problem("It is not there any more.");
     }
     const part = thing.collection === "chat" && this.partOf(thing, wanted);
-    const pages = part ? await part : await this.pagesOf(thing, service);
+    const pages = part ? await part : await this.pagesOf(thing, service, !!home);
     if (!pages) return problem(NOT_OPEN);
     if (letsIn && isPlace(place) && this.mayGoTo(place, service)) this.letIn(place, service);
     this.opened.add(id);
@@ -1605,11 +1762,21 @@ export class Desk {
   /** A scene that had no name until now, or that waits for the same people, is no second one. */
   private sameScene({ cast }: Record<string, unknown>): Draft | undefined {
     const { all } = this.options.drafts;
-    const names = Array.isArray(cast) ? cast.flatMap((one) => nameIn(one) ?? []) : [];
+    const names = namesIn(cast).flatMap((one) => nameIn(one) ?? []);
     const waits = ({ awaited }: Draft) => awaited.length > 1 && awaited.every((one) => names.some((name) => isSame(name, one)));
     const isOpen = ({ kind, isNew, fields }: Draft) => kind === "scene" && isNew && fields.every(({ state }) => !state);
     // What was asked for before is something else.
     return all.findLast(hasNoName) ?? (/\bscenes\b/i.test(this.words) ? undefined : all.findLast((one) => !this.older.has(one) && isOpen(one) && waits(one)));
+  }
+
+  /** A scene under the ref of a character is a new scene, and must not write over them. So is
+   * somebody for whom a scene waits, under the ref of somebody else. */
+  private isOtherThing({ kind, name }: Record<string, unknown>, there: Draft["collection"] | undefined, draft: Draft | undefined): boolean {
+    if (!there || !isNewKind(kind) || !textIn(name)?.trim() || this.adds) return false;
+    const groupOf = (one: Draft["collection"]) => (one === "persona" ? "character" : one);
+    if (groupOf(there) !== groupOf(collectionOf(kind))) return true;
+    const called = String(name);
+    return kind === "character" && !!draft?.isNew && !draft.names.has(called) && !this.options.drafts.named("character", called) && this.missing.some((one) => isSame(one, called));
   }
 
   /** Whom a draft that came with the ref of this one is really about. */
@@ -1632,6 +1799,11 @@ export class Desk {
     let draft = drafts.byRef(ref);
     if (draft?.collection === "level") return notDrafted(ONLY_OWN_WORDS);
     let thing = id ? things.get(id) : undefined;
+    // Large models guess the ref of what they write next, and it is that of something else.
+    if (this.isOtherThing(wanted, draft?.collection ?? thing?.collection, draft)) {
+      const { ref: _, ...rest } = wanted;
+      return this.draft(rest, service);
+    }
     if (!draft && !thing) {
       const { kind } = wanted;
       if (!isNewKind(kind)) {
@@ -1764,6 +1936,26 @@ export class Desk {
     }
     this.besideScene(draft, home?.collection === "chat" ? undefined : open);
     return draft;
+  }
+
+  /** Whoever is written in the same answer as a new scene is in it, whether or not the AI names
+   * them there. So is somebody whom the person asks for later, for the scene of this talk. */
+  private bringIntoScene(draft: Draft): void {
+    const { drafts } = this.options;
+    if (this.adds || !["scene", "character"].includes(draft.kind ?? "") || !draft.isNew || staysOutOfScene(this.words)) return;
+    const isThere = (one: Draft) => one.isNew && one.fields.some(({ state }) => state !== "gone");
+    const scenes = drafts.all.filter((one) => one.kind === "scene" && isThere(one));
+    const fresh = scenes.filter((one) => !this.older.has(one));
+    // Of several only the AI can say which.
+    if (fresh.length > 1) return;
+    const scene = fresh[0] ?? (draft.kind === "character" && !draft.goes && isForScene(this.words) ? scenes.at(-1) : undefined);
+    if (!scene) return;
+    const means = scene === draft && isEmptyScene(scene) && meansThem(this.words) ? this.lastMade : [];
+    for (const one of drafts.all) {
+      if (one.kind !== "character" || (this.older.has(one) && !means.includes(one)) || !isThere(one) || drafts.scenesOf(one).length) continue;
+      const name = [...one.names].at(-1);
+      if (name) drafts.expect(scene, [name]);
+    }
   }
 
   /** Lore that is written with a new scene, or on the page of one, is lore of that scene. With a
@@ -2036,7 +2228,7 @@ export class Desk {
         this.take(thing);
         this.takeOwn(place, own);
         this.agesTold.add(this.placeOf(thing.id, place.id));
-        const [about = ""] = (await this.pagesOf(thing, service)) ?? [];
+        const [about = ""] = (await this.pagesOf(thing, service, !!home)) ?? [];
         people.push({ ...this.lineOf(thing), about: about.slice(0, LONGEST_ABOUT) });
       }
       return { ...(give.length ? notDrafted("Look at what is written about them, then give the ages again.") : {}), people };
@@ -2288,8 +2480,11 @@ export class Desk {
     const fitting = adds ? onlyAdded(texts, draft, now.content, adds) : texts;
     // Not before it is written, or nobody could answer again after an answer that broke off.
     if (adds?.isWho && (fitting.opening || fitting.sections.length)) draft.knowsYou = true;
-    const unfit = drafts.fill(draft, now.content, { ...fitting, cast: adds?.isWho ? [] : cast }, known?.content);
-    const problems = [...unknown, ...(isUnread && unfit.length ? [NOT_ALL_FITS] : unfit)];
+    // Nor would the list of drafts, by what is on it: a part shows only where it changes something.
+    const isBlind = isUnread && (!!fitting.beside?.length || !!fitting.traits?.some(({ off }) => off));
+    const seen = isBlind ? { ...fitting, beside: [], traits: fitting.traits?.filter(({ off }) => !off) ?? [] } : fitting;
+    const unfit = drafts.fill(draft, now.content, { ...seen, cast: adds?.isWho ? [] : cast }, known?.content);
+    const problems = [...unknown, ...(isBlind || (isUnread && unfit.length) ? [NOT_ALL_FITS] : unfit)];
     if (names.some(({ how }) => !how)) problems.push("Give only nicknames that the person wrote themselves.");
     if (names.some(({ how }) => how === "hidden")) problems.push("Everybody hears a nickname. A secret or false name belongs in “Secrets”.");
     const happening = this.happens(draft, events, service);
@@ -2351,6 +2546,7 @@ export class Desk {
     }
     if (this.nameless.includes(draft)) problems.push(`“${inBrackets(draft.title)}” is no name. Give them one with this ref that somebody would have.`);
     if (hasNoName(draft)) problems.push("It has no name yet. Give it one with this ref.");
+    this.bringIntoScene(draft);
     // The same whether or not the person has somebody of that name.
     const missing = drafts.peopleOf(draft).flatMap(({ name, draft }) => (draft ? [] : [name]));
     if (missing.length) {
@@ -2385,7 +2581,7 @@ export class Desk {
     const cast = new Map<string, { id: string; name: string }>();
     const unknown: string[] = [];
     const fresh: string[] = [];
-    for (const ref of Array.isArray(refs) ? refs.slice(0, 50) : []) {
+    for (const ref of (isScene || Array.isArray(refs) ? namesIn(refs) : []).slice(0, 50)) {
       const { things, drafts } = this.options;
       const id = typeof ref === "string" ? (this.refs.get(ref) ?? drafts.byRef(ref)?.id ?? this.called(ref)) : undefined;
       const thing = id ? things.get(id) : undefined;
@@ -2400,7 +2596,7 @@ export class Desk {
       if (isScene && name && isPlayer(name)) continue;
       if (!isScene || !name || (drafted && drafted.kind !== "character")) {
         unknown.push(`No character ${String(ref).slice(0, 40)}, or it is not kept yet.`);
-      } else if (fresh.length < MOST_NEW_PEOPLE) fresh.push(name);
+      } else if (fresh.length < Math.max(MOST_NEW_PEOPLE, howMany(this.words))) fresh.push(name);
       else unknown.push(`${name} is one too many at once. Ask the person first whether they want more people.`);
     }
     return { cast: [...cast.values()], unknown, fresh };
@@ -2424,6 +2620,20 @@ export class Desk {
       ...(line ? { line } : {}),
       ...(this.options.drafts.isCovered(thing) ? { covered: COVERED } : {}),
     };
+  }
+
+  /** Two scenes can have one name. Who is in them tells which one somebody wants deleted,
+   * and so does when they were made, which is said nowhere else. Nobody who is hidden
+   * here, and of a scene that the person was asked about only the name, because the
+   * question said no more. */
+  private withPeople(thing: Thing, service: ServiceRef, isHidden: (thing: Thing) => boolean): object {
+    if (!this.clears) return this.lineOf(thing);
+    const { made } = thing.content as { made?: number };
+    const line = { ...this.lineOf(thing), ...(made && { made: new Date(made).toLocaleString("sv", { dateStyle: "short", timeStyle: "short" }) }) };
+    if (thing.collection !== "scene") return line;
+    const cast = thing.content.cast.flatMap(({ piece }) => this.options.things.get(piece) ?? []);
+    const people = this.named(cast.filter((one) => !isHidden(one)).map(({ id }) => id), service) as { name: string }[];
+    return people.length ? { ...line, with: people.map(({ name }) => name) } : line;
   }
 
   /** Text of this thing goes to the AI from here on. */
@@ -2455,7 +2665,7 @@ export class Desk {
     });
   }
 
-  private async pagesOf(thing: Thing, service: ServiceRef): Promise<string[] | undefined> {
+  private async pagesOf(thing: Thing, service: ServiceRef, isInStory = false): Promise<string[] | undefined> {
     const { things } = this.options;
     const story = thing.collection === "chat" ? await things.inStory(thing.content) : undefined;
     if (thing.collection === "chat" && !story) return undefined;
@@ -2476,6 +2686,7 @@ export class Desk {
       for (const { title, text } of content.voice?.openings ?? []) {
         parts.push(`## Opening ${title}\n${text}`);
       }
+      if (isPerson(thing)) parts.push(...besideForAi(content, { isPersona: thing.collection === "persona", isInStory }));
       const { any } = content.usage.words;
       if (any.length) parts.push(`## Trigger words\n${any.join(", ")}`);
     }
@@ -2583,6 +2794,18 @@ const sayingOf = ({ name, text }: Pick<SavedMessage, "name" | "text">) => `${nam
 const textIn = (value: unknown): string | undefined =>
   typeof value === "string" ? value : typeof value === "number" ? String(value) : undefined;
 
+/** Whom a scene is given. Some models write one text, or an object for each, or say beside a
+ * name who that is. */
+function namesIn(cast: unknown): unknown[] {
+  const all = typeof cast === "string" ? cast.split(/[,;\n]/) : Array.isArray(cast) ? cast : [];
+  return all.flatMap((one: unknown) => {
+    const { ref, name } = (typeof one === "object" && one ? one : { name: one }) as Record<string, unknown>;
+    const text = typeof ref === "string" ? ref : name;
+    if (typeof text !== "string") return [one];
+    return text.replace(/\s*(?:\(.*|\s[-–—]\s.*|:\s.*|,\s.*)$/su, "").trim() || [];
+  });
+}
+
 /** Somebody's name, and nothing that is meant as a ref or an id. */
 function nameIn(value: unknown): string | undefined {
   const name = typeof value === "string" ? value.trim().replace(/\s+/g, " ") : "";
@@ -2613,6 +2836,7 @@ export function wantedIn(wanted: Record<string, unknown>): Wanted {
     sections: list(wanted.sections).flatMap(titled),
     opening: titled(wanted.opening)[0],
     traits: list(wanted.traits).flatMap((one) => (typeof one === "string" ? [traitIn(one)] : [])),
+    beside: besideIn(wanted),
   };
 }
 

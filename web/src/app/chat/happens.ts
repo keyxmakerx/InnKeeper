@@ -1,4 +1,4 @@
-import { arrivalsIn, timeInStory, whatEventsDo } from "../../engine";
+import { arrivalsIn, secretsTold, timeInStory, whatEventsDo } from "../../engine";
 import type { Knowers } from "../../engine/types/Knowers";
 import type { Reached } from "../../engine/types/Reached";
 import type { ShownMemory } from "../../engine/types/ShownMemory";
@@ -37,6 +37,16 @@ export function eventsOf(
   }
 }
 
+/** How many events can still come or are happening. */
+export function plannedIn(story: Story): number {
+  const steps = story.branch.filter((one) => one.out_of_character === null).flatMap(({ events }) => events);
+  const isOver = ({ id, plan }: Piece) => {
+    const last = steps.findLast(({ event, change }) => event === id && change !== "missed");
+    return plan?.again === "never" && typeof last?.change === "object";
+  };
+  return eventsIn(story).filter((piece) => !isOver(piece)).length;
+}
+
 /** What day and time it is in the story, for planning. */
 export function todayIn(moment: Pick<Moment, "roleplay" | "branch"> | undefined): Today {
   if (moment?.roleplay.stamps === "off") return "off";
@@ -57,8 +67,8 @@ export const eventsIn = ({ pieces, books }: Pick<Moment, "pieces" | "books">): P
   return [...new Map(all.filter(({ plan }) => plan).map((piece) => [piece.id, piece])).values()];
 };
 
-/** What comes out when this event begins, as something to remember. */
-function secretOf(event: Piece | undefined): Outcome<string> | undefined {
+/** What comes out with this event, as something to remember. */
+export function secretOf(event: Piece | undefined): Outcome<string> | undefined {
   // It says what the secret is now, and nothing if no AI may read that. See `storyHere`.
   const [secret] = event?.plan?.reveals ? event.sections : [];
   return secret && { id: secret.id, point: secret.text, fact: "", watched: false, unnoticed: false };
@@ -92,28 +102,61 @@ export function waitsFor({ saved, branch }: Story, { plan }: Piece): string | un
   return owner && !(saved && newest && stillThere(saved, newest).includes(owner)) ? owner : undefined;
 }
 
-/** Remembers how events ended with this message, and the secrets that came out with it:
- * whoever is there knows it from then on, and nobody else. Asks no AI. */
+/** Remembers how events ended with this message. Asks no AI. */
 export async function rememberEvents(
   { story, memory }: { story: Story; memory: StoryMemory },
   id: string,
   changes: readonly EventChange[],
 ): Promise<void> {
-  // Whoever goes with the message or has gone since is not told what comes out.
-  const message = story.find(id);
-  const among = message && story.saved ? stillThere(story.saved, message) : [];
+  const at = () => story.branch.findIndex((message) => message.id === id);
   for (const { event, change } of changes) {
-    if (change === "missed") continue;
-    if (typeof change === "object") memory.over(event);
+    if (typeof change !== "object") continue;
+    memory.over(event);
     const piece = eventsIn(story).find(({ id }) => id === event);
-    const outcome =
-      change === "started" ? secretOf(piece) : piece?.plan?.outcomes.find(({ id }) => id === change.ended.outcome);
-    const at = story.branch.findIndex((message) => message.id === id);
-    if (!outcome || at < 0) continue;
-    const secret = change === "started" ? { lasting: true, among } : {};
-    await memory.act({ type: "event", at, event, outcome, ...secret });
+    const outcome = piece?.plan?.outcomes.find(({ id }) => id === change.ended.outcome);
+    if (outcome && at() >= 0) await memory.act({ type: "event", at: at(), event, outcome });
   }
 }
+
+/** Remembers the secrets that this message told: whoever is there knows them from then on, and
+ * nobody else. Only once, when it is new. Later it would bring back what the person deleted. */
+export async function rememberSecrets({ story, memory }: { story: Story; memory: StoryMemory }, id: string): Promise<void> {
+  const at = () => story.branch.findIndex((message) => message.id === id);
+  for (const piece of toldWith(story, id)) {
+    const [outcome, message] = [secretOf(piece), story.find(id)];
+    // An event begins once, but in an older story it may be known since then.
+    if (!outcome || !message || !story.saved || at() < 0 || versionsOf(piece.id, memory.shown()).length > 0) continue;
+    // Whoever goes with the message or has gone since is not told what comes out.
+    const among = stillThere(story.saved, message);
+    await memory.act({ type: "event", at: at(), event: piece.id, outcome, lasting: true, among });
+  }
+}
+
+/** The events whose secret this message has told. */
+function toldWith(story: Story, id: string): Piece[] {
+  const secrets = eventsIn(story).filter(({ plan }) => plan?.reveals);
+  const begun = new Set(story.branch.flatMap(({ events }) => events.map(({ event }) => event)));
+  const message = story.find(id);
+  if (!story.saved || !message || !secrets.some((one) => begun.has(one.id))) return [];
+  // As those know it who heard the message, because the others were told nothing by it.
+  const moment = story.moment(id, undefined, groupThatHeard(story.saved, message));
+  if (!moment) return [];
+  const told = toldIn(moment);
+  return secrets.filter((one) => told[one.id] === id);
+}
+
+/** Every secret that has begun to come out, by its event, with the message that told it. */
+export function toldIn(moment: Parameters<typeof storyOf>[0]): Record<string, string | null> {
+  try {
+    return secretsTold(storyOf(moment, 0));
+  } catch {
+    return {};
+  }
+}
+
+/** What is remembered of the secret of this event, and not of how the event ended. */
+export const versionsOf = (event: string, memories: readonly ShownMemory[]) =>
+  memories.flatMap(({ lasting, versions }) => (lasting ? versions : [])).filter((one) => !one.undone && one.wording.pieces.includes(event));
 
 /** Adds changes to a message that is there already. False if they came too late: the
  * message was deleted or has other words, or the event has gone on since. */
@@ -191,14 +234,15 @@ export interface Secret {
 export function secretsIn(
   piece: string,
   events: readonly Piece[],
-  branch: readonly SavedMessage[],
+  /** From `toldIn`. */
+  told: Readonly<Record<string, string | null>>,
   memories: readonly ShownMemory[],
 ): Secret[] {
   return events.flatMap(({ id, plan, spoiler }) => {
     if (plan?.reveals?.piece !== piece) return [];
-    const isOut = branch.some((one) => one.events.some(({ event, change }) => event === id && change === "started"));
+    const versions = versionsOf(id, memories);
+    const isOut = !!told[id] || versions.length > 0;
     if (spoiler && !isOut) return [];
-    const versions = memories.flatMap((one) => one.versions).filter((one) => !one.undone && one.wording.pieces.includes(id));
     return [{ section: plan.reveals.section, ...(isOut && { knows: versions.at(-1)?.wording.known_by ?? { only: [] } }) }];
   });
 }

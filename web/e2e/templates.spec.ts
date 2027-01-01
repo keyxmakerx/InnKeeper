@@ -56,7 +56,7 @@ test("a story and its scene go with those who are only in them", async ({ page }
   await button(page, "Delete 1").click();
   // Its scene has them too.
   await expect(open(page).getByRole("checkbox", { name: "Snowed In at the Lantern" })).not.toBeChecked();
-  await expect(open(page)).toContainText(/Marta Quill\s*Stays, because “Snowed In at the Lantern” uses it/);
+  await expect(open(page)).toContainText(/Marta Quill\s*Stays, because the scene “Snowed In at the Lantern” uses it/);
   await open(page).getByRole("button", { name: "Delete the story" }).click();
   await expect(page.getByRole("link", { name: /Snowed In/ })).toHaveCount(0);
 
@@ -81,7 +81,7 @@ test("a story and its scene go with those who are only in them", async ({ page }
   for (const name of ["Osric Vane", "Tolly Reeve"]) await page.getByRole("checkbox", { name }).check();
   await button(page, "Delete 2").click();
   await expect(open(page).getByRole("group", { name: "In no story or scene" })).toContainText(/Osric Vane\s*In no story/);
-  await expect(open(page)).toContainText(/Tolly Reeve\s*One story and one scene use it/);
+  await expect(open(page)).toContainText(/Tolly Reeve\s*Used by the scene “Dead Air at Station Nine” and the story “Dead Air at Station Nine”, which stay/);
   await open(page).getByRole("button", { name: "Delete 2" }).click();
   await expect(open(page)).toHaveCount(0);
   await expect(page.getByRole("radio", { name: "In your stories (3)" })).toBeVisible();

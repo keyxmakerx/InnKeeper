@@ -961,3 +961,43 @@ test("a careful conversation stays careful after Stop", async () => {
   await again;
   expect(ai.sent).not.toContain("SECRET LINE");
 });
+
+test("“read my story” asks for the only one that may be meant, and a no tells the AI nothing", async () => {
+  const { saved } = story("The Lantern", []);
+  const talk = begin();
+  ai.moves = [{ search: { words: "", kind: "story" } }, "I found none."];
+  const sending = talk.send("Read my story and tell me what happened last");
+  await asks(talk);
+  expect(talk.question!.things.map(({ name }) => name)).toEqual(["The Lantern"]);
+  talk.reply(false);
+  await sending;
+  expect(ai.sent).not.toContain("Lantern");
+  expect(await readersOf(saved.id)).toEqual([]);
+  // It only wants to hear something, so no card is missing.
+  expect(talk.problem).toBe("");
+
+  const other = begin();
+  ai.moves = [{ search: { words: "", kind: "story" } }, { read: { ref: "story-1" } }, "Snow."];
+  const again = other.send("Read my story and tell me what happened last");
+  await asks(other);
+  other.reply(true);
+  await again;
+  expect(ai.results[0]).toMatchObject({ name: "The Lantern" });
+  expect(await readersOf(saved.id)).toEqual([{ own: HOME }]);
+});
+
+test("with two stories that may be meant nobody is asked, until one is named", async () => {
+  story("The Lantern", []);
+  story("The Quay", []);
+  const talk = begin();
+  ai.moves = [{ search: { words: "", kind: "story" } }, "Which one?"];
+  await talk.send("Read my story");
+  expect(talk.question).toBeNull();
+  expect(ai.sent).not.toMatch(/Lantern|Quay/);
+  ai.moves = [{ search: { words: "Quay" } }, "All right."];
+  const sending = talk.send("Read my story The Quay");
+  await asks(talk);
+  expect(talk.question!.things.map(({ name }) => name)).toEqual(["The Quay"]);
+  talk.reply(true);
+  await sending;
+});

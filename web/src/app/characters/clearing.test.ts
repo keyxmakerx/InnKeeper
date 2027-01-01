@@ -233,7 +233,7 @@ test("the window lists a scene with the stories from it and all that belongs to 
   // While the story stays, so does everybody in it. A template always does.
   const marta = who.Marta.character;
   expect(plan([scene]).along).toEqual([]);
-  expect(whyStays(marta, [scene])).toMatch(/^Stays, because “.*” uses it$/);
+  expect(whyStays(marta, [scene])).toMatch(/^Stays, because the story “.*” uses it$/);
   expect(plan([scene, going]).along.map(({ id }) => id)).toContain(marta);
   expect(whyStays(who.Osric.character, [scene, going])).toBe("Stays, because you keep it in Yours");
 });

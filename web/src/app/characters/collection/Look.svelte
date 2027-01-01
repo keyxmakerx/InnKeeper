@@ -19,6 +19,8 @@
   import PieceText from "../PieceText.svelte";
   import Losing from "../Losing.svelte";
   import LosingActions from "../LosingActions.svelte";
+  import { calledHome, homesOf } from "../homes";
+  import { whenMade, withCapital } from "../made";
   import { type Closed, closedFor, removeOriginal, StoriesClosed, whyNotRemoved } from "../removing";
   import Shown from "../Shown.svelte";
   import { download, writeBook, without, writeCharacter, type Written } from "./files";
@@ -60,9 +62,12 @@
   let busy = $state(false);
   let failed = $state("");
   let used = $state<number>();
+  /** The scenes that lose it. Each is named, because they keep no copy. */
+  let losing = $state.raw<readonly string[]>([]);
   /** Stories that would lose it, because they do not open. */
   let closed = $state.raw<readonly Closed[]>([]);
 
+  const listed = new Intl.ListFormat("en", { type: "conjunction" });
   const name = $derived(piece?.name ?? book!.book.name);
   const id = $derived(piece?.id ?? book!.book.id);
   const title = $derived({ look: name, export: `Save ${name} as a file`, delete: `Delete ${name}?` }[doing]);
@@ -152,11 +157,14 @@
     }
   }
 
+  const made = $derived(whenMade(piece?.made));
+
   async function askToDelete() {
     doing = "delete";
     used = undefined;
     closed = [];
-    [used, closed] = await Promise.all([uses(), closedFor(data, id)]);
+    const homes = homesOf(data).then((all) => all.flatMap((one) => (one.what === "scene" && one.uses.has(id) ? [calledHome(one, all)] : [])));
+    [used, closed, losing] = await Promise.all([uses(), closedFor(data, id), homes]);
   }
 
   async function remove() {
@@ -196,6 +204,7 @@
         {#if piece.tags.length}<p class="note"><Shown text={piece.tags.join(", ")} /></p>{/if}
         {#if origin}<p class="note"><Shown text={origin} /></p>{/if}
         {#if piece.creator && !origin?.endsWith(piece.creator)}<p class="note">Made by <Shown text={piece.creator} /></p>{/if}
+        {#if made}<p class="note">{withCapital(made)}</p>{/if}
       </div>
     </div>
     {@render kept()}
@@ -268,6 +277,11 @@
       {:else if !closed.length}No story uses it.{/if}
       {#if used && goes}{goes}{/if}
     </p>
+    {#if losing.length}
+      <Notice look="warning" title={losing.length === 1 ? "One scene loses it" : `${losing.length} scenes lose it`}>
+        <Shown text={`${withCapital(listed.format(losing))} ${losing.length === 1 ? "stays, but without it" : "stay, but without it"}.`} />
+      </Notice>
+    {/if}
     <p>
       {#if !piece}Its {book!.pieces.length} entries of lore are deleted too.{/if}
       This cannot be undone.

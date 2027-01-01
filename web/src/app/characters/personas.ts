@@ -56,6 +56,7 @@ export function newPersona(name: string, about: string): Piece {
     drafted_from_private: false,
     drafted_from_outside: false,
     for_story: false,
+    made: Date.now(),
   };
 }
 

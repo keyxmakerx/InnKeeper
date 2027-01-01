@@ -42,7 +42,7 @@ export function filledUp(draft: Draft): Draft {
 
 /** The character that is saved. */
 export function pieceOf(draft: Draft): Piece {
-  const piece = newPiece({ built_in: "person" }, []);
+  const piece: Piece = { ...newPiece({ built_in: "person" }, []), made: Date.now() };
   const { name, line, age, traits, examples, opening } = draft;
   const sections = draft.sections
     .filter(({ text }) => text.trim())

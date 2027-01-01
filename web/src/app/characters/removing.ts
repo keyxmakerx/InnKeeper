@@ -9,6 +9,7 @@ import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import { peopleOf, sourcesOf } from "../chat/sources";
 import { ApiError, type Data, type Draft, type Item } from "../data";
+import { leaveScenes } from "./cast";
 import { mayUseMore, whatStoriesUse } from "./using";
 
 type Store = Pick<
@@ -62,7 +63,7 @@ export function whyNotRemoved(error: unknown): string {
 /**
  * Deletes a character, a persona, a lorebook or an entry of one for good. Every
  * story that uses it keeps it as it is, with its picture, so the original goes last:
- * if anything before that fails, it stays.
+ * if anything before that fails, it stays. Then it leaves the scenes that had it.
  *
  * It throws `StoriesClosed` and deletes nothing while a story that may use it does not
  * open. Only a person who was told which stories those are, and that they lose it, can
@@ -84,7 +85,11 @@ export async function removeOriginal(
     // The original may have changed too.
     const going = await goingWith(data, id);
     const { versions, isNew } = going.length > 0 ? await keepAll(data, going, copies, losing) : NOTHING;
-    if (!isNew && versions.every((one) => settled.has(one.id))) return data.remove(id);
+    if (!isNew && versions.every((one) => settled.has(one.id))) {
+      await data.remove(id);
+      // It is deleted either way. A scene that keeps the empty place says so on its page.
+      return leaveScenes(data, id).catch(() => undefined);
+    }
     await data.sync();
     for (const version of versions) {
       await keepPicture(data, version, going);

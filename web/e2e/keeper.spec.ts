@@ -430,6 +430,43 @@ for (const size of ["computer", "phone"] as const) {
     await expect(page.locator("main")).toContainText("Ida Vance");
   });
 
+  test(`outfits and a beginning are drafted beside what stands there, and kept, on a ${size}`, async ({ page }) => {
+    await page.setViewportSize(sizes[size]);
+    await enter(page);
+    await page.evaluate(() => (location.hash = "#/collection"));
+    await button(page, "Ask Keeper").click();
+    ai.moves = [
+      { draft: { kind: "character", name: "Ida Vance", age: 34, line: "Mends clocks by the canal.", ...whole, outfits: [{ name: "Rainy nights", wears: "oilskin coat" }] } },
+    ];
+    await ask(page, "Make me somebody who mends clocks, with an outfit for rainy nights");
+    await expect(panel(page).getByRole("region", { name: "Draft: Ida Vance" })).toContainText("Outfit: Rainy nights");
+    ai.moves = [
+      { more_of_them: { ref: "draft-1", outfits: [{ name: "Rainy nights", wears: "oilskin coat, tall boots (open)" }], starts: [{ line: "wears", now: "wool jumper, wet boots" }, { line: "carries", now: "a brass key" }], says: "few_words" } },
+      "Here she is.",
+    ];
+    await ask(page, "Give her tall boots with it, and a brass key when she starts");
+    const card = panel(page).getByRole("region", { name: "Draft: Ida Vance" });
+    await expect(card).toContainText("oilskin coat, tall boots (open)");
+    await expect(card).toContainText("Begins: Carries");
+    await expectAccessible(page);
+    if (process.env.PICTURES) {
+      await card.getByText("Outfit: Rainy nights").scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `${process.env.PICTURES}/beside-card-${size}.png` });
+    }
+    await card.getByRole("button", { name: "Keep all", exact: true }).click();
+    await card.getByRole("link", { name: "Open it" }).click();
+    const starts = page.getByRole("article", { name: /begins a story$/ });
+    await expect(starts).toContainText("wet boots");
+    await expect(starts).toContainText("a brass key");
+    // The other usual lines wait there to be filled in.
+    await expect(starts.getByText("Nothing yet")).toHaveCount(3);
+    await expect(page.locator("main")).toContainText("Rainy nights");
+    if (process.env.PICTURES) {
+      await page.getByRole("heading", { name: "Outfits" }).evaluate((one) => one.scrollIntoView());
+      await page.screenshot({ path: `${process.env.PICTURES}/beside-page-${size}.png` });
+    }
+  });
+
   test(`a Personality that was a hint says so when Keeper writes it again, on a ${size}`, async ({ page }) => {
     await page.setViewportSize(sizes[size]);
     await enter(page);
@@ -1197,6 +1234,9 @@ test("after text by others nothing is ticked for deleting, until the person tick
   await page.evaluate(async () => {
     const { data } = window as unknown as { data: { list: (what: string) => Promise<{ id: string; content: object }[]>; save: (item: object) => Promise<string> } };
     for (const { id, content } of await data.list("chat")) await data.save({ id, collection: "chat", content: { ...content, drafted_from_outside: true } });
+    // One with the name of the story, as after bringing in a chat.
+    const [first] = await data.list("character");
+    await data.save({ id: first!.id, collection: "character", content: { ...first!.content, name: "Snowed In at the Lantern" } });
   });
   await button(page, "Ask Keeper").click();
   ai.moves = [{ read: { ref: "story-1" } }, { clear_out: { refs: ["story-1"] } }, "Here it is."];
@@ -1210,12 +1250,84 @@ test("after text by others nothing is ticked for deleting, until the person tick
   const remove = review.getByRole("button", { name: /^Delete/ });
   await expect(remove).toBeDisabled();
   await expectAccessible(page);
-  await review.getByRole("button", { name: "Tick all" }).click();
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/delete-unticked.png` });
+  // At the top of the list and at its end. It only ticks: Delete opens at the end.
+  await expect(review.getByRole("button", { name: "Tick all" })).toHaveCount(2);
+  await expect(review).toContainText(/Snowed In at the Lantern\s*Character\. Stays, because the scene “Snowed In at the Lantern” and 1 more use it/);
+  await review.getByRole("button", { name: "Tick all" }).first().click();
   await expect(review.getByRole("checkbox").first()).toBeChecked();
   await review.getByText("This cannot be undone.").scrollIntoViewIfNeeded();
   await expect(remove).toBeEnabled();
   await remove.click();
   await expect(panel(page)).toContainText("Deleted: Snowed In at the Lantern");
+
+  // A long list: ticked at the top, and Delete still waits for the end.
+  ai.moves = [{ clear_out: { group: { kind: "any" } } }, "Here is all of it."];
+  await ask(page, "Delete everything that I have");
+  await panel(page).getByRole("button", { name: "Let it read" }).click();
+  await panel(page).getByRole("button", { name: /^Delete all/ }).click();
+  await expect(remove).toBeDisabled();
+  await review.getByRole("button", { name: "Tick all" }).first().click();
+  await expect(remove).toHaveText(/Delete \d+/);
+  await expect(remove).toBeDisabled();
+  await expect(review).toContainText("Scroll to the end first");
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/delete-ticked.png` });
+  await review.getByText("This cannot be undone.").scrollIntoViewIfNeeded();
+  await expect(remove).toBeEnabled();
+});
+
+test("of two scenes with one name neither is ticked, and whoever is deleted leaves the one that stays", async ({ page }) => {
+  await page.setViewportSize(sizes.phone);
+  await enter(page);
+  const made = await page.evaluate(async () => {
+    type Scene = { id: string; name: string; cast: { piece: string }[] };
+    type Item = { id: string; content: Scene };
+    const { data } = window as unknown as { data: { list: (what: string) => Promise<Item[]>; save: (item: object) => Promise<string> } };
+    const [scene] = await data.list("scene");
+    const people = await data.list("character");
+    const { cast } = scene!.content;
+    const id = crypto.randomUUID();
+    const other = { ...scene!.content, id, cast: cast.slice(0, 1) };
+    await data.save({ id, collection: "scene", content: other });
+    const nameOf = (one: { piece: string }) => people.find(({ id }) => id === one.piece)!.content.name;
+    return { id, scene: other.name, person: nameOf(cast[0]!), others: cast.length - 1 };
+  });
+  expect(made.others).toBeGreaterThan(0);
+  await button(page, "Ask Keeper").click();
+  ai.moves = [{ search: { words: made.scene, kind: "scene" } }, "There are two."];
+  await ask(page, `Delete my old scene ${made.scene}`);
+  await expect(panel(page)).toContainText("There are two.");
+  const [ref] = JSON.stringify(ai.asked.at(-1)).match(/scene-\d+/)!;
+  ai.moves = [{ clear_out: { refs: [ref] } }, "Here it is."];
+  await ask(page, "Delete the old one");
+  await expect(panel(page)).toContainText("Which of these do you mean?");
+  await panel(page).getByRole("button", { name: "Look and choose" }).click();
+  const review = page.getByRole("dialog", { name: /^Delete/ });
+  await expect(review).toContainText("Which one do you mean?");
+  const boxes = review.getByRole("checkbox", { name: made.scene });
+  await expect(boxes).toHaveCount(2);
+  for (const box of await boxes.all()) await expect(box).not.toBeChecked();
+  await expect(review).toContainText(`Scene, with ${made.person}, `);
+  await expect(review.getByRole("button", { name: "Tick all" })).toHaveCount(0);
+  await expect(review.getByRole("button", { name: /^Delete/ })).toBeDisabled();
+  await expectAccessible(page);
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/delete-twins.png` });
+  await review.getByRole("button", { name: "Keep them" }).click();
+  await panel(page).getByRole("button", { name: "Close" }).click();
+
+  // Somebody deleted by hand: the window names the scenes that lose them, and then they are gone from there.
+  await page.goto("/#/collection");
+  await page.getByRole("searchbox").fill(made.person);
+  await page.getByRole("list", { name: "Characters", exact: true }).getByRole("button", { name: made.person }).click();
+  await button(page, "Share, save or delete").click();
+  await button(page, "Delete").click();
+  await expect(page.getByRole("dialog")).toContainText("2 scenes lose it");
+  await expect(page.getByRole("dialog")).toContainText(`(with ${made.person}, made today at `);
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/delete-one.png` });
+  await button(page, "Delete for good").click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.goto(`/#/collection/${made.id}/change`);
+  await expect(page.locator('[data-part="people"]')).toContainText("Nobody is in it yet.");
 });
 
 test("after Keeper read text by others, only the changes that are ticked are kept", async ({ page }) => {

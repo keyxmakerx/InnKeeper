@@ -42,6 +42,16 @@ export const wantsCleared = (words: string): boolean => {
 /** They said themselves that all there is should go. An AI can say so of a wish for less. */
 const SAYS_ALL = /\b(?:everything|all of (?:it|them|this|that)|(?:it|them|this|that) all|all (?:my|the) (?:stuff|things)|(?:whole|entire|my) (?:account|collection|library)|clean slate|from (?:scratch|zero)|start(?:ing)? (?:fresh|all over)|wip(?:e|ing)|nuk(?:e|ing))\b/iu;
 export const saysAll = (words: string): boolean => SAYS_ALL.test(words);
+/** “Both”, “these”, “my scenes”: more than one is meant. */
+const SAYS_MANY = /\b(?:both|all|every|each|these|those|them|scenes|stories|characters|copies|duplicates|doubles|lorebooks)\b/iu;
+/** “My old scene”, “the other one”: one of several is meant. */
+const SAYS_WHICH = /\b(?:old|older|oldest|new|newer|newest|first|last|second|other|wrong|one of)\b(?!\s+(?:\p{L}+\s+){0,2}(?:ones|scenes|stories|characters|copies|duplicates|lorebooks)\b)/iu;
+export const saysMany = (words: string): boolean => SAYS_MANY.test(words) && !SAYS_WHICH.test(words);
+const SAYS_HOME = /\b(?:scenes?|stor(?:y|ies)|chats?|roleplays?|rps?)\b/iu;
+/** “My new scene”: one of them is meant, whatever the AI made of it. */
+export const saysOneHome = (words: string): boolean => /\b(?:scene|story|chat|roleplay|rp)\b/iu.test(words) && !saysMany(words) && !saysAll(words);
+/** They speak of a scene or story at all. */
+export const saysHome = (words: string): boolean => SAYS_HOME.test(words);
 const EXCEPT = /\b(?:except(?:ing)?(?: for)?|excluding|apart from|aside from|other than|but not|(?:all|every(?:thing|one|body)) but|keep|leave)\b([^.!?;\n]*)/giu;
 /** What the person wants to keep, in their own words: “everything except Vera”. */
 export const exceptIn = (words: string): string => [...words.matchAll(EXCEPT)].map(([, rest]) => rest).join("\n");
@@ -83,6 +93,15 @@ export function wantsNew(words: string, theirs: readonly string[] = []): boolean
   return NEW.test(words) && !points(words);
 }
 
+/** Only wants to hear something: “read my story and tell me what Marta did”. */
+const TELLS = /^\W*(?:(?:ok(?:ay)?|hey|hi|so|now|and|please|just|keeper|can you|could you|would you|will you|i want you to|i need you to)\W+)*(?:read|tell|explain|summari[sz]e|recap|remind|look|search|find|show|list|check|what|who|where|when|why|how|do|does|did|is|are)\b/iu;
+const MAKES = /\b(?:make|write|draft|create|build|invent|add|change|edit|update|fix|rewrite|give|turn|put|flesh|fill|new)\b/iu;
+export const wantsTelling = (words: string): boolean => TELLS.test(words) && !MAKES.test(words.replace(NOT, " "));
+
+/** Means what happens in a story of theirs. */
+const STORY = /\b(?:stor(?:y|ies)|rp|role-?plays?|chats?|messages?|so far|happen(?:s|ed|ing)?|last (?:night|time|scene|message)|(?:we|i|they) (?:just )?(?:met|saw|did|found|left|went|were|was|talked|said))\b/iu;
+export const meansStory = (words: string): boolean => STORY.test(words.replace(NOT, " "));
+
 /** The words without these names, as they are written there. */
 export function withoutNames(words: string, names: Iterable<string>): string {
   const all = new Set([...names].flatMap((name) => name.match(/[\p{L}\p{N}]+/gu) ?? []));
@@ -98,6 +117,26 @@ export const looksWide = (words: string): boolean => WIDE.test(words.replace(NOT
 const SEVERAL =
   /\b(?:two|three|four|five|six|both|each|some|several|few|couple|pair|many|more|and|others|people|characters|personas|cast|crew|family|group|siblings|twins|scenes?|scenarios?|story|stories|[2-9]|1\d)\b/iu;
 export const wantsSeveral = (words: string): boolean => SEVERAL.test(words.replace(NOT, " "));
+
+/** Somebody new who belongs into the scene that this talk is about: “add a cook”, “two people for it”. */
+const FOR_SCENE = /\b(?:th(?:at|is|e)|my|same|new) (?:[\p{L}-]+ )?(?:scenes?|scenarios?|stor(?:y|ies)|settings?)\b|\b(?:to|for|in|into|join(?:s|ing)?) (?:it|them|there)\b|\b(?:add|more)\b/iu;
+export const isForScene = (words: string): boolean => FOR_SCENE.test(words.replace(NOT, " "));
+/** “Now a scene with them.” */
+export const meansThem = (words: string): boolean => /\b(?:them|they|both|these|those)\b/iu.test(words.replace(NOT, " "));
+const STAYS_OUT = /\b(?:not|never|don['’]?t|without|outside|nothing)\b[^.!?;\n]{0,40}\b(?:scenes?|scenarios?|stor(?:y|ies)|in it|into it|to it)\b|\b(?:separate(?:ly)?|unrelated)\b/iu;
+export const staysOutOfScene = (words: string): boolean => STAYS_OUT.test(words);
+
+const NUMBERS = ["five", "six", "seven", "eight"];
+/** How many people the person asked for, if that is more than usual. */
+export function howMany(words: string): number {
+  const all = words.toLowerCase().match(/\b(?:[5-8]|five|six|seven|eight)\b/g) ?? [];
+  return Math.max(0, ...all.map((one) => Number(one) || NUMBERS.indexOf(one) + 5));
+}
+
+/** What an AI writes that means to show a draft, and may have shown none. Only its own words. */
+const SAYS_DRAFT =
+  /\bI(?:['’](?:ve|ll|m)| have| will| am)?(?: \p{L}+)? (?:draft(?:ed|ing)?|wr(?:ite|iting|itten|ote)|ma(?:de|ke|king)|creat(?:e|ed|ing)|updat(?:e|ed|ing)|add(?:ed|ing)?|chang(?:e|ed|ing)|rewr(?:ite|iting|itten|ote))\b|\b(?:the|your|an?|this|these|new|updated) (?:drafts?|cards?)\b/iu;
+export const saysDraft = (text: string): boolean => SAYS_DRAFT.test(text.replace(NOT, " "));
 
 /** For the line in square brackets before the person's words. A name or a line can be
  * somebody else's, and must not end it and go on as if the person said it. */

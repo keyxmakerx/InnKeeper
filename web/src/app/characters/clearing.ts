@@ -2,7 +2,8 @@ import { removeStory } from "../chat/shelf";
 import type { Book } from "../../protocol/Book";
 import type { Piece } from "../../protocol/Piece";
 import type { Data, Item } from "../data";
-import { grouped, type Home, homesOf } from "./homes";
+import { whenMade } from "./made";
+import { calledHome, grouped, type Home, homesOf, namesakes, withWhom } from "./homes";
 import { type Closed, removeOriginal, whyNotRemoved } from "./removing";
 
 /** Something of the person's own that they want to delete. */
@@ -14,6 +15,8 @@ export interface Going {
   more?: string;
   /** Kept in Yours for other stories. It stands last, and stays unless the person ticks it. */
   apart?: boolean;
+  /** It is not clear that the person means this one, so it starts without a tick. */
+  unsure?: boolean;
 }
 
 /** Made for one of the stories or scenes that go, and used by nothing else. */
@@ -70,6 +73,11 @@ export interface Planner {
   whyStays: (id: string, going: readonly Going[]) => string;
   /** The names of the stories and scenes that use it and stay, while these go. */
   usersOf: (id: string, going: readonly Going[]) => readonly string[];
+  /** What tells a story or scene from others: who is in it, and whether another one with
+   * its name stays while these go. Empty if there is nothing to say. */
+  tellApart: (id: string, going: readonly Going[]) => { whom: string; twins: string };
+  /** When somebody was made. Empty for the rest, and for whoever is older than the date. */
+  whenMade: (id: string) => string;
   /** All that somebody would look at again if it changed, for each line by its id. */
   prints: ReadonlyMap<string, string>;
 }
@@ -97,7 +105,17 @@ export async function planner(
     usersOf: (id, going) => {
       const goes = new Set(going.map((one) => one.id));
       const used = usedAs.get(id);
-      return homes.filter((one) => !goes.has(one.id) && used && one.uses.has(used)).map(({ what, name }) => `the ${what} ${called(name)}`);
+      return homes.filter((one) => !goes.has(one.id) && used && one.uses.has(used)).map((one) => calledHome(one, homes));
+    },
+    tellApart: (id, going) => {
+      const home = homes.find((one) => one.id === id);
+      if (!home) return { whom: "", twins: "" };
+      const goes = new Set(going.map((one) => one.id));
+      return { whom: withWhom(home), twins: staysToo(home, namesakes(home, homes).filter((one) => !goes.has(one.id))) };
+    },
+    whenMade: (id) => {
+      const item = [...characters, ...personas].find((one) => one.id === id);
+      return item?.state === "open" ? whenMade(item.content.made) : "";
     },
     prints,
   };
@@ -121,12 +139,20 @@ async function lookAt(data: Pick<Data, "list" | "get" | "count">, homes: readonl
   return { prints, sections: sections.map((one) => ({ ...one, lines: one.lines.map(told) })) };
 }
 
-const called = (name: string) => `“${name || "No name"}”`;
+/** That others with this name stay, and who is in them. */
+function staysToo({ what }: Home, twins: readonly Home[]): string {
+  const [first] = twins;
+  if (!first) return "";
+  if (twins.length > 1) return `${twins.length} other ${what === "story" ? "stories" : "scenes"} with this name stay.`;
+  const whom = withWhom(first);
+  return `Another ${what} with this name stays${whom && `, ${whom}`}.`;
+}
+
 
 function whyStays({ homes, characters, books }: Looked, id: string, going: readonly Going[]): string {
   const goes = new Set(going.map((one) => one.id));
   const [first, ...more] = homes.filter((one) => !goes.has(one.id) && one.uses.has(id));
-  if (first) return `Stays, because ${called(first.name)} ${more.length ? `and ${more.length} more use` : "uses"} it`;
+  if (first) return `Stays, because ${calledHome(first, homes)} ${more.length ? `and ${more.length} more use` : "uses"} it`;
   const item = [...characters, ...books].find((one) => one.id === id);
   if (item?.state === "open" && !item.content.for_story) return "Stays, because you keep it in Yours";
   return "Stays, because somebody else has it";

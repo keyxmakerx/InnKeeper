@@ -7,7 +7,7 @@ import type { LedgerStart } from "../../protocol/LedgerStart";
 import type { LedgerLine } from "../../ui/ledger";
 import { initSync } from "../../wasm/inn_wasm";
 import {
-  asBefore, MOST_OUTFITS, MOST_PIECES, shownLines, shownOutfits, storedLines, storedOutfits, withSecrecy,
+  asBefore, MOST_OUTFITS, MOST_PIECES, shownLines, shownOutfits, storedLines, storedOutfits, withLine, withoutLine, withSecrecy,
 } from "./starting";
 import { merge } from "./story/merge";
 import Starting from "./Starting.svelte";
@@ -83,6 +83,36 @@ test("a name that is half typed stays when the page changes elsewhere", () => {
     expect(field(label).value, name).toBe("Half");
   }
   unmount(screen);
+});
+
+const names = (lines: readonly LedgerLine[]) => lines.map(({ name }) => name);
+const typed = (name: string, text: string): LedgerLine => ({ id: crypto.randomUUID(), name, text });
+
+test("the usual lines are there to fill in, and stay out of what is stored until then", () => {
+  const shown = shownLines({ lines: [], outfits: [] });
+  expect(names(shown)).toEqual(["Clothing", "Doing", "Feeling", "Carries", "Wound"]);
+  expect(shown.every(({ fixed }) => fixed)).toBe(true);
+  expect(storedLines(shown)).toEqual({ fits: [], left: [] });
+  // One that was typed before stands in the same place, and can be removed.
+  const own = shownLines({ ...start, lines: [...start.lines, { line: { other: "carries" }, now: "a lamp", secret: false }] });
+  expect(names(own)).toEqual(["Clothing", "Doing", "Feeling", "carries", "Wound", "Health"]);
+  expect(own.map(({ fixed }) => !!fixed)).toEqual([true, false, false, false, true, false]);
+});
+
+test("a usual line that is typed anew takes the empty place, and is empty again once removed", () => {
+  const shown = shownLines({ lines: [], outfits: [] });
+  const [carries, other] = [typed("carries", "a lamp"), typed("Mount", "a mule")];
+  const now = withLine(withLine(shown, carries), other);
+  expect(names(now)).toEqual(["Clothing", "Doing", "Feeling", "carries", "Wound", "Mount"]);
+  isAccepted({ lines: storedLines(now).fits, outfits: [] });
+  const without = withoutLine(withoutLine(now, carries), other);
+  expect(names(without)).toEqual(names(shown).map((one) => (one === "Carries" ? "carries" : one)));
+  expect(storedLines(without).fits).toEqual([]);
+});
+
+test("a page that is full shows no empty lines", () => {
+  const lines = Array.from({ length: 11 }, (_, at) => ({ line: { other: `Line ${at}` }, now: "x", secret: false }));
+  expect(shownLines({ lines, outfits: [] })).toHaveLength(12);
 });
 
 test("what is not filled in yet waits without a word", () => {

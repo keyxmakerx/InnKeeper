@@ -1,4 +1,4 @@
-import { EngineError, newPiece } from "../../../engine";
+import { asGroup, EngineError, newPiece } from "../../../engine";
 import { addOwn, editOwn, printOf, saveOwn, settleChange, stepOf, takeWhatStays, treeStepOf } from "../../../engine/own";
 import { openMessage } from "../../../engine/saved";
 import type { StoryBook } from "../../../engine/types/StoryBook";
@@ -16,7 +16,7 @@ import { Tree } from "../../chat/tree";
 import type { Today } from "../../../ui/plan";
 import { ApiError, type Data, type Item } from "../../data";
 import { isCovered as isCoveredIn } from "../../chat/groups";
-import { todayIn } from "../../chat/happens";
+import { todayIn, toldIn } from "../../chat/happens";
 import { stampedHere } from "../../chat/stamps";
 import { withOtherStarts, withStarts } from "../../chat/starts";
 import { acceptLore } from "../../memory/accept";
@@ -141,10 +141,16 @@ export class StoryPage extends Editing {
     const isTogether = roleplay.elsewhere.length === 0;
     return todayIn({ roleplay, branch: isTogether ? stampedHere(roleplay, this.messages) : this.messages });
   });
-  /** The messages on screen. Undefined until they are read. */
-  get told(): readonly SavedMessage[] | undefined {
-    return this.messagesRead ? this.messages : undefined;
-  }
+  /** The message that told each secret, for those on stage. Undefined until they are read. */
+  readonly secretsTold = $derived.by((): Readonly<Record<string, string | null>> | undefined => {
+    if (!this.here || !this.messagesRead) return undefined;
+    const begun = new Set(this.messages.flatMap(({ events }) => events.map(({ event }) => event)));
+    // A long branch takes a while to hand over.
+    if (!this.lore.some(({ id, plan }) => plan?.reveals && begun.has(id))) return {};
+    const { roleplay, pieces, books } = this.here;
+    const view = roleplay.elsewhere.length ? asGroup(roleplay, this.messages, null) : { roleplay, branch: this.messages };
+    return view ? toldIn({ ...view, pieces, books }) : {};
+  });
 
   /** What is remembered at the newest message, as far as this page has needed it. */
   get remembered(): readonly ShownMemory[] {
@@ -727,7 +733,7 @@ export class StoryPage extends Editing {
 
   /** Adds someone new, who is on stage. Returns the id. */
   addPerson(name: string, kind: KindRef = { built_in: "person" }): string {
-    const piece = { ...newPiece(kind, this.kinds), name, for_story: true };
+    const piece = { ...newPiece(kind, this.kinds), name, for_story: true, made: Date.now() };
     const cast = [onStage(piece.id), ...this.story!.cast];
     this.made.add(piece.id);
     this.joined.add(piece.id);

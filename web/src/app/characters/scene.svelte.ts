@@ -6,6 +6,7 @@ import type { KindRef } from "../../protocol/KindRef";
 import type { Piece } from "../../protocol/Piece";
 import type { Scene } from "../../protocol/Scene";
 import type { ServiceRef } from "../../protocol/ServiceRef";
+import { goneOf, withoutPerson } from "./cast";
 import { Editing, type Entries } from "./editing.svelte";
 import { emptyBook } from "./records";
 
@@ -30,6 +31,9 @@ export class ScenePage extends Editing {
       return piece ? [{ member, piece }] : [];
     }),
   );
+  /** Whoever was deleted, but still has a place here. */
+  gone = $state.raw<readonly string[]>([]);
+  readonly empty = $derived((this.scene?.cast ?? []).flatMap(({ piece }) => (this.gone.includes(piece) && !this.piece(piece) ? [piece] : [])));
   /** Those of the scene, and those that come along with somebody in it. */
   readonly books = $derived.by(() => {
     const own = this.bookIds;
@@ -74,6 +78,16 @@ export class ScenePage extends Editing {
       if (!this.records.has(book)) unreadable += await this.bringBook(book);
     }
     this.unreadable = unreadable;
+    const lost = this.scene.cast.map(({ piece }) => piece).filter((id) => !this.records.has(id));
+    const gone = await goneOf(this.data, lost);
+    if (!this.isClosed()) this.gone = gone;
+  }
+
+  /** Takes out the places of all who were deleted. */
+  clearEmpty(): void {
+    if (!this.scene) return;
+    const { cast, groups, openings } = this.empty.reduce((scene, id) => ({ ...scene, ...withoutPerson(scene, id) }), this.scene);
+    this.edit("people", { cast, groups, openings });
   }
 
   edit(at: string, part: Partial<Scene>, typing = false): void {
@@ -105,7 +119,7 @@ export class ScenePage extends Editing {
 
   /** Adds someone new. Returns the id. */
   addPerson(name: string, kind: KindRef = { built_in: "person" }): string {
-    const piece = { ...newPiece(kind, this.kinds), name, for_story: true };
+    const piece = { ...newPiece(kind, this.kinds), name, for_story: true, made: Date.now() };
     this.unnamed.add(piece.id);
     this.change("people", [
       [piece.id, { collection: "character", parent: null, content: piece }],
@@ -155,18 +169,7 @@ export class ScenePage extends Editing {
 
   /** Takes a character out of this scene only, and out of its ways to begin. */
   takeOut(id: string): void {
-    const { scene } = this;
-    if (!scene) return;
-    const cast = scene.cast.filter(({ piece }) => piece !== id);
-    this.edit("people", {
-      cast,
-      groups: scene.groups.filter((group) => cast.some((one) => one.group === group.id)),
-      openings: scene.openings.map((one) => ({
-        ...one,
-        speaker: one.speaker === id ? null : one.speaker,
-        stage: one.stage.filter((piece) => piece !== id),
-      })),
-    });
+    if (this.scene) this.edit("people", withoutPerson(this.scene, id));
   }
 
   /** Takes a lorebook out of this scene only. */

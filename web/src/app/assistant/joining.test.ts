@@ -388,3 +388,19 @@ test("a page that shows who is in a story hears of each change that is saved", (
   scene("The Quay");
   expect(talk.changes).toBe(changes + 1);
 });
+
+test.each([true, false])("nothing tells what stands beside the texts of somebody it may not read now, there or not: %s", async (isThere) => {
+  const draft = await joined();
+  const now = await saved<Piece>(draft);
+  const outfits = isThere ? [{ id: crypto.randomUUID(), name: "Uniform", pieces: [{ name: "Coat", state: "worn" }] }] : [];
+  store.put("character", { ...now, importance: isThere ? "critical" : "standard", voice: { ...now.voice!, ledger: { lines: [], outfits } } } as Piece);
+  const { length } = ai.asked;
+  ai.moves = [{ more_of_them: { ref: draft.ref, outfits: [{ name: "Uniform", remove: true }], importance: "critical" } }, "Here."];
+  await talk.send("Change her");
+  expect(JSON.stringify(ai.results)).toContain("Not all of it fits");
+  ai.moves = ["Yes."];
+  await talk.send("And now?");
+  // The list of drafts goes along with each message.
+  const system = ai.asked.slice(length).map(({ messages }) => JSON.stringify(messages.filter(({ role }) => role !== "assistant" && role !== "tool")));
+  expect(system.join()).not.toMatch(/Outfit: Uniform|How important/);
+});

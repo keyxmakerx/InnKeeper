@@ -309,6 +309,7 @@ fn read_entry(
         drafted_from_private: false,
         drafted_from_outside: false,
         for_story: false,
+        made: None,
     };
     kept.store(&mut piece);
     let Some(carried) = carried else {

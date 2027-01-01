@@ -266,6 +266,11 @@ pub fn where_events_stand(story: &str) -> Answer {
     write(&inn_engine::where_events_stand(&read::<Story>(story)?))
 }
 
+#[wasm_bindgen(js_name = secretsTold)]
+pub fn secrets_told(story: &str) -> Answer {
+    write(&inn_engine::secrets_told(&read::<Story>(story)?))
+}
+
 #[wasm_bindgen(js_name = lengthForEvents)]
 pub fn length_for_events(story: &str) -> Answer {
     write(&inn_engine::length_for_events(&read::<Story>(story)?))

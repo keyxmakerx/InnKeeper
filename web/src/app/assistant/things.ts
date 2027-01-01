@@ -25,6 +25,8 @@ import { inTurnFor } from "../chat/one-by-one";
 import { isOurThing, saysOurs, textOfThing } from "../characters/examples/ours";
 import { isFromOthers, type Named, type Origin, whoWrote } from "../characters/outside";
 import { type Using, whatStoriesUse } from "../characters/using";
+import { surpriseNumbers } from "../chat/encounters";
+import { partOf } from "../characters/story/values";
 import { sourcesOf, storyHere, unplaced } from "../chat/sources";
 import type { Data, Item } from "../data";
 import { Agreements, type Describe } from "../together/agreed.svelte";
@@ -107,6 +109,14 @@ export class Things {
     this.apart = [];
     this.kinds = [];
     this.ours = new Set();
+  }
+
+  /** Which of the covered events in its lorebook it is. The same as on the pages. */
+  surpriseNumber(id: string): number | undefined {
+    const thing = this.all.get(id);
+    if (thing?.collection !== "lore") return undefined;
+    const others = [...this.all.values()].filter((one) => one.collection === "lore" && one.book === thing.book);
+    return surpriseNumbers(others.flatMap(({ content }) => ("plan" in content && partOf(content) === "events" ? [content] : []))).get(id);
   }
 
   /** Reads again what has changed. Call it before each look. */

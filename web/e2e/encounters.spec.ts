@@ -107,6 +107,8 @@ test("a secret comes out only for those who are there, and their page says so", 
   await expectAccessible(page);
   await picture(page, "secret");
   await settings.getByRole("button", { name: "Leave it to the story" }).click();
+  await expect(settings).toContainText("It waits now");
+  await picture(page, "waits", settings.getByText("It waits now"));
   await settings.getByRole("button", { name: new RegExp(SECRET) }).click();
   await expect(settings).toContainText("A secret about Osric Vane.");
 
@@ -127,6 +129,11 @@ test("a secret comes out only for those who are there, and their page says so", 
   await again.getByRole("button", { name: new RegExp(SECRET) }).click();
   await again.getByRole("button", { name: "Begin now" }).click();
   await expect(again).toContainText("Happening now");
+  // Not before somebody tells it, which here is the next one to answer.
+  await looks("This secret has not come out yet.");
+  await page.goto(played);
+  await write(page, "“Who rode up just now?”");
+  await expect(page.getByRole("article").last()).toContainText("A duke?");
   await looks(/Came out\. .*Marta Quill.* know it now\./);
 });
 

@@ -44,6 +44,7 @@ fn person(n: u128, name: &str) -> Piece {
         ..piece(n, name)
     };
     with_wishes(&mut person, "SECRET");
+    person.made = Some(4_242_424_242);
     person
 }
 
@@ -218,6 +219,8 @@ fn nothing_behind() -> Behind {
 fn leaves(sent: &impl Serialize) -> String {
     let text = serde_json::to_string(sent).unwrap();
     assert!(!text.contains("SECRET"), "{text}");
+    // When somebody was made is for their owner alone.
+    assert!(!text.contains("4242424242"), "{text}");
     let left = (1..NEW).find(|n| text.contains(&id(*n).to_string()));
     assert_eq!(left, None, "{text}");
     text
