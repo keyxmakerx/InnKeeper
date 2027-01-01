@@ -3,7 +3,7 @@ import type { PictureInfo } from "../../protocol/PictureInfo";
 import type { Record as WireRecord } from "../../protocol/Record";
 import type { RecordPage } from "../../protocol/RecordPage";
 import { fromBase64, onLock, openOldVault, type OpenVault, type Place, toBase64, VaultError, vaultOf } from "../vault";
-import { ApiError, type Key, type Problem, RecordApi } from "./api";
+import { ApiError, type Key, type Problem, RecordApi, ServerClock } from "./api";
 import { type Confirmed, done, type Found, LocalRecords, type Pending, type Prepared } from "./local";
 import { withLock } from "./lock";
 import {
@@ -15,6 +15,7 @@ import {
   type OldRecords,
   OldVaults,
 } from "./old";
+import { isTrash, Lying, settled, type Trash, without } from "./trash";
 
 export type Item<T = unknown> = {
   id: string;
@@ -96,7 +97,8 @@ export interface PutBack {
   kept: string[];
   /** What is here is locked, and could be newer. It stays, whatever was asked. */
   locked: string[];
-  /** Deleted here since, from a story or lorebook that is still here. */
+  /** Deleted here since, from a story or lorebook that is still here, or about to be
+   * deleted for good. */
   deleted: string[];
   /** What it belongs to is not here. */
   alone: string[];
@@ -192,6 +194,7 @@ export class Data {
   private asked = false;
   private readonly api: RecordApi;
   private readonly quietApi: RecordApi;
+  private readonly clock = new ServerClock();
   private readonly old: OldVaults;
   private learning: Promise<void> | undefined;
   private moving: Promise<void> | undefined;
@@ -199,6 +202,11 @@ export class Data {
   private leftover: Prepared | undefined;
   /** Some came from the server, and may be about older keys. */
   private newSettings = false;
+  private readonly lies: Lying;
+  /** What lay in the trash can when the listeners last heard something. */
+  private told: ReadonlySet<string> = new Set();
+  /** Notices go on one after the other, each once it is known what is hidden. */
+  private telling: Promise<void> = Promise.resolve();
 
   private constructor(
     private readonly name: string,
@@ -208,10 +216,15 @@ export class Data {
     private readonly factory: IDBFactory,
   ) {
     this.old = new OldVaults(vault);
-    this.api = new RecordApi(send, false, () => this.keys());
-    this.quietApi = new RecordApi(send, true, () => this.keys());
+    this.api = new RecordApi(send, false, () => this.keys(), this.clock);
+    this.quietApi = new RecordApi(send, true, () => this.keys(), this.clock);
+    this.lies = new Lying(local, (row) => this.contentOf(row));
     this.tabs = new BroadcastChannel(name);
-    this.tabs.onmessage = ({ data }: MessageEvent<Change[]>) => this.tell(data);
+    this.tabs.onmessage = ({ data }: MessageEvent<Change[]>) => {
+      // Whatever version of the app the other tab runs.
+      if (data.some(({ collection }) => collection === "settings")) this.lies.forget();
+      void this.hear(data);
+    };
     this.stopLockListener = onLock((vaults) => {
       if (!vaults || vaults.includes(vault.id)) this.close();
     });
@@ -231,15 +244,19 @@ export class Data {
     }
     await data.learnHere();
     data.leftover = (await local.meta("prepared")) ?? undefined;
+    data.told = await data.lies.now();
     return data;
   }
 
-  // Reading
+  // Reading. Whatever lies in the trash can is not there, with all that is below it. This
+  // is the only place that hides it. Sync, conflicts, a change of the vault key and
+  // whatever else reads the local copy itself still see it.
 
   async get<T>(id: string): Promise<Item<T> | undefined> {
+    const hidden = await this.lies.now();
     const { pending, confirmed } = await this.local.find(id);
     const row = pending ?? confirmed;
-    return row && this.item<T>(row);
+    return row && !lies(row, hidden) ? this.item<T>(row) : undefined;
   }
 
   /**
@@ -247,15 +264,24 @@ export class Data {
    * it: records name them, and `loadPicture` fetches one when it is needed.
    */
   async list<T>(collection: Collection, parent: string | null = null): Promise<Item<T>[]> {
-    const rows = await this.local.in(collection, parent ?? "");
-    const items = await Promise.all(rows.map((row) => this.item<T>(row)));
-    return items.filter((item) => item !== undefined);
+    return this.opened(await this.shownIn(collection, parent));
   }
 
   /** How many `list` would give, without opening any of them. */
   async count(collection: Collection, parent: string | null = null): Promise<number> {
+    return (await this.shownIn(collection, parent)).filter(({ blob }) => blob !== null).length;
+  }
+
+  private async shownIn(collection: Collection, parent: string | null): Promise<(Confirmed | Pending)[]> {
+    const hidden = await this.lies.now();
+    if (parent !== null && hidden.has(parent)) return [];
     const rows = await this.local.in(collection, parent ?? "");
-    return rows.filter(({ blob }) => blob !== null).length;
+    return hidden.size ? rows.filter((row) => !lies(row, hidden)) : rows;
+  }
+
+  private async opened<T>(rows: readonly (Confirmed | Pending)[]): Promise<Item<T>[]> {
+    const items = await Promise.all(rows.map((row) => this.item<T>(row)));
+    return items.filter((item) => item !== undefined);
   }
 
   /**
@@ -269,7 +295,9 @@ export class Data {
   ): Promise<number | null> {
     // The server's copy may be behind ours, and must not replace it.
     if (await this.local.meta("restored")) throw new ApiError("restored");
+    // The settings come first, and say what lies in the trash can.
     await this.learn(this.api);
+    if (parent !== null && (await this.lies.now()).has(parent)) return null;
     const page = checked(await this.api.list(collection, parent, before));
     await this.receive(page.records);
     return page.next;
@@ -288,12 +316,12 @@ export class Data {
    */
   async saveAll(drafts: Draft[]): Promise<string[]> {
     const ids = drafts.map((draft) => draft.id ?? crypto.randomUUID());
-    this.changed(await this.locally(() => this.write(drafts, ids)));
+    await this.changed(await this.locally(() => this.write(drafts, ids)));
     return ids;
   }
 
-  /** Call it inside `locally`. */
-  private async write(drafts: readonly Draft[], ids: readonly string[]): Promise<Pending[]> {
+  /** Call it inside `locally`. With `first` it is sent before all that waits already. */
+  private async write(drafts: readonly Draft[], ids: readonly string[], first = false): Promise<Pending[]> {
     const parents = drafts.flatMap((draft) => draft.parent ?? []);
     const found = await this.local.findAll([...ids, ...parents]);
     let order = (await this.local.meta("order")) ?? 0;
@@ -319,7 +347,7 @@ export class Data {
           sent: before?.sent ?? [],
           conflict: before?.conflict ?? 0,
           ...(before?.common && { common: before.common }),
-          order: before?.order ?? ++order,
+          order: first ? 0 : (before?.order ?? ++order),
           blob: await this.seal(collection, id, above, base + 1, encode(content)),
         };
       }),
@@ -354,7 +382,189 @@ export class Data {
       }
       return [row, ...below];
     });
-    this.changed(gone);
+    await this.changed(gone);
+  }
+
+  // The trash can
+
+  /** Every deletion that can be taken back, with the id of its record. */
+  async lying(): Promise<{ id: string; trash: Trash }[]> {
+    await this.lies.now();
+    return this.lies.all().filter(({ trash }) => trash.things.length > 0);
+  }
+
+  /** Only for the page of the trash can. Everybody else asks `get`. */
+  async getLying<T>(id: string): Promise<Item<T> | undefined> {
+    const { pending, confirmed } = await this.local.find(id);
+    const row = pending ?? confirmed;
+    return row && this.item<T>(row);
+  }
+
+  /** The same for what is below something that lies there. */
+  async listLying<T>(collection: Collection, parent: string): Promise<Item<T>[]> {
+    return this.opened(await this.local.in(collection, parent));
+  }
+
+  /**
+   * Hides these things, with all that is below them, until they come back or are deleted
+   * for good. `drafts` are saved in the same step, all or nothing: what stays has to stop
+   * naming them. Nothing happens for what is gone, or lies there already.
+   */
+  async putAway(
+    ids: readonly string[],
+    { chosen, places, books }: Pick<Trash, "chosen" | "places" | "books">,
+    drafts: readonly Draft[] = [],
+  ): Promise<void> {
+    const at = this.clock.now();
+    const rows = await this.locally(async () => {
+      const hidden = await this.lies.now();
+      const things: Trash["things"] = [];
+      for (const id of new Set(ids)) {
+        const sum = hidden.has(id) ? 0 : await this.sumOf(id);
+        if (sum > 0) things.push({ id, sum });
+      }
+      if (things.length === 0) return [];
+      const content: Trash = { about: "trash", form: 1, at, chosen: [...chosen], things, places, books };
+      // It goes out first, so that another device never shows a part of it.
+      const all: Draft[] = [{ collection: "settings", content }, ...drafts];
+      return this.write(all, all.map((draft) => draft.id ?? crypto.randomUUID()));
+    });
+    if (rows.length > 0) await this.changed(rows);
+  }
+
+  /** Shows these again, and saves `drafts` in the same step. Those that are being deleted
+   * for good stay where they are. Returns the others. */
+  async takeBack(ids: readonly string[], drafts: readonly Draft[] = []): Promise<string[]> {
+    const back = new Set<string>();
+    const rows = await this.locally(async () => {
+      const edits = await this.takenOut(ids, back);
+      if (back.size === 0) return [];
+      const all = [...edits, ...drafts];
+      return this.write(all, all.map((draft) => draft.id ?? crypto.randomUUID()));
+    });
+    if (rows.length > 0) await this.changed(rows);
+    await this.dropEmpty();
+    return [...back];
+  }
+
+  /** The records of the trash can without these. Call it inside `locally`. */
+  private async takenOut(ids: readonly string[], back: Set<string>): Promise<Draft[]> {
+    await this.lies.now();
+    return this.lies.all().flatMap(({ id, trash }) => {
+      const out = trash.things.filter((one) => one.sum !== 0 && ids.includes(one.id)).map((one) => one.id);
+      for (const one of out) back.add(one);
+      return out.length ? [{ id, collection: "settings" as const, content: without(trash, new Set(out)) }] : [];
+    });
+  }
+
+  /**
+   * Deletes these for good. First the server has to take a mark that says so: without it
+   * something could be deleted that another device has just brought back. So it needs a
+   * connection. If that is lost halfway, the next sync of any device goes on with it.
+   */
+  async clearLying(ids: readonly string[]): Promise<void> {
+    const rows = await this.locally(async () => {
+      await this.lies.now();
+      const drafts = this.lies.all().flatMap(({ id, trash }) => {
+        if (!trash.things.some((one) => one.sum !== 0 && ids.includes(one.id))) return [];
+        const things = trash.things.map((one) => (ids.includes(one.id) ? { ...one, sum: 0 } : one));
+        return [{ id, collection: "settings" as const, content: { ...trash, things } }];
+      });
+      // Without room, something that waits before it would hold it up, and with it the
+      // deletion that makes room.
+      return this.write(drafts, drafts.map(({ id }) => id), true);
+    });
+    if (rows.length > 0) await this.changed(rows);
+    await this.sync();
+  }
+
+  /** Deletes what the server has the mark for. Says whether there is something to send. */
+  private async goOn(isFull = false): Promise<boolean> {
+    await this.lies.now();
+    let any = false;
+    for (const { id, trash } of this.lies.all()) {
+      const going = trash.things.filter(({ sum }) => sum === 0).map((one) => one.id);
+      if (going.length === 0) continue;
+      const { pending, confirmed } = await this.local.find(id);
+      // Without room the server may never take the record. If it never had it, no other
+      // device knows of it, and nobody can have taken anything out.
+      if (pending && !(isFull && !confirmed)) continue;
+      for (const one of going) if ((await this.sumOf(one)) > 0) await this.remove(one);
+      // The record goes last, so that nothing shows again if this is cut short.
+      await this.strike(id, new Set(going));
+      any = true;
+    }
+    return (await this.dropEmpty()) || any;
+  }
+
+  /** Takes these out of one record as it is by now: meanwhile somebody can have brought
+   * back something else of it. */
+  private async strike(id: string, gone: ReadonlySet<string>): Promise<void> {
+    const rows = await this.locally(async () => {
+      await this.lies.now();
+      const now = this.lies.all().find((one) => one.id === id);
+      return now ? this.write([{ id, collection: "settings", content: without(now.trash, gone) }], [id]) : [];
+    });
+    if (rows.length > 0) await this.changed(rows);
+  }
+
+  /** Deletes the records of deletions of which nothing is left. */
+  private async dropEmpty(): Promise<boolean> {
+    await this.lies.now();
+    const empty = this.lies.all().filter(({ trash }) => trash.things.length === 0);
+    for (const { id } of empty) await this.remove(id);
+    return empty.length > 0;
+  }
+
+  /** The versions of something and of all below it. 0 if it is not there. What was deleted
+   * below it counts too, or a new message in place of an old one would not be noticed. */
+  private async sumOf(id: string): Promise<number> {
+    const { pending, confirmed } = await this.local.find(id);
+    const row = pending ?? confirmed;
+    if (!row || row.blob === null) return 0;
+    let sum = place(row).version;
+    for (const collection of kindsBelow(row.collection)) {
+      for (const one of await this.local.in(collection, id)) sum += place(one).version;
+    }
+    return sum;
+  }
+
+  /** Which of these were changed since they went in, by their ids. */
+  async changedLying(): Promise<Set<string>> {
+    const changed = new Set<string>();
+    for (const { trash } of await this.lying()) {
+      for (const { id, sum } of trash.things) if (sum !== 0 && (await this.sumOf(id)) !== sum) changed.add(id);
+    }
+    return changed;
+  }
+
+  /** Nobody is ever asked which version of such a record counts. */
+  private async settleTrash(): Promise<void> {
+    const waiting = (await this.local.conflicts()).filter(({ collection }) => collection === "settings");
+    if (waiting.length === 0) return;
+    const rows = await this.locally(async () => {
+      const found = await this.local.findAll(waiting.map(({ id }) => id));
+      const pending: Pending[] = [];
+      const done: string[] = [];
+      for (const { pending: mine, confirmed: theirs } of found.values()) {
+        if (!mine?.conflict || !theirs) continue;
+        const ours = mine.blob === null ? null : await this.contentOf(mine);
+        const other = theirs.blob === null ? null : await this.contentOf(theirs);
+        if (![ours, other].every((one) => one === null || isTrash(one))) continue;
+        done.push(mine.id);
+        // Gone stays gone.
+        if (!isTrash(other)) continue;
+        const content = settled(isTrash(ours) ? ours : { ...other, things: [] }, other);
+        if (JSON.stringify(content) === JSON.stringify(other)) continue;
+        const { id, collection, parent, order } = mine;
+        const base = theirs.version;
+        const blob = await this.seal(collection, id, parent, base + 1, encode(content));
+        pending.push({ id, collection, parent, base, blob, sent: [], order, conflict: 0 });
+      }
+      await this.local.edit({ settled: done, pending });
+      return [...found.values()].flatMap(({ confirmed }) => confirmed ?? []);
+    });
+    await this.announce(rows);
   }
 
   // Conflicts
@@ -365,7 +575,7 @@ export class Data {
     const found = await this.local.findAll(ids);
     const others = [...found.values()].flatMap(({ confirmed }) => confirmed?.parent || []);
     const places = await this.local.findAll(others);
-    return Promise.all(
+    const all = await Promise.all(
       pending.map(async (change) => {
         const theirs = found.get(change.id)?.confirmed;
         const parent = placeOf(change, theirs, new Map([...places, ...found]));
@@ -378,6 +588,11 @@ export class Data {
           orphaned: parent === change.parent && isDeleted(found.get(parent)),
         };
       }),
+    );
+    // `settleTrash` is about to settle those.
+    const aboutTrash = (item: Item | undefined) => item?.state === "open" && isTrash(item.content);
+    return all.filter(
+      ({ mine, theirs }) => ![mine, theirs].some(aboutTrash) || ![mine, theirs].every((one) => !one || aboutTrash(one)),
     );
   }
 
@@ -404,7 +619,7 @@ export class Data {
       await this.local.edit({ pending: [joined] });
       return joined;
     });
-    if (joined) this.changed([joined]);
+    if (joined) await this.changed([joined]);
     return joined !== undefined;
   }
 
@@ -462,7 +677,7 @@ export class Data {
       await this.local.edit({ settled: [id], pending, order });
       return { rows: [mine, ...pending], copy };
     });
-    this.changed(rows);
+    await this.changed(rows);
     return copy;
   }
 
@@ -548,7 +763,7 @@ export class Data {
   /**
    * Every record of this account, as it is sealed, with those first that others
    * belong to. Leaves out and counts what does not open, unless this browser still
-   * has the version before. Throws `NotReady` if somebody has to pick a side first.
+   * has the version before. The trash can and what lies in it stay out. Throws `NotReady` if somebody has to pick a side first.
    */
   async *forCopy(): AsyncGenerator<ForCopy> {
     await this.sync().catch((error) => {
@@ -558,7 +773,10 @@ export class Data {
     if ((await this.local.conflicts()).length > 0) throw new NotReady("conflicts");
     for (const below of [false, true]) {
       const pick = async (rows: readonly (Confirmed | Pending)[]) => {
-        const some = rows.filter((row) => row.blob !== null && (row.parent !== "") === below);
+        const hidden = await this.lies.now();
+        const trash = new Set(this.lies.all().map(({ id }) => id));
+        const isIn = (row: Confirmed | Pending) => !lies(row, hidden) && !trash.has(row.id);
+        const some = rows.filter((row) => row.blob !== null && (row.parent !== "") === below && isIn(row));
         const all = await Promise.all(some.map((row) => this.sealedForCopy(row)));
         return {
           records: all.filter((one) => typeof one === "object"),
@@ -589,10 +807,18 @@ export class Data {
     return as(await this.seal(collection, id, parent, version, encode(content)));
   }
 
-  async *pictures(): AsyncGenerator<PictureInfo[]> {
+  /** Those of all that is not in the trash can, or with `lying` of everything. */
+  async *pictures(lying = false): AsyncGenerator<PictureInfo[]> {
     for (let after: string | null = null; ; ) {
       const { pictures, next } = await this.api.pictures(after);
-      yield pictures;
+      const hidden = await this.lies.now();
+      const found = hidden.size && !lying ? await this.local.findAll(pictures.map(({ record }) => record)) : undefined;
+      // A picture names its record, and that names the story it is in.
+      const isIn = ({ record }: PictureInfo) => {
+        const { pending, confirmed } = found!.get(record)!;
+        return !lies({ id: record, parent: (pending ?? confirmed)?.parent ?? null }, hidden);
+      };
+      yield found ? pictures.filter(isIn) : pictures;
       if (next === null) return;
       after = next;
     }
@@ -625,16 +851,21 @@ export class Data {
     const rows = await this.locally(async () => {
       const found = await this.local.findAll(records.flatMap(({ id, parent }) => [id, parent ?? ""]));
       const drafts: ForPutBack[] = [];
+      const hidden = await this.lies.now();
+      const going = new Set(this.lies.all().flatMap(({ trash }) => trash.things.flatMap(({ id, sum }) => (sum === 0 ? [id] : []))));
       for (const record of records) {
-        const place = await this.placeInCopy(record, found, choice);
+        // Its deletion for good is on the way and would take it again.
+        const place = going.has(record.id) ? "deleted" : await this.placeInCopy(record, found, choice, hidden);
         const where = typeof place === "string" ? place : place.where;
         done[where].push(record.id);
         if (typeof place === "object") drafts.push({ ...record, content: place.content });
       }
       if (choice.dry || drafts.length === 0) return [];
-      return this.write(drafts, drafts.map(({ id }) => id));
+      // What comes back from a copy does not lie in the trash can any more.
+      const all = [...(await this.takenOut(drafts.map(({ id }) => id), new Set())), ...drafts];
+      return this.write(all, all.map((draft) => draft.id!));
     });
-    if (rows.length > 0) this.changed(rows);
+    if (rows.length > 0) await this.changed(rows);
     return done;
   }
 
@@ -642,20 +873,23 @@ export class Data {
     record: ForPutBack,
     found: Map<string, Found>,
     { over, deleted, revived, fit, dry }: PutBackChoice,
+    hidden: ReadonlySet<string>,
   ): Promise<Exclude<keyof PutBack, Saved> | { where: Saved; content: unknown }> {
     const { id, collection, parent, content } = record;
     const comes = parent !== null && revived.has(parent);
-    const above = parent === null ? undefined : found.get(parent);
+    // To the person it was deleted, so nothing comes to stand below it unseen.
+    const above = parent === null || hidden.has(parent) ? undefined : found.get(parent);
     if (!(dry && comes) && !fits(collection, parent, above)) return "alone";
     const { confirmed, pending } = found.get(id)!;
     const row = pending ?? confirmed;
+    const isGone = row?.blob === null || hidden.has(id);
     if (row && (row.collection !== collection || pending?.conflict)) return "kept";
     // Stories allow a service by its id, and nobody knows any more which address a
     // deleted one had. Set up anew, it gets another id.
-    if (row?.blob === null && collection === "provider") return "deleted";
-    if (row?.blob === null && parent !== null && !comes && !deleted) return "deleted";
+    if (isGone && collection === "provider") return "deleted";
+    if (isGone && parent !== null && !comes && !deleted) return "deleted";
     if (!(await this.canSave(record))) return "unfit";
-    if (!row || row.blob === null) {
+    if (!row || isGone) {
       const fitted = fit(record);
       return typeof fitted === "string" ? fitted : { where: "saved", ...fitted };
     }
@@ -737,7 +971,11 @@ export class Data {
           this.asked = false;
           try {
             await withLock(`${this.name}-sync`, () => this.exchange(api));
+            if (await this.goOn()) this.again = true;
           } catch (error) {
+            // The marks may have arrived all the same, and what they are for makes room.
+            const isFull = error instanceof ApiError && error.code === "storage_full";
+            if (isFull && (await this.goOn(true))) this.again = true;
             // Asked again meanwhile, as when the connection came back while an
             // earlier try was still failing.
             if (!this.again || this.stop.signal.aborted) throw error;
@@ -945,15 +1183,17 @@ export class Data {
         if (!row?.blob || !from || !before.knows(from)) continue;
         const content = await contentIn(before, row, from === vault);
         if (content === undefined) continue;
-        // The usual model and the names of devices would stand beside today's.
-        if (row.collection === "settings" && !claimsOldKeys(content)) continue;
+        // The usual model and the names of devices would stand beside today's. Without
+        // its record, what lies in the trash can would be in the lists again.
+        const isAboutTrash = isTrash(content);
+        if (row.collection === "settings" && !claimsOldKeys(content) && !isAboutTrash) continue;
         if (row.collection === "provider") {
           const { id } = row;
           const seal = await hashOf(row.blob);
           if (services && !services.some((one) => one.id === id && one.seal === seal)) continue;
           found.services.push({ id, seal, content });
         }
-        found.counts[row.collection] = (found.counts[row.collection] ?? 0) + 1;
+        if (!isAboutTrash) found.counts[row.collection] = (found.counts[row.collection] ?? 0) + 1;
         await lists.add(from, row.id, row.blob);
       }
     }
@@ -1093,6 +1333,8 @@ export class Data {
       const content = "base" in row ? undefined : await this.aboutOldKeys(row);
       if (content && (await this.old.learn(row.id, content))) learned = true;
     }
+    // What lies in the trash can may be written with a key that is only known now.
+    if (learned) this.lies.forget();
     return learned;
   }
 
@@ -1115,7 +1357,7 @@ export class Data {
   /** For screens that show something as locked which now opens. */
   private async announceAll(): Promise<void> {
     for await (const some of this.local.all(RESEND_AT_ONCE)) {
-      this.announce(some.flatMap(({ confirmed }) => confirmed ?? []));
+      await this.announce(some.flatMap(({ confirmed }) => confirmed ?? []));
     }
   }
 
@@ -1337,9 +1579,15 @@ export class Data {
 
   private async pull(api: RecordApi): Promise<void> {
     const since = (await this.local.meta("cursor")) ?? 0;
-    for await (const { records } of this.pages(api, since, true)) {
+    let isFirst = true;
+    for await (const { records, next } of this.pages(api, since, true)) {
+      // Something can come long before the record that says it lies in the trash can, and
+      // a page would show it until then, or until the next try if this one breaks off.
+      if (isFirst && next !== null) for await (const settings of this.settings(api)) await this.receive(settings);
+      isFirst = false;
       await this.receive(records, records.at(-1)?.seq);
     }
+    await this.settleTrash();
   }
 
   /** Reads all changes after `since`. With `check`, stops if the server went back. */
@@ -1448,7 +1696,7 @@ export class Data {
       await this.local.edit({ confirmed, pending: [...pending.values()], settled, cursor });
       return [...confirmed.filter(({ id }) => !quiet.has(id)), ...pending.values()];
     });
-    if (news.length > 0) this.announce(news);
+    if (news.length > 0) await this.announce(news);
   }
 
   /** Whether the server's version says the same as one that our change builds on,
@@ -1517,7 +1765,7 @@ export class Data {
       }
       return confirmed ?? pending;
     });
-    if (row) this.announce([row]);
+    if (row) await this.announce([row]);
   }
 
   /** Whether the change touches something that another vault locks: the record
@@ -1541,7 +1789,7 @@ export class Data {
   /** Once the person has read it. */
   async forgetUndeletable(): Promise<void> {
     await this.local.edit({ undeletable: [] });
-    this.announce([]);
+    await this.announce([]);
   }
 
   /** Marks a refused change as a conflict, unless fetching already settled it. */
@@ -1586,7 +1834,7 @@ export class Data {
       await this.local.edit({ settled, confirmed, pending, order });
       return [...confirmed, ...pending];
     });
-    if (news.length > 0) this.announce(news);
+    if (news.length > 0) await this.announce(news);
   }
 
   /** After a restored backup: queues records that the server does not have. */
@@ -1708,15 +1956,48 @@ export class Data {
     return withLock(this.name, task);
   }
 
-  private changed(rows: (Confirmed | Pending)[]): void {
-    this.announce(rows);
+  private async changed(rows: (Confirmed | Pending)[]): Promise<void> {
+    await this.announce(rows);
     if (this.timer !== undefined) ignore(this.sync());
   }
 
-  private announce(rows: (Confirmed | Pending)[]): void {
+  /** Other tabs work out for themselves what of it is hidden. */
+  private announce(rows: (Confirmed | Pending)[]): Promise<void> {
     const changes = rows.map(change);
-    this.tabs.postMessage(changes);
-    this.tell(changes);
+    if (!this.stop.signal.aborted) this.tabs.postMessage(changes);
+    return this.hear(changes);
+  }
+
+  private hear(changes: Change[]): Promise<void> {
+    this.telling = this.telling.then(() => this.passOn(changes)).catch(() => undefined);
+    return this.telling;
+  }
+
+  /**
+   * Nothing is said about what is hidden. What goes into the trash can or comes out of it
+   * is named with all that is below it, because somebody may only hold on to a part.
+   */
+  private async passOn(changes: readonly Change[]): Promise<void> {
+    const [before, hidden] = [this.told, await this.lies.now()];
+    this.told = hidden;
+    const turned = [...hidden, ...before].filter((id) => !(hidden.has(id) && before.has(id)));
+    const seen = changes.filter((one) => !lies(one, hidden));
+    const all = new Map([...(await this.withBelow(turned)), ...seen].map((one) => [one.id, one]));
+    if (all.size || !changes.length) this.tell([...all.values()]);
+  }
+
+  private async withBelow(ids: string[]): Promise<Change[]> {
+    const named: Change[] = [];
+    for (const { confirmed, pending } of (await this.local.findAll(ids)).values()) {
+      const row = pending ?? confirmed;
+      if (!row) continue;
+      named.push(change(row));
+      for (const collection of kindsBelow(row.collection)) {
+        const below = await this.local.idsBelow(collection, row.id);
+        named.push(...below.map((id) => ({ id, collection, parent: row.id })));
+      }
+    }
+    return named;
   }
 
   private tell(changes: Change[]): void {
@@ -1736,6 +2017,14 @@ const PARENTS: Partial<Record<Collection, readonly Collection[]>> = {
   own: ["chat"],
   lore: ["lorebook"],
 };
+
+/** Nothing stands below any of these, so the parent of a record tells enough about it. */
+const kindsBelow = (collection: Collection): Collection[] =>
+  (Object.keys(PARENTS) as Collection[]).filter((kind) => PARENTS[kind]!.includes(collection));
+
+/** Whether it lies in the trash can, by itself or with what it belongs to. */
+const lies = ({ id, parent }: { id: string; parent: string | null }, hidden: ReadonlySet<string>): boolean =>
+  hidden.has(id) || (!!parent && hidden.has(parent));
 
 /** The server refuses a wrong parent, which would hold up every later change. */
 function checkParent(
