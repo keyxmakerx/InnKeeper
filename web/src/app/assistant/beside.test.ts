@@ -6,13 +6,13 @@ import { playInn } from "../chat/testing";
 import stored from "../data/stored/0.1.0-beta.9-keeper-beside.json";
 import { loadVault } from "../data/testing";
 import type { Screen } from "../shell/address";
-import { asStored, besideNow } from "./beside";
+import { asStored, besideNow, wantsOutfit } from "./beside";
 import { type Draft, labelOf } from "./drafts.svelte";
 import type { KeptTalk } from "./kept";
 import { opener } from "./opener.svelte";
 import { PretendAi } from "./pretendAi";
 import { Talk } from "./talk.svelte";
-import { answerOf, modelsOf, person, Store } from "./testing";
+import { answerOf, EVENTS, modelsOf, person, Store, WHOLE } from "./testing";
 
 loadVault();
 const HOME = "3f0c2f0e-8f5b-4c0e-9a51-0d6c3f0b7a11";
@@ -226,6 +226,42 @@ test("somebody new has them in one answer if the words speak of them", async () 
   expect(offers(0)).toBe(false);
   expect(JSON.stringify(ai.asked[0]!.tools)).toContain('"outfits"');
   expect(parts(drafted()).slice(-2)).toEqual([["Outfit: Work", "", "overalls"], ["Begins: Carries", "", "a lamp"]]);
+});
+
+const fair = {
+  draft: { kind: "scene", name: "The Fair", sections: [{ title: "Situation", text: "Snow falls on the stalls." }, ...EVENTS], cast: ["Mara Quill", "Tomas Reed"] },
+  "draft#2": { kind: "character", name: "Mara Quill", age: 40, line: "Rows the ferry.", ...WHOLE },
+  "draft#3": { kind: "character", name: "Tomas Reed", age: 41, line: "Mends lamps.", ...WHOLE },
+};
+const asked = () => ai.asked.flatMap(({ messages }) => messages.at(-1)!.content).filter((one) => String(one).includes("nobody has one under outfits"));
+
+test("an outfit that was wished for with a new scene is asked for once if nobody has it", async () => {
+  ai.moves = [fair, { more_of_them: { ref: "Mara Quill", outfits: [{ name: "Party", wears: "red scarf" }] } }];
+  await talk.send("Make a scene at a fair with two people, and give one of them a party outfit");
+  expect(asked()).toHaveLength(1);
+  expect(asked()[0]).toContain("Tomas Reed, ref ");
+  const outfits = talk.drafts.all.flatMap(({ title, fields }) => fields.flatMap(({ what, text }) => (what === "outfit" ? [[title, text]] : [])));
+  expect(outfits).toEqual([["Mara Quill", "red scarf"]]);
+  expect(talk.problem).toBe("");
+
+  // Nothing is asked about it with the next wish.
+  ai.moves = ["You are welcome."];
+  await talk.send("Thanks, a nice outfit");
+  expect(asked()).toHaveLength(1);
+});
+
+test("nobody is asked about an outfit twice, or without a wish for one", async () => {
+  ai.moves = [fair, "All is done."];
+  await talk.send("Make a scene at a fair with two people, and give one of them a party outfit");
+  expect(asked()).toHaveLength(1);
+  talk.close();
+  talk = talkWith(store.data, HOME);
+  const before = ai.asked.length;
+  ai.moves = [fair];
+  await talk.send("Make a scene at a fair with two people who wear warm clothes");
+  expect(ai.asked).toHaveLength(before + 1);
+  expect(["a party outfit", "with a wardrobe", "no events, but an outfit"].map(wantsOutfit)).toEqual([true, true, true]);
+  expect(["no outfits please", "don't give them any outfit", "in warm clothes"].map(wantsOutfit)).toEqual([false, false, false]);
 });
 
 test("whoever begins in an outfit wears its pieces", async () => {

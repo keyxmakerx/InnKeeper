@@ -2342,6 +2342,13 @@ same assistant with the open card in view.
     several, the model hears nothing of them;
   - a wish for a map that means the story takes along the newest messages and what is
     remembered, without what is covered;
+  - a map can be asked for from any page (`assistant/formap.ts`, `mapcard.svelte.ts`). The
+    app itself finds the scene or story that the words mean, and asks on buttons when
+    several fit, so the model hears nothing of the others. What it is told of the place
+    goes only to a service that may read it, and stays out of the conversation. The
+    draft stands on a card. Only “Keep” saves it, or the press that keeps a new scene
+    or begins its story, whose page says so. A map in a story that others play in is
+    drafted only on its own page;
   - a draft shows every changed field in full, with invisible characters
     revealed. A long one is a list of titles, first words and readers that opens,
     with one press for all of it. After reading library text nothing is folded, and

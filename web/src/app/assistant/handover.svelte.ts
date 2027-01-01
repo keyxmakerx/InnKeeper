@@ -536,6 +536,7 @@ export class Handover {
         if (one.id !== "madeUp" && !all.some(({ text }) => text === one.text)) all.push({ ...one, id: `${event.id} ${one.id}` });
       }
     }
+    if (this.options.talk.mapFor(scene)) all.push({ id: "map", text: "Its map comes along.", ...(this.busy ? {} : { act: "Look at it" }) });
     const lore = this.options.talk.drafts.all.filter((one) => one.forScene === scene.id && one.kind !== "event" && !one.exists && !isThrownAway(one));
     if (lore.length) {
       all.push({ id: "lore", text: `${listed.format(lore.map(({ title }) => `“${title}”`))} ${lore.length > 1 ? "have cards of their own" : "has a card of its own"} in ${NAME}’s window. Keep ${lore.length > 1 ? "them" : "it"} there if you want ${lore.length > 1 ? "them" : "it"} in the story.` });
@@ -639,7 +640,14 @@ export class Handover {
       this.problem = `${listed.format(missing.map(({ name }) => `“${name}”`))} could not be put into the scene. ${scene.problem || "Try again."} What was kept stays, and the next press goes on from there.`;
       return false;
     }
-    return this.dressAll(scene);
+    if (!(await this.dressAll(scene))) return false;
+    // Before a story begins, which takes a copy of it along.
+    const card = this.options.talk.mapFor(scene);
+    if (!card) return true;
+    await card.keep();
+    if (card.map.isKept) return true;
+    this.problem = `${card.map.problem || "The map could not be saved."} What was kept stays, and the next press goes on from there.`;
+    return false;
   }
 
   private async missingIn<T extends { id: string }>(scene: Draft, people: readonly T[]): Promise<T[]> {
@@ -856,6 +864,13 @@ export class Handover {
     },
     onact: (of, note) => {
       const { talk } = this.options;
+      if (note === "map") {
+        const card = this.shown && talk.mapFor(this.shown);
+        if (!card || this.busy) return;
+        this.hide();
+        card.isWanted = true;
+        return;
+      }
       // What an event says stands beside the scene.
       const event = this.shown && this.events(this.shown).find(({ id }) => id !== of && note.startsWith(`${id} `));
       if (event) return this.presses.onact(event.id, note.slice(event.id.length + 1));

@@ -10,11 +10,11 @@ import { newPersona } from "../characters/personas";
 import { besideCast } from "../chat/begin";
 import { Story } from "../chat/story.svelte";
 import { loadVault } from "../data/testing";
-import type { Screen } from "../shell/address";
+import { address, type Screen } from "../shell/address";
 import { whereItPlays } from "./desk";
 import { PretendAi } from "./pretendAi";
 import { Talk } from "./talk.svelte";
-import { modelsOf, person, section, Store } from "./testing";
+import { answerOf, modelsOf, person, section, Store } from "./testing";
 
 loadVault();
 
@@ -321,13 +321,11 @@ test("nor does a line that a search told", async () => {
   expect(seen[0]!.things.map(({ name }) => name)).toContain("The Harbour");
 });
 
-test("the page of a scene has no map, and the AI hears that only when it is asked for one", async () => {
+test("the page of a scene has a map, also before anybody drew on it", async () => {
   const quay = scene("The Quay", []);
   screen = { name: "change", thing: quay.id };
-  const { sent } = await send("Make a map for it", ["It has none yet."]);
-  expect(sent).toContain("has no map before a story begins from it");
-  talk.startOver();
-  expect((await send("Who is here?", ["Nobody."])).sent).not.toContain("has no map");
+  await send("Show me where it is", [{ open: { page: "map", ref: "scene-1" } }, "Here."]);
+  expect(answerOf(talk).links.map(({ href }) => href)).toEqual([address.sceneMap(quay.id)]);
 });
 
 test("where a story plays is what every AI in it reads", () => {

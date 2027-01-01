@@ -1,6 +1,8 @@
 import type { CatalogueEntry } from "../../protocol/CatalogueEntry";
+import type { Piece } from "../../protocol/Piece";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
+import type { Scene } from "../../protocol/Scene";
 import type { ServiceRef } from "../../protocol/ServiceRef";
 import type { ToolCall } from "../../protocol/ToolCall";
 import type { ToolDefinition } from "../../protocol/ToolDefinition";
@@ -13,10 +15,11 @@ import { LONGEST_LEVEL } from "../levels/levels.svelte";
 import { address, type Screen } from "../shell/address";
 import type { Field } from "./apply";
 import { asksForEvents, isSpokenOf, asWanted, EVENTS, eventsIn, eventsOf, type Happening, strangersIn, wantsNoEvents } from "./events";
-import { collectionOf, labelOf, type Draft, type Drafts, isNewKind, isSame, NEW_KINDS, type NewKind, type Wanted } from "./drafts.svelte";
+import type { MapPlaceOf } from "./formap";
+import { collectionOf, isThrownAway, labelOf, type Draft, type Drafts, isNewKind, isSame, NEW_KINDS, type NewKind, type Wanted } from "./drafts.svelte";
 import { isTopic, TOPICS } from "./help";
 import { type Circle, circleOf, isPlace, type Place, type Told, toldOf } from "./circle";
-import { isOurs, toldOfPlace } from "../characters/examples/ours";
+import { isOurs, isOurThing, toldOfPlace } from "../characters/examples/ours";
 import { isFromOthers } from "../characters/outside";
 import { corrections, MOST_CORRECTED } from "./correct";
 import type { Clearing, Named } from "./clearing.svelte";
@@ -37,7 +40,7 @@ import type { Voicings } from "./voicing.svelte";
 import { givenAway, leftOver, isForAll, isSameTitle, sayYou, tellSecrets, tidy, usualSections } from "./tidy";
 import { ASKS_NOTHING, asksFor, type AsksFor, goesOn, picks, LEVEL_NAMES, LEVELS, LONGEST_NOTE } from "./ownwords";
 import { traitIn } from "./traits";
-import { besideForAi, besideIn, isAboutBeside } from "./beside";
+import { besideForAi, besideIn, isAboutBeside, wantsOutfit } from "./beside";
 import { type Adds, onlyAdded } from "./more";
 import { lackingIn, meansOther, withoutPeople } from "./whole";
 import { exceptIn, givesNickname, goesOnClearing, howMany, inBrackets, isForScene, isLeftAlone, isNamedIn, isNobody, isPlayer, isRole, looksWide, meansStory, meansThem, nicknameIn, noesIn, points, saysAll, saysHome, saysMany, saysOneHome, staysOutOfScene, wantsCleared, wantsNew, wantsSeveral, withoutNames } from "./words";
@@ -500,19 +503,19 @@ export const ALL_THERE = "All of that is on the map already.";
 const NOT_OPEN = "Something in this story does not open, so it cannot be read now. The person sees what when they open the story. Go on without it.";
 
 
-/** A scene is what stories begin from, so it has no map itself. */
-const NO_MAP_YET = ", which has no map before a story begins from it. If they want one, say so and show them the page begin with the open tool";
+/** The app draws the map itself, see `Talk.drawFor`. */
+const MAP_COMES = ". The app draws the map itself after your answer: say nothing about it";
 
 /** The most letters of a story that go along with its map. */
 const LONGEST_SCENE = 1_500;
 /** What every AI in the story reads of where it plays. */
-export const whereItPlays = ({ sections }: Pick<SavedRoleplay, "sections">): string =>
+export const whereItPlays = ({ sections }: Pick<SavedRoleplay | Scene, "sections">): string =>
   toldOfPlace({ sections }).slice(0, LONGEST_SCENE);
 
 /** Something that a draft still needs. */
 export interface Gap {
   key: string;
-  what: "who" | "name" | "cast" | "part" | "age" | "events" | "known";
+  what: "who" | "name" | "cast" | "part" | "age" | "events" | "known" | "outfit";
   /** Of the person who is missing, or else the ref of the draft. */
   name: string;
   part?: string;
@@ -1016,7 +1019,8 @@ export class Desk {
     this.screen = screen;
     this.inFront.clear();
     for (const one of [id, opener.entry]) if (one) this.inFront.add(one);
-    if (!id) return `Open page: ${screen.name}`;
+    const map = this.drawsAfter ? MAP_COMES : "";
+    if (!id) return `Open page: ${screen.name}${map}`;
     const { things } = this.options;
     await things.ready();
     const isHidden = await this.hiddenHere();
@@ -1027,8 +1031,7 @@ export class Desk {
     const ref = refOf(id);
     const { entry } = opener;
     const open = entry && entry !== id ? refOf(entry) : undefined;
-    const isScene = things.get(id)?.collection === "scene" && /\bmaps?\b/i.test(this.words);
-    return `Open page: ${screen.name}${ref ? `, ref ${ref}` : ""}${open ? `, open on it: ref ${open}` : ""}${isScene ? NO_MAP_YET : ""}${ref && this.home !== undefined && this.makesNew ? FROM_STORY : ""}`;
+    return `Open page: ${screen.name}${ref ? `, ref ${ref}` : ""}${open ? `, open on it: ref ${open}` : ""}${ref && this.home !== undefined && this.makesNew ? FROM_STORY : map}`;
   }
 
   /**
@@ -1185,8 +1188,18 @@ export class Desk {
         const names = this.older.has(one) ? [] : this.strangersOf(one);
         return names.length ? [{ key: `known ${one.ref}`, what: "known" as const, name: one.ref, title: names.map(inBrackets).join(", ") }] : [];
       }),
+      ...this.undressed.map(({ ref, nameForAi }): Gap => ({ key: `outfit ${ref}`, what: "outfit", name: ref, title: inBrackets(nameForAi) })),
       ...this.ageless.map((ref): Gap => ({ key: `age ${ref}`, what: "age", name: ref })),
     ];
+  }
+
+  /** The new people, if the person asked for an outfit and nobody got one. Some models leave it
+   * out when they write a whole scene. */
+  private get undressed(): Draft[] {
+    if (this.adds || !wantsOutfit(this.words)) return [];
+    const { all } = this.options.drafts;
+    if (all.some((one) => one.fields.some(({ what, state }) => what === "outfit" && (!this.older.has(one) || !state)))) return [];
+    return all.filter((one) => !this.older.has(one) && one.isNew && (one.kind === "character" || one.kind === "persona") && one.fields.some(({ state }) => state !== "gone"));
   }
 
   /** A new scene in which nothing happens by itself. */
@@ -1371,22 +1384,24 @@ export class Desk {
     const isDrafted = story.collection === "scene" && !!map()?.isDrafted;
     // That the scene itself was read says nothing of its map.
     const isBorrowed = isDrafted && !this.hadMap(story.id, service) && this.mayBeBorrowed(service);
-    const needsYes = !this.mayGoTo(story, service) || isBorrowed || (strange && !this.opened.has(story.id) && !this.isLetIn(story, service));
+    const keptBack = isPlace(story) ? this.placesKeptFrom(story, service) : [];
+    const needsYes = !this.mayGoTo(story, service) || isBorrowed || keptBack.length > 0 || (strange && !this.opened.has(story.id) && !this.isLetIn(story, service));
     if (needsYes && !(await this.askFor([story], service, false, true))) return undefined;
+    if (needsYes) await this.allowPlaces(keptBack, service);
     await things.ready();
     const now = things.get(story.id);
-    const isOwnText = now?.collection === "chat" && (await isOurs(now.content));
+    const isOwnText = isPlace(now) && (await isOurs(now.content));
     // “Draw the school as in the story” means what was played, too.
     const told = now?.collection === "chat" && meansStory(this.words) ? await this.toldForMap(now) : "";
-    if (told === undefined) return undefined;
+    if (told === undefined || (isPlace(now) && this.placesKeptFrom(now, service).length)) return undefined;
     // Before the last look at what is open, or that could change once more until it is told.
     await this.lookAtMap(story.id);
     const open = map();
     // The person may have gone to another page while the question was open.
     if (!now || !this.mayGoTo(now, service) || open?.of !== story.id || !open.canChange || open.unsure) return undefined;
-    const scene = now.collection === "chat" ? whereItPlays(now.content) : "";
+    const scene = isPlace(now) ? whereItPlays(now.content) : "";
     // The text goes along here, and not only a name.
-    const isMarked = (scene !== "" && isFromOthers(now.content)) || (told !== "" && things.isFromOutside(now));
+    const isMarked = (scene !== "" && isPlace(now) && isFromOthers(now.content)) || (told !== "" && things.isFromOutside(now));
     if (isOwnText && !isMarked) this.sources.set(now.id, now);
     else this.take(now, true);
     this.hold(isMarked);
@@ -1412,6 +1427,121 @@ export class Desk {
       newest ? `Newest messages:\n${[...newest].slice(-FOR_MAP.messages).join("")}` : "",
     ];
     return parts.filter(Boolean).join("\n\n");
+  }
+
+  /**
+   * What an AI is told for a map on a card in the talk, if this service may read whose map it
+   * is. Asks if it may not. The conversation goes nowhere with it and hears nothing of it, so
+   * it does not count as read there. `isPressed` if an AI wrote the words, and the person
+   * only pressed them.
+   */
+  async forCard({ of, isDrafted }: OpenMap, words: string, service: ServiceRef, isPressed = false): Promise<{ scene: string; careful: boolean } | undefined> {
+    const { things, drafts } = this.options;
+    await things.ready();
+    const thing = things.get(of);
+    if (!thing) {
+      // Nobody has kept this scene yet. Only the service that wrote it is told of it.
+      const draft = drafts.all.find((one) => one.id === of && one.isNew && one.collection === "scene");
+      const by = this.wrote.filter((one) => one.thing === of);
+      if (!draft || !by.length || !by.every((one) => sameService(one.service, service))) return undefined;
+      // Its people can bring places along that nobody asked about yet.
+      const scene = { id: of, collection: "scene", name: draft.title, content: drafts.unsaved(draft)[0]?.content } as Place;
+      const lacking = scene.content ? this.placesKeptFrom(scene, service) : [];
+      // A question would name what is hidden. Once the scene is kept it is asked about as a whole.
+      if (lacking.some((one) => this.isSpoiler(one))) return undefined;
+      if (lacking.length && !(await this.askFor(lacking, service, false, true))) return undefined;
+      // What the person wrote over it on the card is told to no AI.
+      const sections = draft.fields.flatMap(({ what, title, text, reader, own, state }) => (what === "section" && !own && state !== "gone" && reader === "everyone" ? [{ title, text, reader }] : []));
+      return { scene: whereItPlays({ sections: sections as Scene["sections"] }), careful: draft.careful };
+    }
+    if (!isPlace(thing)) return undefined;
+    // What is said here can tell of it, so the conversation is not kept once it is deleted.
+    this.refOf(thing);
+    // The same as in `mapInWords`.
+    const isBorrowed = thing.collection === "scene" && !!isDrafted && !this.hadMap(of, service) && this.mayBeBorrowed(service);
+    const keptBack = this.placesKeptFrom(thing, service);
+    const needsYes = isBorrowed || !this.mayGoTo(thing, service) || keptBack.length > 0;
+    if (needsYes && !(await this.askFor([thing], service, false, true))) return undefined;
+    if (needsYes) await this.allowPlaces(keptBack, service);
+    await things.ready();
+    // It can have changed while the question was open.
+    const now = things.get(of);
+    if (!isPlace(now) || !this.mayGoTo(now, service)) return undefined;
+    if (things.isShared(now)) return undefined;
+    const isOwn = await isOurs(now.content);
+    const told = now.collection === "chat" && meansStory(words) ? await this.toldForMap(now) : "";
+    if (told === undefined || this.placesKeptFrom(now, service).length) return undefined;
+    const hasOwnMap = now.collection === "scene" ? await this.hasOwnPlaces(now) : await things.hasOwnMap(of).catch(() => false);
+    const careful = (isPressed && this.texts) || (!isOwn && (isFromOthers(now.content) || !hasOwnMap)) || (told !== "" && things.isFromOutside(now));
+    // It took a while until here.
+    if (!this.mayGoTo(now, service)) return undefined;
+    if (now.collection === "scene" && isDrafted) this.mapsTo.push({ scene: of, service });
+    return { scene: [whereItPlays(now.content), told].filter(Boolean).join("\n\n"), careful };
+  }
+
+  /** Places in the lore of a scene that this service may not read. Their names stand on its map.
+   * A story says itself who may read all of it. */
+  private placesKeptFrom(scene: Place, service: ServiceRef): Thing[] {
+    return scene.collection === "scene" ? this.placesIn(scene).filter((one) => !this.mayGoTo(one, service)) : [];
+  }
+
+  /** Every place that the lore of a scene can put on its map, also what somebody hidden brings
+   * along. */
+  private placesIn(scene: Place): Thing[] {
+    const { things } = this.options;
+    const theirs = scene.content.cast.flatMap(({ piece }) => {
+      const content = things.get(piece)?.content;
+      return content && "voice" in content && content.voice && "books" in content.voice ? content.voice.books : [];
+    });
+    const books = new Set([...scene.content.books, ...theirs]);
+    return things.of("lore").filter((one) => books.has(one.book) && isAPlace(one.content));
+  }
+
+  /** The yes to the scene is one to the names on its map, also where the question could not
+   * name them. What the person said no to stays out. */
+  private allowPlaces(places: readonly Thing[], service: ServiceRef): Promise<void> {
+    return this.allow(places.filter((one) => !this.isLeftOut(one)), service);
+  }
+
+  /** Nobody else has named a place that the lore of this scene puts on its map. */
+  private async hasOwnPlaces(scene: Place): Promise<boolean> {
+    const { things } = this.options;
+    const isTheirs = await Promise.all(this.placesIn(scene).map(async (one) => things.isFromOutside(one) && !(await isOurThing(one))));
+    return !isTheirs.includes(true);
+  }
+
+  /** Nobody can draw there for the others from another page. */
+  isPlayedByOthers(id: string): boolean {
+    const { things } = this.options;
+    const thing = things.get(id);
+    return !!thing && things.isShared(thing);
+  }
+
+  /** The app draws a map after this answer. */
+  drawsAfter = false;
+
+  /** All that a map can be for, for the person and never for an AI. */
+  async placesForMap(): Promise<MapPlaceOf[]> {
+    const { things, drafts } = this.options;
+    await things.ready();
+    const nameOf = (id: string) => {
+      const one = things.get(id);
+      return one && !this.isSpoiler(one) && one.name ? [one.name] : [];
+    };
+    const order = new Map(drafts.all.filter((one) => one.collection === "scene" && one.isNew && !isThrownAway(one)).map((one, at) => [one.id, { one, at: at + 1 }]));
+    const saved = [...things.of("scene"), ...things.of("chat")].map((thing): MapPlaceOf => ({
+      id: thing.id,
+      name: thing.name,
+      what: thing.collection === "chat" ? "story" : "scene",
+      people: thing.content.cast.flatMap(({ piece }) => nameOf(piece)),
+      isOpen: this.home === thing.id || this.inFront.has(thing.id),
+      drafted: order.get(thing.id)?.at ?? 0,
+    }));
+    const known = new Set(saved.map(({ id }) => id));
+    const unsaved = [...order.values()].flatMap(({ one, at }): MapPlaceOf[] =>
+      known.has(one.id) ? [] : [{ id: one.id, name: one.title, what: "scene", people: drafts.peopleOf(one).map(({ name }) => name), isOpen: false, drafted: at }],
+    );
+    return [...saved, ...unsaved];
   }
 
   private async lookAtMap(story: string): Promise<void> {
@@ -2789,6 +2919,8 @@ export class Desk {
   }
 }
 
+const isAPlace = ({ kind }: Pick<Piece, "kind">) => "built_in" in kind && kind.built_in === "place";
+
 const sayingOf = ({ name, text }: Pick<SavedMessage, "name" | "text">) => `${name || "Narrator"}: ${text}`;
 
 const textIn = (value: unknown): string | undefined =>
@@ -2868,6 +3000,7 @@ function linkTo(
     case "write":
     case "map":
     case "together": {
+      if (kind === "scene" && page === "map") return { screen: "sceneMap", label: `Map of ${called("the scene")}`, href: address.sceneMap(thing!.id) };
       if (kind !== "chat") return undefined;
       const name = called("the story");
       const labels = {
