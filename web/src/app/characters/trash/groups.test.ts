@@ -2,9 +2,11 @@
 import { beforeAll, afterAll, expect, test } from "vitest";
 import type { Piece } from "../../../protocol/Piece";
 import type { Scene } from "../../../protocol/Scene";
+import type { StoryMap } from "../../../protocol/StoryMap";
 import { beginFrom, draftsOf } from "../../chat/begin";
 import { Story } from "../../chat/story.svelte";
 import { Device, loadVault, TestServer } from "../../data/testing";
+import { OffPageMap } from "../../map/off-page.svelte";
 import { type Going, planFor } from "../clearing";
 import { copyExample, examples } from "../examples";
 import { newPersona } from "../personas";
@@ -19,7 +21,8 @@ beforeAll(async () => void (server = await TestServer.start()), 300_000);
 afterAll(() => server.stop());
 
 async function inn(change: (piece: Piece) => Piece = (one) => one) {
-  const { data } = await Device.open(await server.signUp());
+  const someone = await server.signUp();
+  const { data } = await Device.open(someone);
   const records = recordsOf(await copyExample(examples[0]!, [])).map((one) =>
     one.collection === "character" ? { ...one, content: change(one.content as Piece) } : one,
   );
@@ -34,7 +37,7 @@ async function inn(change: (piece: Piece) => Piece = (one) => one) {
     scene: { id: scene.id, name: scene.name, what: "scene" } as Going,
     story: { id: story[0]!.id!, name: "The inn", what: "story" } as Going,
   };
-  return { data, scene, story: story[0]!.id!, marta: idOf("Marta"), osric: idOf("Osric"), pim: idOf("Pim"), going };
+  return { someone, data, scene, story: story[0]!.id!, marta: idOf("Marta"), osric: idOf("Osric"), pim: idOf("Pim"), going };
 }
 
 test("a scene stands with its story and its people, and who went before it stands apart", async () => {
@@ -105,3 +108,46 @@ test("it says how long something still lies there", () => {
   expect(ago(40).line).toBe("Deleted 40 days ago, goes the next time you open InnKeeper");
   expect(lastsFor(null).soon).toBe(false);
 });
+
+test("the map of a scene goes into the trash can with it, comes back with it, and ends with it", async () => {
+  const { someone, data, scene, going } = await inn();
+  const page = (await OffPageMap.open(data, { scene: scene.id }))!;
+  expect(page.propose("add place: Stable north of The Lantern Inn", "", false).problems).toEqual([]);
+  expect(await page.keep()).toBe(true);
+  page.close();
+  await data.sync();
+  const { data: laptop } = await Device.open(someone);
+  await laptop.sync();
+  const before = await data.list<StoryMap>("map", scene.id);
+  expect(before).toHaveLength(1);
+  const map = before[0]!.id;
+
+  await throwAway(data, [going.scene], []);
+  await laptop.sync();
+  for (const one of [data, laptop]) {
+    expect(await one.get(map)).toBeUndefined();
+    expect(await one.list("map", scene.id)).toEqual([]);
+  }
+  const { groups } = await readTrash(laptop);
+  expect(groups).toMatchObject([{ home: scene.id, changed: false }]);
+  expect(groups[0]!.things.filter(({ kind }) => kind === "map")).toMatchObject([{ id: map, needs: [] }]);
+
+  expect(await bringBack(laptop, [scene.id])).toEqual([scene.id]);
+  await laptop.sync();
+  await data.sync();
+  expect(await data.list<StoryMap>("map", scene.id)).toEqual(before);
+
+  // Whoever changed only the map went on with the scene.
+  await throwAway(data, [going.scene], []);
+  const content = (before[0] as { content: StoryMap }).content;
+  await laptop.save({ id: map, collection: "map", parent: scene.id, content: { ...content, name: "The pass" } });
+  await laptop.sync();
+  await data.sync();
+  expect(await data.changedLying()).toEqual(new Set([scene.id]));
+
+  await deleteForGood(data, [scene.id]);
+  await data.sync();
+  await laptop.sync();
+  for (const one of [data, laptop]) expect(await one.getLying(map)).toBeUndefined();
+  laptop.close();
+}, 60_000);

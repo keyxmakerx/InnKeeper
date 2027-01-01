@@ -192,9 +192,8 @@ const storyThing = async (data: Data, { id, name, uses }: Home): Promise<Thing> 
 const lengthOf = async (data: Data, story: string) =>
   count((await data.listLying<SavedRoleplay>("message", story)).length, "message", "messages");
 
-/** Maps come back with their story, and never by themselves. */
-async function mapsOf(data: Data, { id, what }: Home): Promise<Thing[]> {
-  if (what !== "story") return [];
+/** Maps come back with their story or scene, and never by themselves. */
+async function mapsOf(data: Data, { id }: Home): Promise<Thing[]> {
   const maps = await data.listLying<{ name?: string }>("map", id);
   return maps.map((one) => ({
     id: one.id, kind: "map", name: (one.state === "open" && one.content.name) || "Its map", line: "", picture: null, covered: false, also: [], changed: false, needs: [],
