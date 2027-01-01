@@ -507,3 +507,35 @@ test("without room, what no other device knows to lie there can be deleted for g
     expect(await lying(data)).toEqual([vera]);
   }
 });
+
+test("the maps of a scene go with it, come back with it, and end with it", async () => {
+  const scene = await phone.data.save({ collection: "scene", content: "The quay" });
+  const map = await phone.data.save({ collection: "map", parent: scene, content: "Boats" });
+  await bothSync();
+  await away(phone.data, [scene]);
+  await bothSync();
+  for (const { data } of [phone, laptop]) {
+    expect(await data.get(map)).toBeUndefined();
+    expect(await data.list("map", scene)).toEqual([]);
+    expect(await data.count("map", scene)).toBe(0);
+    expect((await data.listLying("map", scene)).map(content)).toEqual(["Boats"]);
+    expect(await data.changedLying()).toEqual(new Set());
+  }
+  // Whoever changes only the map goes on with the scene.
+  await laptop.data.save({ id: map, collection: "map", parent: scene, content: "More boats" });
+  await bothSync();
+  expect(await phone.data.changedLying()).toEqual(new Set([scene]));
+
+  const heard: string[] = [];
+  const stop = laptop.data.subscribe((changes) => void heard.push(...changes.map(({ id }) => id)));
+  await phone.data.takeBack([scene]);
+  await bothSync();
+  stop();
+  expect(heard).toEqual(expect.arrayContaining([scene, map]));
+  for (const { data } of [phone, laptop]) expect((await data.list("map", scene)).map(content)).toEqual(["More boats"]);
+
+  await away(phone.data, [scene]);
+  await phone.data.clearLying([scene]);
+  await bothSync();
+  for (const { data } of [phone, laptop]) expect(await data.getLying(map)).toBeUndefined();
+});

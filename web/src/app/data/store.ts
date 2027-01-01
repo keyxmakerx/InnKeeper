@@ -2020,7 +2020,7 @@ const PARENTS: Partial<Record<Collection, readonly Collection[]>> = {
 
 /** Nothing stands below any of these, so the parent of a record tells enough about it. */
 const kindsBelow = (collection: Collection): Collection[] =>
-  (Object.keys(PARENTS) as Collection[]).filter((kind) => PARENTS[kind] === collection);
+  (Object.keys(PARENTS) as Collection[]).filter((kind) => PARENTS[kind]!.includes(collection));
 
 /** Whether it lies in the trash can, by itself or with what it belongs to. */
 const lies = ({ id, parent }: { id: string; parent: string | null }, hidden: ReadonlySet<string>): boolean =>
