@@ -74,6 +74,18 @@ test("places with only a name are found without an AI, the newest first and wher
   expect(ai.asked).toHaveLength(0);
 });
 
+test("where somebody is heading counts at once, and lore that no message named, but no secret way", async () => {
+  const { names, story, who, all, store, book } = await inn([]);
+  const cove = place("Seal Cove");
+  await store.saveAll([{ id: cove.id, collection: "lore", parent: book, content: cove }]);
+  await story.save([], (now) => ({ ...now, ledger: { ...now.ledger, runs: "by_itself" } }));
+  const heads = (whose: string, now: string, secret: boolean) => ({ whose, line: "heading" as const, now, secret, by_hand: true });
+  const changes = [heads(who.Osric.character, "Salt House", false), heads(who.Marta.character, "Hollow Tree", true)];
+  const message = { ...story.message({ from: "narrator", name: "", text: "Snow falls.", present: { known: all } }), ledger: { read: 0, changes } };
+  await story.save([message], (now) => ({ ...now, newest: message.id }));
+  expect((await names()).sort()).toEqual(["Salt House", "Seal Cove"]);
+});
+
 test("nothing hidden is named, nor what has any text or is somewhere the person never was", async () => {
   const note = place("Chandlery");
   note.sections = note.sections.map((one) => (one.reader === "narrator" ? { ...one, text: "The thief sleeps here." } : one));
@@ -120,6 +132,23 @@ test("a press drafts a page for each, and “Keep” puts it where the name was"
   await talk.drafts.keepAll(other!);
   expect(held<Piece>(store, ropewalk.id)!.summary).toBe("");
   await expect.poll(async () => talk.sights.map!.undescribed()).toEqual([]);
+});
+
+test("“Undo” on the card takes back the texts of a place, and says that the place stays", async () => {
+  const { names, store } = await inn(["Old Harbour"]);
+  await names();
+  ai.moves = [describes("Old Harbour"), "Done."];
+  await fill();
+  const [draft] = answerOf(talk).drafts;
+  await talk.drafts.keepAll(draft!);
+  const undo = (what: string) => talk.drafts.undo(draft!, draft!.fields.find((one) => one.what === what)!.id);
+  await undo("line");
+  await undo("section");
+  expect(draft!.problem).toBe("");
+  await undo("name");
+  expect(draft!.problem).toMatch(/^The name stays, and so does the place on the map\./);
+  const page = held<Piece>(store, draft!.id)!;
+  expect([page.name, page.summary, ...page.sections.map(({ text }) => text)]).toEqual(["Old Harbour", "", "", ""]);
 });
 
 test("a story that the AI may not read is asked about first, and a no sends nothing", async () => {

@@ -821,6 +821,10 @@ export class Drafts {
   async undo(draft: Draft, id: string): Promise<void> {
     const field = draft.fields.find((one) => one.id === id);
     if (!field?.state) return;
+    if (draft.place && draft.exists && field.what === "name" && field.state === "kept") {
+      draft.problem = PLACE_STAYS;
+      return;
+    }
     this.set(draft, id, (one) => ({ ...one, state: undefined }));
     if (field.state === "gone") return;
     // Nothing is left but its name, which it cannot be without.
@@ -1362,6 +1366,9 @@ function startOf(kind: NewKind): Content {
   const piece: Piece = newPiece({ built_in }, []);
   return kind === "character" ? { ...piece, made: Date.now() } : piece;
 }
+
+/** With its page the place would be gone from the map. */
+const PLACE_STAYS = "The name stays, and so does the place on the map. You can undo its texts here, or delete its page in the lorebook.";
 
 const newBook = (): Book => ({
   id: crypto.randomUUID(),
