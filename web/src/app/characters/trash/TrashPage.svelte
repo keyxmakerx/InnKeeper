@@ -43,6 +43,9 @@
   let gone = false;
   let again = false;
   let reading: Promise<void> | undefined;
+  /** What another device had changed when this page last looked. */
+  let changed = "";
+  const changedNow = async () => [...(await data.changedLying())].sort().join();
   /** Changes come in bursts, and one look afterwards is enough. */
   function look(): Promise<void> {
     again = true;
@@ -50,8 +53,9 @@
       while (again && !gone) {
         again = false;
         try {
+          const seen = await changedNow();
           const now = await readTrash(data);
-          if (!gone) [shelf, unread] = [now, false];
+          if (!gone) [shelf, unread, changed] = [now, false, seen];
         } catch {
           if (!gone && data.problem !== "closed") unread = true;
         }
@@ -61,7 +65,9 @@
     return reading;
   }
   const forget = untrack(() => data).subscribe((changes) => {
-    if (changes.length) void look();
+    if (changes.length) return void look();
+    // After a sync. Nobody is told of a change to what is hidden, and this page shows it.
+    void changedNow().then((now) => (now === changed ? undefined : look())).catch(() => undefined);
   });
   void look();
   onDestroy(() => {
