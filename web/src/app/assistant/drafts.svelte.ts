@@ -1184,36 +1184,37 @@ export class Drafts {
     }
     // Opened before the page is there, or the map knows that name no more.
     const map = draft.place && (await this.mapOf(draft));
-    if (collection !== "lore") {
-      await this.data.save({ id, collection, parent: null, content });
-    } else if (draft.book) {
-      await this.data.save({ id, collection, parent: draft.book, content });
-    } else {
-      const { home } = draft;
-      const named = home?.name ? { name: home.name } : await this.sceneOf(draft);
-      const book = { ...newBook(), ...named, for_story: !!home };
-      // Known before it is saved. If the answer gets lost, a second try finds this one, and
-      // doesn't leave it empty beside another.
-      draft.book = book.id;
-      draft.arrived.add(book.id);
-      try {
-        await this.data.saveAll([
-          { id: book.id, collection: "lorebook", parent: null, content: book },
-          { id, collection, parent: book.id, content },
-        ]);
-      } catch (error) {
-        const isThere = await this.data.get(book.id).catch(() => true);
-        if (!isThere) {
-          draft.book = null;
-          draft.arrived.delete(book.id);
+    try {
+      if (collection !== "lore") {
+        await this.data.save({ id, collection, parent: null, content });
+      } else if (draft.book) {
+        await this.data.save({ id, collection, parent: draft.book, content });
+      } else {
+        const { home } = draft;
+        const named = home?.name ? { name: home.name } : await this.sceneOf(draft);
+        const book = { ...newBook(), ...named, for_story: !!home };
+        // Known before it is saved. If the answer gets lost, a second try finds this one, and
+        // doesn't leave it empty beside another.
+        draft.book = book.id;
+        draft.arrived.add(book.id);
+        try {
+          await this.data.saveAll([
+            { id: book.id, collection: "lorebook", parent: null, content: book },
+            { id, collection, parent: book.id, content },
+          ]);
+        } catch (error) {
+          const isThere = await this.data.get(book.id).catch(() => true);
+          if (!isThere) {
+            draft.book = null;
+            draft.arrived.delete(book.id);
+          }
+          throw error;
         }
-        throw error;
       }
-    }
-    if (map) {
       // Without this only its spot is lost.
-      await map.hasPage(draft.place!, id).catch(() => undefined);
-      map.close();
+      if (map) await map.hasPage(draft.place!, id).catch(() => undefined);
+    } finally {
+      map?.close();
     }
     if (draft.home && draft.book && draft.arrived.has(draft.book)) await this.addBook(draft.home.id, draft.book);
     draft.exists = true;
