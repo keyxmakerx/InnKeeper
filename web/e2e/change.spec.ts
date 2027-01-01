@@ -92,7 +92,7 @@ test("whom you play is made, changed and deleted", async ({ page }) => {
   await expect(button(page, "Save as a file")).toHaveCount(0);
   await button(page, "Delete").click();
   await expect(dialog(page)).toContainText("One story uses it, and keeps a copy of its own.");
-  await button(page, "Delete for good").click();
+  await button(page, "Delete it").click();
   await expect(page.getByText("Nobody yet.")).toBeVisible();
 
   await button(page, "Somebody new").click();
@@ -121,7 +121,7 @@ test("an entry of lore is opened from the collection and deleted", async ({ page
   await book.fill(name);
   await expect(page.getByText("Changes to the lorebook itself are not saved")).toHaveCount(0);
   await button(page, "Delete this entry").click();
-  await button(page, "Delete for good").click();
+  await button(page, "Delete it").click();
   await expect(dialog(page)).toHaveCount(0);
   await expect(page.getByRole("textbox", { name: "Name of the lorebook" })).toBeVisible();
   await page.getByRole("searchbox").fill("room 1000");
@@ -136,7 +136,7 @@ test("a scene is looked at and deleted, and its people stay", async ({ page }) =
   await scenes.first().click();
   await expect(dialog(page).getByRole("list", { name: "Who is in it" })).toContainText("Marta Quill");
   await button(page, "Delete").click();
-  await button(page, "Delete for good").click();
+  await button(page, "Delete it").click();
   await expect(scenes).toHaveCount(0);
   await show(page, "Characters");
   await page.getByRole("searchbox").fill("marta");

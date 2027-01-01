@@ -88,7 +88,7 @@ test("a lorebook is brought in, filtered and deleted with its lore", async ({ pa
   await expect(dialog(page)).toContainText("No story uses it.");
   await button(page, "Back").click();
   await button(page, "Delete").click();
-  await button(page, "Delete for good").click();
+  await button(page, "Delete it").click();
   await expect(rows).toHaveCount(0);
   await expect(page.getByText("No lore yet.")).toBeVisible();
 });
@@ -156,7 +156,7 @@ test("nothing is deleted before the person knows which story does not open", asy
       throw error;
     }
   }).toPass();
-  await expect(button(page, "Delete for good")).toHaveCount(0);
+  await expect(button(page, "Delete it")).toHaveCount(0);
   await expect(button(page, "Keep it")).toBeFocused();
   await expect(dialog(page)).toContainText("that story loses Marta Quill for good");
   for (const viewport of Object.values(sizes)) {
@@ -176,8 +176,8 @@ test("nothing is deleted before the person knows which story does not open", asy
   await list(page, "Lore").getByRole("button", { name: "Room 1000" }).click();
   await dialog(page).getByRole("link", { name: "Change" }).click();
   await button(page, "Delete this entry").click();
-  const red = await button(page, "Delete for good").boundingBox();
-  await button(page, "Delete for good").click();
+  const red = await button(page, "Delete it").boundingBox();
+  await button(page, "Delete it").click();
   await expect(button(page, "Keep it")).toBeFocused();
   await expect(button(page, "Delete it all the same")).toBeDisabled();
   await page.mouse.click(red!.x + red!.width / 2, red!.y + red!.height / 2);
@@ -200,7 +200,7 @@ test("a story keeps a character that is deleted from the collection", async ({ p
   await button(page, "Share, save or delete").click();
   await button(page, "Delete").click();
   await expect(dialog(page)).toContainText("One story uses it, and keeps a copy of its own.");
-  await button(page, "Delete for good").click();
+  await button(page, "Delete it").click();
   await expect(dialog(page)).toHaveCount(0);
   await expect(list(page, "Characters").getByRole("button", { name: "Marta Quill" })).toHaveCount(0);
 

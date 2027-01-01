@@ -84,6 +84,16 @@ export function without(trash: Trash, gone: ReadonlySet<string>): Trash {
   };
 }
 
+/** With these places beside those that it knows. The same object if it knows them all. */
+export function withPlaces(trash: Trash, places: readonly Place[], books: Trash["books"]): Trash {
+  const at = (one: Place) => `${one.scene} ${one.member.piece}`;
+  const [known, held] = [new Set(trash.places.map(at)), new Set(trash.books.map(({ scene, book }) => `${scene} ${book}`))];
+  const newPlaces = places.filter((one) => !known.has(at(one)));
+  const newBooks = books.filter(({ scene, book }) => !held.has(`${scene} ${book}`));
+  if (newPlaces.length + newBooks.length === 0) return trash;
+  return { ...trash, places: [...trash.places, ...newPlaces], books: [...trash.books, ...newBooks] };
+}
+
 /**
  * One of two versions, so that nobody is ever asked. Things only leave such a record, so
  * what one side took out is out. The exception is what the other device is deleting for
@@ -92,7 +102,11 @@ export function without(trash: Trash, gone: ReadonlySet<string>): Trash {
 export function settled(mine: Trash, theirs: Trash): Trash {
   const ours = new Map(mine.things.map((one) => [one.id, one.sum]));
   const gone = new Set(theirs.things.filter(({ id, sum }) => sum !== 0 && !ours.has(id)).map(({ id }) => id));
-  const left = without(theirs, gone);
+  // Nor does it stay noted where somebody stood who is out over there.
+  const there = new Set(theirs.things.map(({ id }) => id));
+  const lost = new Set(mine.things.flatMap(({ id }) => (there.has(id) ? [] : [id])));
+  const known = without(mine, lost);
+  const left = without(withPlaces(theirs, known.places, known.books), gone);
   const at = mine.at === null || (theirs.at !== null && theirs.at > mine.at) ? theirs.at : mine.at;
   // The sum that belongs to the time that counts.
   const later = at === theirs.at ? undefined : ours;

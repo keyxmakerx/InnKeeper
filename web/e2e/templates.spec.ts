@@ -67,7 +67,7 @@ test("a story and its scene go with those who are only in them", async ({ page }
   await expect(open(page).getByRole("group", { name: "What belongs to it" }).getByRole("checkbox")).toHaveCount(4);
   await expect(open(page)).toContainText(/Marta Quill\s*Only used here/);
   await open(page).getByRole("checkbox", { name: "Osric Vane" }).uncheck();
-  await open(page).getByText("This cannot be undone.").scrollIntoViewIfNeeded();
+  await open(page).getByText("They go into the trash can.").scrollIntoViewIfNeeded();
   await open(page).getByRole("button", { name: "Delete 4" }).click();
   await expect(open(page)).toHaveCount(0);
 
@@ -127,12 +127,12 @@ test("many go at once, after a look through the whole list", async ({ page }) =>
   await expect(remove).toHaveText("Delete 6");
   await expect(remove).toBeDisabled();
   // With the keyboard alone one gets to the end, and from there to the button.
-  const last = open(page).getByText("This cannot be undone.");
+  const last = open(page).getByRole("group", { name: "What becomes of them" });
   for (let n = 0; n < 12 && !(await last.evaluate((one) => one === document.activeElement)); n++) await page.keyboard.press("Tab");
   await expect(remove).toBeEnabled();
   await expect(last).toBeFocused();
-  await page.keyboard.press("Tab");
-  await page.keyboard.press("Tab");
+  // Past the box “Delete for good now” and “Keep them”.
+  for (let n = 0; n < 3; n++) await page.keyboard.press("Tab");
   await expect(remove).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(open(page)).toHaveCount(0);
@@ -147,8 +147,8 @@ test("a scene goes with a story from it, or a whole group stays", async ({ page 
   await page.getByRole("button", { name: /Snowed In/ }).click();
   await open(page).getByRole("button", { name: "Delete" }).click();
   const story = open(page).getByRole("checkbox", { name: "Snowed In at the Lantern" });
-  await expect(open(page).getByRole("checkbox")).toHaveCount(1);
-  await expect(open(page).getByRole("button", { name: "Delete for good" })).toBeVisible();
+  await expect(open(page).getByRole("group", { name: "What belongs to it" }).getByRole("checkbox")).toHaveCount(1);
+  await expect(open(page).getByRole("button", { name: "Delete it" })).toBeVisible();
   await story.check();
   await expect(open(page).getByRole("button", { name: "Delete 6" })).toBeVisible();
   await expectAccessible(page);
@@ -169,7 +169,7 @@ test("what changed while the person looked stays, and says so", async ({ page, c
   await button(page, "All 3").click();
   await button(page, "Delete 3").click();
   const remove = open(page).getByRole("button", { name: /^Delete/ });
-  await open(page).getByText("This cannot be undone.").scrollIntoViewIfNeeded();
+  await open(page).getByText("They go into the trash can.").scrollIntoViewIfNeeded();
   await expect(remove).toBeEnabled();
 
   const other = await context.newPage();
@@ -184,7 +184,7 @@ test("what changed while the person looked stays, and says so", async ({ page, c
   await expect(open(page)).toContainText("Nothing is deleted yet");
   await expect(open(page)).toContainText(/Pim Hallow\s*Changed since you looked/);
   await expect(open(page).getByRole("checkbox", { name: "Pim Hallow" })).not.toBeChecked();
-  await open(page).getByText("This cannot be undone.").scrollIntoViewIfNeeded();
+  await open(page).getByText("They go into the trash can.").scrollIntoViewIfNeeded();
   await remove.click();
   await expect(open(page)).toHaveCount(0);
   await expect(page.getByText("1 in all")).toBeVisible();

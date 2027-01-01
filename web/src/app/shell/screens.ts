@@ -9,6 +9,7 @@ import type { Data } from "../data";
 import type { OpenVault } from "../vault";
 import Change from "../characters/collection/ChangeAny.svelte";
 import Collection from "../characters/collection/Collection.svelte";
+import TrashPage from "../characters/trash/TrashPage.svelte";
 import Somebody from "../characters/somebody/Somebody.svelte";
 import Likes from "../characters/likes/Likes.svelte";
 import LevelsPage from "../levels/LevelsPage.svelte";
@@ -64,6 +65,8 @@ interface Screens {
   map?: Component<Inside & { story: string; isScene?: boolean; from?: "write"; map?: string | undefined }>;
   /** Every character, lorebook and scene of the person's own. */
   collection?: Component<Inside>;
+  /** What was deleted and can still come back. */
+  trash?: Component<Inside>;
   /** Changes a character, a persona, a lorebook or a scene outside of any story. */
   change?: Component<Inside & { thing: string }>;
   /** Makes a character in a few steps. */
@@ -112,6 +115,7 @@ export const screens: Screens = {
   levels: LevelsPage,
   worth: WorthPage,
   collection: Collection,
+  trash: TrashPage,
   followed: Followed,
   library: Library,
   map: MapOwn,

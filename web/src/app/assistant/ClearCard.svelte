@@ -30,7 +30,7 @@
 
 <section aria-labelledby="{uid}-title">
   {#if card.gone.length}
-    <p role="status">Deleted: <Shown text={listed.format([...card.gone, ...(card.goneAlong ? [`${card.goneAlong} that belonged to ${card.gone.length === 1 ? "it" : "them"}`] : [])])} />.</p>
+    <p role="status">{card.isForGood ? "Deleted for good" : "In the trash can now"}: <Shown text={listed.format([...card.gone, ...(card.goneAlong ? [`${card.goneAlong} that belonged to ${card.gone.length === 1 ? "it" : "them"}`] : [])])} />.</p>
   {/if}
   {#if card.isOver}
     {#if !card.gone.length}<p id="{uid}-title">Nothing was deleted.</p>{/if}
@@ -80,7 +80,7 @@
     careful={card.careful}
     left={card.left}
     stays={card.stays}
-    ongone={(id) => card.went(id)}
+    ongone={(id, forGood) => card.went(id, forGood)}
     onclose={() => (going = undefined)}
     ondone={() => card.close()}
   />

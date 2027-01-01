@@ -223,7 +223,7 @@ for (const size of ["computer", "phone"] as const) {
     await review.getByRole("checkbox", { name: "Ondra" }).uncheck();
     await expect(review).toContainText("Delete this one?");
     await review.getByRole("button", { name: "Delete 1" }).click();
-    await expect(panel(page)).toContainText("Deleted: Pell.");
+    await expect(panel(page)).toContainText("In the trash can now: Pell.");
     await panel(page).getByRole("button", { name: "Close" }).click();
     await page.goto("#/collection");
     const main = page.locator("main");
@@ -1218,7 +1218,7 @@ test("who should stay does not go with their story either", async ({ page }) => 
   await expect(review.getByRole("checkbox", { name: "Snowed In at the Lantern" }).first()).toBeChecked();
   await expect(review.getByRole("checkbox", { name: "Osric Vane" })).toBeChecked();
   await expect(review.getByRole("checkbox", { name: "Marta Quill" })).not.toBeChecked();
-  await review.getByText("This cannot be undone.").scrollIntoViewIfNeeded();
+  await review.getByText("They go into the trash can.").scrollIntoViewIfNeeded();
   await review.getByRole("button", { name: /^Delete/ }).click();
   await expect(review).toHaveCount(0);
   await panel(page).getByRole("button", { name: "Close" }).click();
@@ -1256,10 +1256,10 @@ test("after text by others nothing is ticked for deleting, until the person tick
   await expect(review).toContainText(/Snowed In at the Lantern\s*Character\. Stays, because the scene “Snowed In at the Lantern” and 1 more use it/);
   await review.getByRole("button", { name: "Tick all" }).first().click();
   await expect(review.getByRole("checkbox").first()).toBeChecked();
-  await review.getByText("This cannot be undone.").scrollIntoViewIfNeeded();
+  await review.getByText(/into the trash can\./).scrollIntoViewIfNeeded();
   await expect(remove).toBeEnabled();
   await remove.click();
-  await expect(panel(page)).toContainText("Deleted: Snowed In at the Lantern");
+  await expect(panel(page)).toContainText("In the trash can now: Snowed In at the Lantern");
 
   // A long list: ticked at the top, and Delete still waits for the end.
   ai.moves = [{ clear_out: { group: { kind: "any" } } }, "Here is all of it."];
@@ -1272,7 +1272,7 @@ test("after text by others nothing is ticked for deleting, until the person tick
   await expect(remove).toBeDisabled();
   await expect(review).toContainText("Scroll to the end first");
   if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/delete-ticked.png` });
-  await review.getByText("This cannot be undone.").scrollIntoViewIfNeeded();
+  await review.getByText("They go into the trash can.").scrollIntoViewIfNeeded();
   await expect(remove).toBeEnabled();
 });
 
@@ -1324,7 +1324,7 @@ test("of two scenes with one name neither is ticked, and whoever is deleted leav
   await expect(page.getByRole("dialog")).toContainText("2 scenes lose it");
   await expect(page.getByRole("dialog")).toContainText(`(with ${made.person}, made today at `);
   if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/delete-one.png` });
-  await button(page, "Delete for good").click();
+  await button(page, "Delete it").click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.goto(`/#/collection/${made.id}/change`);
   await expect(page.locator('[data-part="people"]')).toContainText("Nobody is in it yet.");

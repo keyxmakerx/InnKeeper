@@ -79,8 +79,8 @@
     {data}
     going={[{ id: story.id, name: story.name, what: "story" }]}
     onclose={() => (deleting = false)}
-    ondone={() => {
-      toast("The story is deleted");
+    ondone={(forGood) => {
+      toast(forGood ? "The story is deleted" : "The story is in the trash can");
       onclose();
     }}
   />
