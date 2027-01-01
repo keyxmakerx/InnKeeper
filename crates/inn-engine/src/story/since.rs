@@ -302,6 +302,7 @@ pub fn lore_since(
         section.text = format!("{}\n{SINCE}{line}", section.text.expose().trim_end()).into();
         now.picture = None;
         now.for_story = false;
+        now.left_empty = Vec::new();
         now.drafted_from_private = true;
         let (Some(id), Some(change)) = (ids.next(), ids.next()) else {
             break;

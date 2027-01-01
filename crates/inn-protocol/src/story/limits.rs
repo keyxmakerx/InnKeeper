@@ -480,6 +480,13 @@ impl Piece {
         meter.heading(&self.name, &self.summary, &self.tags)?;
         meter.text(StoryPart::Creator, &self.creator, STORY_LIMITS.name)?;
         meter.nicknames(&self.nicknames)?;
+        // Each part once.
+        let is_twice = |at: usize| self.left_empty[..at].contains(&self.left_empty[at]);
+        if (0..self.left_empty.len()).any(is_twice) {
+            return Err(StoryProblem::Repeated {
+                part: StoryPart::Sections,
+            });
+        }
         meter.sections(&self.sections)?;
         meter.usage(&self.usage)?;
         place(self.place)?;

@@ -1446,7 +1446,8 @@ const REASONS: Record<string, string> = {
   not_as_importance: "Say “Minor”, “Supporting”, “Standard”, “Important” or “Critical”.",
   not_as_tags: "There is room for 100 tags, with a comma between them.",
 };
-function wordsFor(error: unknown): string {
+/** Why something was not saved. */
+export function wordsFor(error: unknown): string {
   if (error instanceof NotApplied) return REASONS[error.reason]!;
   if (error instanceof EngineError || error instanceof SavedError) {
     return REASONS[error.message] ?? whyNot(error.message);

@@ -96,6 +96,7 @@ const FIELDS: Record<string, string> = {
   page: "How the page looks",
   kind: "Kind",
   for_story: "Made for a story",
+  left_empty: "Parts that stay empty",
   limits: "What must not happen",
   wishes: "Secret wishes",
   look_back: "How far back it looks",

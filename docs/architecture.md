@@ -2353,6 +2353,11 @@ same assistant with the open card in view.
     several, the model hears nothing of them;
   - a wish for a map that means the story takes along the newest messages and what is
     remembered, without what is covered;
+  - what is empty on a page is found by plain code, and no model is asked until the
+    person presses "Fill in". Whoever is hidden from the person is not named there, a
+    section that no AI may read counts as filled, and only what is empty can change.
+    "Leave empty" stands as `left_empty` on the original. No model is told of it, and it
+    leaves with no share, publication, copy or file;
   - a map can be asked for from any page (`assistant/formap.ts`, `mapcard.svelte.ts`). The
     app itself finds the scene or story that the words mean, and asks on buttons when
     several fit, so the model hears nothing of the others. What it is told of the place

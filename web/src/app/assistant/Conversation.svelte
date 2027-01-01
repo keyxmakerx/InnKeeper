@@ -16,6 +16,7 @@
   import type { Handover } from "./handover.svelte";
   import HandoverLine from "./HandoverLine.svelte";
   import { AGES, ideasFor } from "./links";
+  import MissingLine from "./MissingLine.svelte";
   import { NAME } from "./name";
   import { type Idea, moreFor } from "./more";
   import { opener } from "./opener.svelte";
@@ -202,6 +203,8 @@
       <button type="button" onclick={() => talk.send(text)}><Icon name={icon} />{text}</button>
     {/each}
   </div>
+  <!-- Last, because it comes a moment later than the others and must not move them. -->
+  <MissingLine {talk} {screen} />
 {/snippet}
 
 {#snippet end()}

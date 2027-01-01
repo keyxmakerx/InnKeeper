@@ -1351,6 +1351,7 @@ mod tests {
             piece.drafted_from_private = true;
             piece.drafted_from_outside = true;
             piece.for_story = true;
+            piece.left_empty = vec![EmptyPart::Age];
             piece.made = Some(77);
         }
         for (plain, marked) in [
@@ -1363,6 +1364,7 @@ mod tests {
                 "drafted_from_private",
                 "drafted_from_outside",
                 "for_story",
+                "left_empty",
                 "\"made\"",
             ] {
                 assert!(!marked.contains(mark));

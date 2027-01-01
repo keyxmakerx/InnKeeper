@@ -41,6 +41,7 @@ import { givenAway, leftOver, isForAll, isSameTitle, sayYou, tellSecrets, tidy, 
 import { ASKS_NOTHING, asksFor, type AsksFor, goesOn, picks, LEVEL_NAMES, LEVELS, LONGEST_NOTE } from "./ownwords";
 import { traitIn } from "./traits";
 import { besideForAi, besideIn, isAboutBeside, wantsOutfit } from "./beside";
+import { filledBy, gapsOf, isBare, type Missing, onlyMissing, toFill } from "./missing";
 import { type Adds, onlyAdded } from "./more";
 import { lackingIn, meansOther, withoutPeople } from "./whole";
 import { exceptIn, givesNickname, goesOnClearing, howMany, inBrackets, isForScene, isLeftAlone, isNamedIn, isNobody, isPlayer, isRole, looksWide, meansStory, meansThem, nicknameIn, noesIn, points, saysAll, saysHome, saysMany, saysOneHome, staysOutOfScene, wantsCleared, wantsNew, wantsSeveral, withoutNames } from "./words";
@@ -1159,7 +1160,8 @@ export class Desk {
     if (name !== "draft") return false;
     const { draft, problems, problem } = JSON.parse(result) as Record<string, unknown>;
     const others = (Array.isArray(problems) ? problems : []).filter((one) => !String(one).startsWith(NOT_WRITTEN));
-    return !problem && !others.length && !!this.options.drafts.byRef(String(draft))?.isNew;
+    const one = this.options.drafts.byRef(String(draft));
+    return !problem && !others.length && !!one && (one.isNew || !!this.adds?.only?.has(one.id));
   }
 
   /** New people of a scene who have no draft yet. */
@@ -1268,6 +1270,7 @@ export class Desk {
   /** The person may want more than what is drafted by now. Only a scene says whom it needs. */
   wantsMore(): boolean {
     const { drafts } = this.options;
+    if (this.adds?.only) return [...this.filling].some((id) => !this.wrote.some(({ thing }) => thing === id));
     const people = drafts.all.flatMap((one) => drafts.peopleOf(one));
     return people.length ? people.some(({ draft }) => !draft) : wantsSeveral(this.words);
   }
@@ -2381,6 +2384,53 @@ export class Desk {
     return people.flatMap(({ thing: { id, name, content } }) => (content.age === null ? [{ id, name }] : []));
   }
 
+  // What is missing
+
+  /** Who has empty parts on the open page, for the person's own screen. No AI is asked. What is
+   * hidden from the person is left out, as if it were not there. */
+  async lacking(screen: Screen): Promise<Missing[]> {
+    const { things, drafts } = this.options;
+    await things.ready();
+    const place = this.placeOn(screen);
+    const one = "piece" in screen && screen.piece ? screen.piece : opener.entry;
+    const known = "thing" in screen ? things.get(screen.thing) : undefined;
+    const all = place ? await this.peopleOn(place) : known && isPerson(known) && !this.isSpoiler(known) ? [{ thing: known }] : [];
+    const those = all.some(({ thing }) => thing.id === one) ? all.filter(({ thing }) => thing.id === one) : all;
+    return those.flatMap(({ thing: { id, name, collection, content } }) => {
+      if (collection !== "character" || !content.voice) return [];
+      // What waits on a card, or was thrown away there, is not offered again.
+      const drafted = drafts.all.filter((draft) => draft.id === id).flatMap(({ fields, decided }) => [...fields, ...decided].map(filledBy));
+      const gaps = gapsOf(content).filter(({ part }) => !drafted.includes(part));
+      // For ages alone there is a button of its own, for everybody at once.
+      if (!gaps.length || (place && gaps.every(({ part }) => part === "age"))) return [];
+      return [{ id, name, gaps, isBare: isBare(content) }];
+    });
+  }
+
+  /** Whose pages the AI got to fill. */
+  private readonly filling = new Set<string>();
+  /** The pages of `adds.only` for the AI, with what is empty there. It asks first, as for any
+   * other reading. Call it after `where`. */
+  async readToFill(service: ServiceRef): Promise<string[]> {
+    const { things } = this.options;
+    this.filling.clear();
+    const pages: string[] = [];
+    for (const [id, parts] of this.adds?.only ?? []) {
+      const thing = things.get(id);
+      if (!thing || this.isSpoiler(thing)) continue;
+      const read = await this.read({ ref: this.refOf(thing) }, service);
+      if (!("text" in read)) continue;
+      const now = things.get(id);
+      const home = now && (await this.homeFor(now, service));
+      const here = now && home ? (await this.asIn(home.id, now))?.thing : now;
+      const gaps = here && isPerson(here) ? gapsOf(here.content).filter(({ part }) => parts.includes(part)) : [];
+      if (!gaps.length) continue;
+      this.filling.add(id);
+      pages.push(`${JSON.stringify(read)}\nMissing there: ${toFill(gaps)}`);
+    }
+    return pages;
+  }
+
   /** Tells whose age is missing, or drafts it. It never changes an age that is stated. */
   private async ages(wanted: Record<string, unknown>, service: ServiceRef): Promise<object> {
     const { things, drafts, showDraft, showFound } = this.options;
@@ -2659,14 +2709,16 @@ export class Desk {
     const all = tidy({ ...written, sections: rest, nicknames: names.flatMap(({ name, how }) => (how === "given" ? [name] : [])) });
     const texts = draft.kind === "scene" && draft.isNew && draft.awaited.length ? withoutPeople(all) : all;
     const { adds } = this;
-    const fitting = adds ? onlyAdded(texts, draft, now.content, adds) : texts;
+    const asked = adds?.only && draft.collection === "character" && "sections" in now.content ? onlyMissing(texts, now.content as Piece, adds.only.get(draft.id) ?? []) : undefined;
+    const fitting = adds?.only ? (asked?.fitting ?? { sections: [] }) : adds ? onlyAdded(texts, draft, now.content, adds) : texts;
     // Not before it is written, or nobody could answer again after an answer that broke off.
     if (adds?.isWho && (fitting.opening || fitting.sections.length)) draft.knowsYou = true;
     // Nor would the list of drafts, by what is on it: a part shows only where it changes something.
     const isBlind = isUnread && (!!fitting.beside?.length || !!fitting.traits?.some(({ off }) => off));
     const seen = isBlind ? { ...fitting, beside: [], traits: fitting.traits?.filter(({ off }) => !off) ?? [] } : fitting;
-    const unfit = drafts.fill(draft, now.content, { ...seen, cast: adds?.isWho ? [] : cast }, known?.content);
+    const unfit = drafts.fill(draft, now.content, { ...seen, cast: adds?.isWho || adds?.only ? [] : cast }, known?.content);
     const problems = [...unknown, ...(isBlind || (isUnread && unfit.length) ? [NOT_ALL_FITS] : unfit)];
+    if (asked) problems.push(...asked.problems);
     if (names.some(({ how }) => !how)) problems.push("Give only nicknames that the person wrote themselves.");
     if (names.some(({ how }) => how === "hidden")) problems.push("Everybody hears a nickname. A secret or false name belongs in “Secrets”.");
     const happening = this.happens(draft, events, service);

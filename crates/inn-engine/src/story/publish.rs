@@ -248,6 +248,7 @@ impl Publisher<'_> {
             made: _,
             // Which story of theirs it was made for is nobody else's either.
             for_story: _,
+            left_empty: _,
             // What its player wishes and does not want is nobody else's.
             limits: _,
             wishes: _,
@@ -971,6 +972,7 @@ mod tests {
             piece.drafted_from_private = true;
             piece.drafted_from_outside = true;
             piece.for_story = true;
+            piece.left_empty = vec![EmptyPart::Age];
             piece.made = Some(77);
         }
         let [plain, marked] = [plain, marked].map(|one| {

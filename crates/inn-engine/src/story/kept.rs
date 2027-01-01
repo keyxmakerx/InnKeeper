@@ -254,6 +254,7 @@ fn bare(piece: &Piece) -> Piece {
         drafted_from_private: _,
         drafted_from_outside: _,
         for_story: _,
+        left_empty: _,
         // When it was made is for its owner alone.
         made: _,
         plan,
@@ -294,6 +295,7 @@ fn bare(piece: &Piece) -> Piece {
         drafted_from_private: false,
         drafted_from_outside: false,
         for_story: false,
+        left_empty: Vec::new(),
         made: None,
         plan,
         limits: Vec::new(),
