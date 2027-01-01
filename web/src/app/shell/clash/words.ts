@@ -14,7 +14,7 @@ const THINGS: Record<Collection, string> = {
   provider: "An AI service",
   settings: "A setting",
   memory: "A memory",
-  map: "A map of a story",
+  map: "A map of a story or a scene",
   own: "Something that is different in one story",
   scene: "A scene",
   kind: "A kind of your own",
@@ -179,6 +179,7 @@ export function titleOf(collection: Collection, content: unknown): string {
     if (content.about === "taste") return "Your taste";
     if (content.about === "not_again") return "Words you’re tired of";
     if (content.about === "levels") return "What you want in stories of a level";
+    if (content.about === "trash") return "What lies in the trash can";
     if (content.about === "name") return "The name of a device or passkey";
     return THINGS.settings;
   }

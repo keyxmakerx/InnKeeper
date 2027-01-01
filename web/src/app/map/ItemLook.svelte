@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Ground } from "../../engine/types/Ground";
   import type { MapItem } from "../../engine/types/MapItem";
   import type { MapLooks } from "../../engine/types/MapLooks";
   import type { MapGround } from "../../protocol/MapGround";
@@ -10,9 +11,11 @@
   import Select from "../../ui/Select.svelte";
   import Slider from "../../ui/Slider.svelte";
   import TextField from "../../ui/TextField.svelte";
+  import { toast } from "../../ui/toasts.svelte.ts";
   import Colours from "./Colours.svelte";
   import { again, freshName, type Making, madeFrom } from "./own/making";
   import type { MapPage } from "./page.svelte";
+  import { isOn } from "./people";
   import { signOffers, things } from "./things";
 
   type Props = {
@@ -104,22 +107,32 @@
       other === place ? [] : [{ value: other as string, label: page.nameOf(other) }],
     ),
   );
-  const elsewhere = $derived(
-    maps.atlas.maps.map((map) => ({ value: map.map, label: page.nameOfMap(map) })),
-  );
-  function putOn(map: string) {
-    if (!place || map === ground.map) return;
-    const floor = maps.ground(map).floors[0]!.id;
-    if (page.take([{ place: { place, at: "anywhere", floor } }], undefined, map)) {
-      page.visit(map);
+  /** The maps that it can lie on, and the places that would get one with it. */
+  const wheres = $derived.by(() => {
+    if (!place) return [];
+    const { atlas } = maps;
+    const isWithin = (map: Ground | undefined, deep = 0): boolean =>
+      !!map?.inside && deep < 9 && (map.inside === place || isWithin(atlas.maps.find((one) => isOn(one, map.inside!)), deep + 1));
+    const on = atlas.maps.filter((map) => !isWithin(map));
+    const without = ground.spots.filter((one) => one.place !== place && !page.mapIn(one.place));
+    return [
+      ...on.map((map) => ({ value: map.map, label: map.inside ? `Inside ${page.nameOf(map.inside)}` : page.nameOfMap(map) })),
+      ...without.map((one) => ({ value: one.place as string, label: `Inside ${page.nameOf(one.place)}` })),
+    ];
+  });
+  function put(where: string) {
+    if (!place || where === ground.map) return;
+    const from = ground.map;
+    const hasMore = page.mapIn(place) || page.crowd.inside.get(place);
+    const isMap = maps.atlas.maps.some(({ map }) => map === where);
+    onclose();
+    if (!page.carry(place, isMap ? { map: where } : { inside: where as MapPlace })) return;
+    const label = page.ground.inside ? `inside ${page.nameOf(page.ground.inside)}` : `on “${page.nameOfMap(page.ground)}”`;
+    toast(`${page.nameOf(place)} is ${label} now${hasMore ? ", with all that is in it" : ""}.`, () => {
+      page.undo();
+      page.visit(maps.idOf(from));
       page.picked = { place };
-    }
-    onclose();
-  }
-  function putInside(inside: string) {
-    if (!place) return;
-    if (page.take([{ inside: { place, inside: inside as MapPlace } }])) page.picked = undefined;
-    onclose();
+    });
   }
 
   const belongs = $derived(shape?.belongs ?? thing?.belongs ?? marker?.belongs ?? "");
@@ -223,26 +236,18 @@
             <p>{src ? "The drawn map shows this picture." : "The drawn map shows a picture of it, if it has one."}</p>
             <Button icon="picture" href={written}>{src ? "Change the picture" : "Give it a picture"}</Button>
           {:else}
-            <p>As a place of this story it can have a picture and a text.</p>
-            <Button icon="add" onclick={onkeep}>Make it a place of this story</Button>
+            <p>As a place of this {page.story.isScene ? "scene" : "story"} it can have a picture and a text.</p>
+            <Button icon="add" onclick={onkeep}>Make it a place of this {page.story.isScene ? "scene" : "story"}</Button>
           {/if}
         </div>
       {/if}
-      {#if elsewhere.length > 1}
+      {#if wheres.length > 1}
         <Select
-          label="On which map"
-          options={elsewhere}
+          label="Where it is"
+          hint="Its rooms and whoever is there go with it."
+          options={wheres}
           value={ground.map}
-          onchange={(event) => putOn(event.currentTarget.value)}
-        />
-      {/if}
-      {#if others.length && !shape}
-        <Select
-          label="Lies inside"
-          hint="Then it has no spot of its own. Whoever is in it stands at the outer place."
-          options={[{ value: "", label: "Nothing" }, ...others]}
-          value=""
-          onchange={(event) => putInside(event.currentTarget.value)}
+          onchange={(event) => put(event.currentTarget.value)}
         />
       {/if}
     {:else}

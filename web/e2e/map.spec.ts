@@ -700,3 +700,71 @@ test("a picture lies under the map, painted from what is known or one's own", as
   await expect(under).toHaveAttribute("src", /^blob:/);
   await expect(blank).toHaveCount(0);
 });
+
+for (const [name, size] of Object.entries({ phone: { width: 390, height: 844 }, computer: { width: 1280, height: 800 } }))
+  test(`rooms come in one press, and a building goes into another one, on a ${name}`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await openMap(page);
+    const picture = async (what: string) => {
+      if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/rooms-${what}-${name}.png` });
+    };
+    await change(page, "Add");
+    // One that nobody has written about gets rooms as well.
+    await button(page, "Place").click();
+    await beside(page, "New place").getByRole("button", { name: "Name" }).click();
+    await page.getByRole("textbox", { name: "Name" }).fill("School");
+    await page.keyboard.press("Enter");
+    const school = beside(page, "School");
+    await expect(school.getByRole("button")).toHaveText(["Name", "Rooms", "Look", "Join", "Take off"]);
+    // All of them fit on the screen.
+    const box = (await school.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(size.width);
+    await picture("beside");
+    await expectAccessible(page);
+    await school.getByRole("button", { name: "Rooms" }).click();
+    await expect(page.getByText("Nothing is on this map yet.")).toBeVisible();
+    await button(page, "Room").click();
+    await button(page, "3 rooms").click();
+    await expect(mark(page, "Room 3")).toBeVisible();
+    await picture("inside");
+    await button(page, "Done").click();
+    await page.locator(".way-back").click();
+
+    // The inn goes into the school, with a word on where it is, and back with Undo.
+    await change(page);
+    await mark(page, "The Lantern Inn").click();
+    await beside(page, "The Lantern Inn").getByRole("button", { name: "Look" }).click();
+    const where = page.getByRole("combobox", { name: "Where it is" });
+    await expect(where.locator("option")).toContainText(["Inside School"]);
+    await picture("where");
+    await where.selectOption({ label: "Inside School" });
+    await expect(page.getByText("The Lantern Inn is inside School now.")).toBeVisible();
+    await expect(mark(page, "Room 1")).toBeVisible();
+    await expect(mark(page, "The Lantern Inn")).toBeVisible();
+    await picture("moved");
+    await page.locator(".toast").getByRole("button", { name: "Undo" }).click();
+    await expect(mark(page, "Room 1")).toHaveCount(0);
+    await expect(mark(page, "The Lantern Inn")).toBeVisible();
+    await saved(page);
+  });
+
+test("at the edge of the map there is a way to more room", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openMap(page);
+  await change(page);
+  const inn = mark(page, "The Lantern Inn");
+  await inn.click();
+  // With the keys, as far as the map goes.
+  const offer = page.getByText("This is the edge of the map.");
+  // A press before the last one is drawn takes it no further.
+  await expect(async () => {
+    await page.keyboard.press("ArrowRight");
+    await expect(offer).toBeVisible({ timeout: 100 });
+  }).toPass({ intervals: [0] });
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/edge.png` });
+  await page.locator(".toast").getByRole("button", { name: "Make room" }).click();
+  await expect(page.getByText("It is done.")).toBeVisible();
+  await page.locator(".toast").getByRole("button", { name: "Undo" }).click();
+  await saved(page);
+});

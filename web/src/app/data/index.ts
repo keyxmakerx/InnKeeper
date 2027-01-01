@@ -14,3 +14,4 @@ export {
   type PutBackChoice,
   type SealedRecord,
 } from "./store";
+export type { Place, Thrown, Trash } from "./trash";

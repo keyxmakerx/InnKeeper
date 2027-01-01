@@ -99,7 +99,7 @@ export const modelsOf = (choices: Choice[], speakers: Choice[] = []): Models => 
 };
 
 /** The whole answer to what the person wrote last, whichever bubble its parts stand in. */
-export function answerOf({ said }: Talk): Pick<Said, "found" | "published" | "links" | "drafts" | "clearings"> {
+export function answerOf({ said }: Talk): Pick<Said, "found" | "published" | "links" | "drafts" | "clearings" | "maps"> {
   const all = said.slice(said.findLastIndex(({ from }) => from === "person") + 1);
   return {
     found: all.flatMap(({ found }) => found),
@@ -107,6 +107,7 @@ export function answerOf({ said }: Talk): Pick<Said, "found" | "published" | "li
     links: all.flatMap(({ links }) => links),
     drafts: all.flatMap(({ drafts }) => drafts),
     clearings: all.flatMap(({ clearings }) => clearings),
+    maps: all.flatMap(({ maps }) => maps),
   };
 }
 

@@ -147,7 +147,7 @@ export class OpenCopy {
     }
 
     const here = new Set<string>();
-    for await (const page of data.pictures()) for (const { id } of page) here.add(id);
+    for await (const page of data.pictures(true)) for (const { id } of page) here.add(id);
     for await (const entry of this.reader.entries()) {
       if (!("picture" in entry)) continue;
       signal.throwIfAborted();

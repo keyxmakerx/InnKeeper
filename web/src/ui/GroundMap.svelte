@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { ComponentProps } from "svelte";
-  import { drawnFrom, type Ground, idOf, type Item, itemOf, type OwnThing, strokeOf, toFar, toPoint } from "./ground";
+  import { drawnFrom, type Ground, idOf, isPast, type Item, itemOf, type OwnThing, strokeOf, toFar, toPoint } from "./ground";
   import type { MapPerson, MapPlace, Spot } from "./map";
   import StoryMap from "./StoryMap.svelte";
 
@@ -18,8 +18,8 @@
     /** The assistant's draft, by the id or the place that it touches. */
     proposed?: ComponentProps<typeof StoryMap>["proposed"];
     picked?: Item;
-    /** All in the numbers of the stored map. */
-    onmove?: (item: Item, to: Point) => void;
+    /** All in the numbers of the stored map. `isPast` says that it was meant to go further than the map does. */
+    onmove?: (item: Item, to: Point, isPast: boolean) => void;
     onsize?: (shape: string, wide: number, high: number) => void;
     /** One stroke once the finger is lifted, and `done` says so. Things are laid while it moves, each time with the whole stroke. */
     onpaint?: (points: Point[], width: number, stroke: { key: string; done: boolean }) => void;
@@ -53,7 +53,7 @@
   bind:picked={() => idOf(picked, ground.sown), (id) => (picked = itemOf(ground, id))}
   onmove={(id, spot) => {
     const item = itemOf(ground, id);
-    if (item) onmove?.(item, toPoint(spot));
+    if (item) onmove?.(item, toPoint(spot), isPast(spot));
   }}
   onsize={(id, wide, deep) => onsize?.(id, toFar(wide), toFar(deep))}
   onpaint={(spot, begins) => {

@@ -6,10 +6,12 @@
   import { sharedAs } from "./room.svelte";
   import { hostsMap, withPlayers } from "./walk.svelte";
 
-  let { data, vault, story, from, map }: Inside & { story: string; from?: "write"; map?: string } = $props();
+  let { data, vault, story, isScene, from, map }: Inside & { story: string; isScene?: boolean; from?: "write"; map?: string } = $props();
 
   let others = $state.raw<MapOthers>();
   async function look() {
+    // Nobody plays in a scene.
+    if (isScene) return data;
     // If its keys do not open, the story itself says so. Nothing leaves from here.
     const book = await sharedAs(data, story).catch(() => undefined);
     if (!book) return data;
@@ -19,7 +21,7 @@
   const looked = look();
 </script>
 
-<!-- The map of a story of the person's own, alone or with others. -->
+<!-- The map of a story of the person's own, alone or with others, or of a scene. -->
 {#await looked then its}
-  <Map data={its} {vault} {story} {from} {map} {others} />
+  <Map data={its} {vault} {story} {isScene} {from} {map} {others} />
 {/await}

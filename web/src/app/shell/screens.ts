@@ -59,8 +59,9 @@ interface Screens {
   play?: Component<Inside & { story: string; under?: boolean }>;
   /** The page where a story is written. */
   write?: Component<Inside & { story: string; piece?: string }>;
-  /** Where the places of a story lie. Fills the window and has its own way back. */
-  map?: Component<Inside & { story: string; from?: "write"; map?: string | undefined }>;
+  /** Where the places of a story lie, or of the scene that `story` is then the id of.
+   * Fills the window and has its own way back. */
+  map?: Component<Inside & { story: string; isScene?: boolean; from?: "write"; map?: string | undefined }>;
   /** Every character, lorebook and scene of the person's own. */
   collection?: Component<Inside>;
   /** Changes a character, a persona, a lorebook or a scene outside of any story. */

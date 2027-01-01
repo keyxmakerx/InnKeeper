@@ -5,7 +5,7 @@
   type Props = {
     /** What was picked, in words. */
     name: string;
-    /** At most four, or it becomes a toolbox. */
+    /** At most five, or it becomes a toolbox. */
     actions: readonly { icon: IconName; label: string; on?: boolean; off?: boolean; onpick: () => void }[];
   };
   let { name, actions }: Props = $props();

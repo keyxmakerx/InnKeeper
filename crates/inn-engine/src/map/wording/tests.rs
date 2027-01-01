@@ -4,6 +4,7 @@ use super::*;
 use crate::map::{KnownPlace, change, draw_to_change};
 
 mod plan;
+mod shelf;
 
 const STORY: Uuid = Uuid::from_u128(1);
 
@@ -363,7 +364,11 @@ fn of_a_secret_that_was_only_heard_of_an_ai_hears_the_name() {
     page.known[1].been = false;
     page.known[1].open = false;
     let told = page.told();
-    assert!(told.trim_end().ends_with("- Den: east of Chapel"), "{told}");
+    let den = told.lines().find(|line| line.starts_with("- Den: "));
+    assert!(
+        den.is_some_and(|den| den.ends_with(" of the map, east of Chapel")),
+        "{told}"
+    );
     assert!(
         !told.contains("a way to") && !told.contains("chest"),
         "{told}"
@@ -569,6 +574,7 @@ fn later_lines_do_not_tell_a_hidden_name_from_a_free_one() {
         // These cannot be done, whatever the name.
         "rename Mill to Crypt",
         "add 2 rooms: Crypt, Crypt",
+        "add 2 buildings: Crypt, Crypt",
         "add 2 rooms: Crypt, The  Crypt\nadd bench in Crypt",
         "add building: Crypt\nadd building: Crypt\nrename Crypt to Old Crypt",
         "add 2 rooms: Crypt, Cryp1\nadd 2 rooms: Cryp2, Cryp3",
@@ -611,7 +617,7 @@ fn later_lines_do_not_tell_a_hidden_name_from_a_free_one() {
 
 #[test]
 fn what_cannot_be_done_with_a_hidden_name_is_told_like_with_a_free_one() {
-    for text in ["rename Mill to Crypt", "add 2 rooms: Crypt, Crypt"] {
+    for text in ["rename Mill to Crypt", "add 2 buildings: Crypt, Crypt"] {
         let mut page = Page::new(&["Mill"]);
         page.hidden.push(MapPlace::loose("Crypt"));
         let read = page.read(text);
@@ -637,8 +643,10 @@ fn two_hidden_names_that_are_almost_the_same_stay_two() {
             let read = page.read(text);
             assert!(page.cannot(&read).is_empty(), "{text} {hidden:?}");
         }
-        let twice = page.read("add 2 rooms: Cave A, Cave A");
+        let twice = page.read("add 2 buildings: Cave A, Cave A");
         assert_eq!(page.cannot(&twice), [0]);
+        let numbered = page.read("add 2 rooms: Cave A, Cave A");
+        assert!(page.cannot(&numbered).is_empty());
     }
 }
 
@@ -660,7 +668,7 @@ fn brushes_with_words_nobody_knows_are_left_out() {
 #[test]
 fn what_small_models_write_is_understood() {
     let mut page = Page::new(&["Mill"]);
-    page.does("add room: Hall\nadd stage: Hall\nadd 3 pines\nadd wood: Fox Wood");
+    page.does("add building: Hall\nadd stage: Hall\nadd 3 pines\nadd wood: Fox Wood");
     let map = page.map();
     assert!(map.shapes.iter().any(|one| one.height == 2));
     page.does(

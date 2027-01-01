@@ -5,7 +5,7 @@ export type Place = Extract<Thing, { collection: "chat" | "scene" }>;
 export const isPlace = (thing: Thing | undefined): thing is Place => thing?.collection === "chat" || thing?.collection === "scene";
 
 /** Something in a circle, as it is there. */
-interface Member {
+export interface Member {
   thing: Thing;
   /** It has a version of its own in this story. An AI may have written some of that. */
   own?: { byAi: boolean };
@@ -75,7 +75,7 @@ export async function toldOf(things: Things, { place, members }: Circle, mayRead
     names: [...people, ...books].map(nameOf),
     people: people.length,
     books: books.length,
-    hasMap: isStory && (await things.records.list("map", place.id)).length > 0,
+    hasMap: (await things.records.list("map", place.id)).length > 0,
     hasChat: isStory && place.content.newest !== null,
     fresh: fresh.filter((one) => one.collection !== "lore" || !fresh.some(({ id }) => id === one.book)).map(nameOf),
   };

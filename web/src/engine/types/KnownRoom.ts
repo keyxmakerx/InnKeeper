@@ -3,4 +3,9 @@ import type { MapPlace } from "../../protocol/MapPlace";
 import type { RoomKind } from "./RoomKind";
 import type { Storey } from "./Storey";
 
-export type KnownRoom = { house: MapPlace, kind: RoomKind, storey?: Storey, };
+export type KnownRoom = { house: MapPlace, kind: RoomKind, storey?: Storey, 
+/**
+ * Only what the app knows of such houses says that it is one of its rooms. The spot
+ * that it would have outdoors stays free, or the places around it would move.
+ */
+by_kind?: boolean, };

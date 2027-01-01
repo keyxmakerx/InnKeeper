@@ -224,6 +224,10 @@ export function besideForAi(piece: Piece, { isPersona, isInStory }: { isPersona:
 export const isAboutBeside = (words: string): boolean =>
   /\b(?:outfits?|wardrobe|wear(?:s|ing)?|cloth(?:es|ing)|dressed|tags?|(?:start|begin)s? (?:the|a|every|each|new|out|off|with|their|his|her) ?)/i.test(words);
 
+/** Whether they ask for clothes under a name. “No outfits” does not. */
+export const wantsOutfit = (words: string): boolean =>
+  /\b(?:outfits?|wardrobe)\b/i.test(words.replace(/\b(?:no|not|without|don['’]?t|never)\b[^.,;!?]*?\b(?:outfits?|wardrobe)\b/gi, ""));
+
 /** One thing that an AI asked for. An empty text means that it goes. */
 export interface BesidePart {
   what: Beside;

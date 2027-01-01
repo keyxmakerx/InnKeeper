@@ -134,6 +134,7 @@
     joined: "Story",
     seat: "Story",
     map: "Map",
+    sceneMap: "Map",
     changed: "Changed in two places",
     collection: "Yours",
     somebody: "Somebody new",
@@ -155,7 +156,7 @@
   const arrived = $derived(asked || (Followed !== undefined && isFollowed()));
   const seated = $derived(Seat !== undefined && screen.name === "seat" && !arrived);
   const playing = $derived((Play !== undefined && screen.name === "play" && !arrived) || seated);
-  const mapping = $derived(StoryMap !== undefined && screen.name === "map" && !arrived);
+  const mapping = $derived(StoryMap !== undefined && (screen.name === "map" || screen.name === "sceneMap") && !arrived);
   const writing = $derived(Write !== undefined && screen.name === "write" && !arrived);
   /** It uses the whole window, and says itself what stands in the way of saving. */
   const full = $derived(playing || writing || mapping);
@@ -167,7 +168,7 @@
   );
   const current = $derived.by(() => {
     if (arrived) return "";
-    if (screen.name === "somebody" || screen.name === "change" || screen.name === "likes") return "collection";
+    if (["somebody", "change", "likes", "sceneMap"].includes(screen.name)) return "collection";
     if (screen.name === "worth" && screen.story) return "start";
     if (screen.name === "share") return screen.what === "story" ? "start" : "collection";
     const inStories = ["begin", "new", "bring", "changed", "together", "joined"].includes(screen.name);
@@ -175,7 +176,8 @@
     return ["security", "services", "taste", "tired", "levels", "worth"].includes(screen.name) ? "settings" : screen.name;
   });
 
-  const has = (name: typeof screen.name) => ["start", "settings", "security"].includes(name) || name in screens;
+  const has = (name: typeof screen.name) =>
+    ["start", "settings", "security"].includes(name) || (name === "sceneMap" ? "map" : name) in screens;
 
   const leaving = new Leaving();
   onDestroy(() => leaving.close());
@@ -268,6 +270,8 @@
     {#key screen.place}<Seat {...inside} place={screen.place} map={screen.map} />{/key}
   {:else if screen.name === "write" && Write}
     {#key screen.story}<Write {...inside} story={screen.story} piece={screen.piece} />{/key}
+  {:else if screen.name === "sceneMap" && StoryMap}
+    {#key screen.scene}<StoryMap {...inside} story={screen.scene} isScene map={screen.map} />{/key}
   {:else if (screen.name === "play" || screen.name === "map") && Play && StoryMap}
     {#if played}
       {#key played}

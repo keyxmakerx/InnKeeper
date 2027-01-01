@@ -757,7 +757,7 @@ const comes = async () =>
 const cards = () => talk.drafts.all.map((draft) => notesOn(draft, { asked: "", hasNamesake: false, hasOnlyOwn: talk.hasOnlyOwn }).map(({ id }) => id));
 /** Keeper draws something on the map of this story. */
 async function draw(story: SavedRoleplay): Promise<void> {
-  onMap.map = { story: story.id, canChange: true, unsure: false, tell: () => "", tellPlaces: () => "", propose: () => ({ shown: 1, problems: [] }) };
+  onMap.map = { of: story.id, canChange: true, unsure: false, tell: () => "", tellPlaces: () => "", written: () => [], propose: () => ({ shown: 1, problems: [] }) };
   await withYes("", ["INSIDE The inn\nKitchen | usual | stove\nEND"], () => talk.askMap(DRAW_PLACE));
   expect(talk.problem ?? "").toBe("");
 }
@@ -869,7 +869,7 @@ test("a map that stops opening while it is looked at whose it is stays untold", 
   const story = own();
   let isUnsure = false;
   const tell = vi.fn(() => "The hidden mill");
-  onMap.map = { story: story.id, canChange: true, get unsure() { return isUnsure; }, tell, tellPlaces: tell, propose: () => ({ shown: 1, problems: [] }) };
+  onMap.map = { of: story.id, canChange: true, get unsure() { return isUnsure; }, tell, tellPlaces: tell, written: () => [], propose: () => ({ shown: 1, problems: [] }) };
   const list = store.list.bind(store);
   vi.spyOn(store, "list").mockImplementation((async (...wanted: Parameters<Store["list"]>) => {
     if (wanted[0] === "settings") isUnsure = true;

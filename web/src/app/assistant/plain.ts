@@ -22,18 +22,23 @@ const KINDS = NEW_KINDS.join("|");
 const CODE = new RegExp(`^\\W*((${KINDS})(-\\d+)?|(draft \\w+ (as )?)?draft-\\d+)\\W*$`, "i");
 
 const CHANGES = /^\W*MAP\W*$/;
+/** Of a plan for a map. */
+const PART = /^\W*(INSIDE|OUTSIDE|AROUND IT)\b/;
 
 /** The changes to a map in an answer, and what was said beside them. */
 export function readChanges(answer: string): { said: string; changes?: string } {
   const lines = answer.split("\n");
+  // Each part of a plan can have an end of its own, and what comes last counts.
+  const last = lines.findLastIndex((line) => PART.test(line));
+  const isEnd = (line: string, at: number) => at > last && END.test(line);
   const from = lines.findIndex((line) => CHANGES.test(line));
   if (from < 0) {
     // Small models forget the first line, and not the last.
-    const end = lines.findIndex((line) => END.test(line));
+    const end = lines.findIndex(isEnd);
     return end > 0 ? { said: "", changes: lines.slice(0, end).join("\n") } : { said: answer.trim() };
   }
-  const length = lines.slice(from + 1).findIndex((line) => END.test(line));
-  const to = length < 0 ? lines.length : from + 1 + length;
+  const end = lines.findIndex((line, at) => at > from && isEnd(line, at));
+  const to = end < 0 ? lines.length : end;
   const said = [...lines.slice(0, from), ...lines.slice(to + 1)].filter((line) => !/^\s*```\w*\s*$/.test(line));
   return { said: said.join("\n").trim(), changes: lines.slice(from + 1, to).join("\n") };
 }
