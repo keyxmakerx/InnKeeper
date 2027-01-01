@@ -1380,9 +1380,36 @@ pub struct Arrival {
 #[serde(rename_all = "snake_case")]
 #[ts(export, export_to = "../engine/types/")]
 pub enum ArrivalReason {
+    /// The user speaks to them, as in "Morning, Rona."
+    SpokenTo,
     Named,
     /// A key in the character's own lorebook came up.
     Lore,
+}
+
+/// Whom of these the user speaks to in a message, by a name that stands by itself.
+fn spoken_to(text: &str, named: &[Uuid], cast: &[Member]) -> Vec<Uuid> {
+    let calls = nickname::calls_in(text);
+    let is_called = |member: &Member| {
+        let names = [member.card.name.as_str(), member.name()];
+        let names = names
+            .into_iter()
+            .chain(member.nicknames.iter().map(String::as_str));
+        let words: Vec<String> = names
+            .flat_map(str::split_whitespace)
+            .map(str::to_lowercase)
+            .collect();
+        calls.iter().any(|call| {
+            call.split_whitespace()
+                .all(|word| words.contains(&word.to_lowercase()))
+                && named_in(call, cast).contains(&member.id)
+        })
+    };
+    let called = cast.iter().filter(|member| named.contains(&member.id));
+    called
+        .filter(|member| is_called(member))
+        .map(|member| member.id)
+        .collect()
 }
 
 /// Members off stage whom the last message calls for, those named first. For a
@@ -1394,6 +1421,10 @@ pub fn arrivals(scene: &Roleplay) -> Vec<Arrival> {
         return Vec::new();
     };
     let named = named_in(&line.text, &scene.cast);
+    let spoken_to = match line.from {
+        Speaker::User => spoken_to(&line.text, &named, &scene.cast),
+        _ => Vec::new(),
+    };
     let away = |id: &Uuid| {
         scene.cast.iter().any(|member| {
             member.id == *id && !member.on_stage() && !member.persona && !member.player
@@ -1421,7 +1452,11 @@ pub fn arrivals(scene: &Roleplay) -> Vec<Arrival> {
         .filter(away)
         .map(|id| Arrival {
             id,
-            reason: ArrivalReason::Named,
+            reason: if spoken_to.contains(&id) {
+                ArrivalReason::SpokenTo
+            } else {
+                ArrivalReason::Named
+            },
         })
         .chain(by_lore)
         .collect()
@@ -2996,6 +3031,49 @@ mod tests {
             [(id(2), ArrivalReason::Named), (id(3), ArrivalReason::Lore)]
         );
         assert_eq!(member(9, "Cara").id, id(9));
+    }
+
+    #[test]
+    fn somebody_is_spoken_to_where_their_name_stands_by_itself() {
+        let mut scene = scene(&["Wren", "Rona Teague", "Osric"]);
+        for at in [1, 2] {
+            scene.cast[at].place = Presence::Nearby;
+        }
+        scene.cast[1].nicknames = vec!["Red".into()];
+        let mut reason = |speaker, text: &str| {
+            scene.branch = vec![line(speaker, text)];
+            let found = arrivals(&scene).into_iter().find(|one| one.id == id(2));
+            found.map(|one| one.reason)
+        };
+        for text in [
+            "I walk down. \"Morning, Rona.\"",
+            "\"Rona?\"",
+            "“Morning Rona!” I wave.",
+            "\"Good evening Rona Teague.\"",
+            "\"Rona, are you there?\"",
+            "\"Are you there, Red?\"",
+            "\"Thank you, Rona.\"",
+        ] {
+            let found = reason(Speaker::User, text);
+            assert_eq!(found, Some(ArrivalReason::SpokenTo), "{text}");
+        }
+        for text in [
+            "\"Where is Rona?\"",
+            "\"Who did it? Rona?\"",
+            "\"Rona, she is never late.\"",
+            "\"I saw Wren, Rona, and Osric.\"",
+            "\"Osric, Rona and you.\"",
+            "\"Poor Rona.\"",
+            "\"Rona's.\"",
+            "Rona. I think of her.",
+            "I look for Rona.",
+        ] {
+            let found = reason(Speaker::User, text);
+            assert_eq!(found, Some(ArrivalReason::Named), "{text}");
+        }
+        // What others call out brings nobody in.
+        let found = reason(Speaker::Character(id(1)), "\"Rona?\"");
+        assert_eq!(found, Some(ArrivalReason::Named));
     }
 
     /// Tom (2) is the user's too, beside Ilse, Wren and Sam, whom they play now.

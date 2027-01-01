@@ -331,6 +331,48 @@ test("whoever sets out leaves the scene, hears no more, and can be kept", async 
   expect(page.lines.map(({ name }) => name)).not.toContain("Heading to");
 });
 
+test("whoever walks along with the user stays in the scene, also where the user set out before", async () => {
+  const inn = await playInn(["Marta nods.\n[Next: Sam]", "Marta waves.\n[Next: Sam]"]);
+  await inn.story.save([], (now) => ({ ...now, map: { ...now.map, on: true, seed: 7 } }));
+  const osric = inn.who.Osric.character;
+  const own = { ...heading, who: "Sam" };
+  inn.changes.push([own], [{ ...heading, who: inn.story.nameOf(inn.who.Osric) }]);
+  for (const text of ["I go to the harbour.", "Come along, Osric."]) {
+    inn.playing.chosen = inn.who.Marta;
+    await say(inn, text);
+    await inn.playing.ledger.read(true);
+  }
+  const noted = inn.story.branch.flatMap(({ ledger }) => ledger.changes).filter(({ line }) => line === "heading");
+  expect(noted).toHaveLength(2);
+  expect(inn.story.stage).toContain(osric);
+  expect(inn.playing.places.news).toEqual([]);
+});
+
+test("whoever is here by the reply's own list has not left, whatever the Ledger says", async () => {
+  const inn = await playInn(["Marta nods.\n[Here: Sam, Marta, Pim, Osric]\n[Next: Sam]"]);
+  await inn.story.save([], (now) => ({ ...now, map: { ...now.map, on: true, seed: 7 } }));
+  inn.changes.push([{ ...heading, who: inn.story.nameOf(inn.who.Osric) }]);
+  inn.playing.chosen = inn.who.Marta;
+  await say(inn, "Good evening.");
+  expect(inn.story.branch.flatMap(({ ledger }) => ledger.changes)).toMatchObject([{ line: "heading" }]);
+  expect(inn.story.stage).toContain(inn.who.Osric.character);
+  expect(inn.playing.places.news).toEqual([]);
+});
+
+test("whoever is called does not come from another place on the map", async () => {
+  const inn = await inTheInn(["Snow.\n[Next: Sam]", "Cold.\n[Next: Sam]"]);
+  const { playing, places, story, marta } = inn;
+  playing.draft = places.goTo("The harbour", "");
+  places.take(marta, false);
+  await say(inn);
+  await story.save([], (now) => ({
+    ...now,
+    cast: now.cast.map((one) => (one.piece === marta ? { ...one, place: "nearby" as const } : one)),
+  }));
+  await say(inn, '"Marta?"');
+  expect(story.stage).not.toContain(marta);
+});
+
 test("whoever changes their mind stays", async () => {
   const inn = await playInn(["Marta nods.\n[Next: Sam]"]);
   await inn.story.save([], (now) => ({ ...now, map: { ...now.map, on: true, seed: 7 } }));
