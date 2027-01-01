@@ -109,7 +109,7 @@ const ONLY_READS = ["search", "read", "library", "explain", "open", "ages"];
 /** Scenes to pick from on buttons. */
 const MOST_TO_PICK = 6;
 const NOT_SHOWN = "[Nothing shows: words alone make no card. Call the tool for it now, with all of the text. If there is nothing to draft or change, say so in one sentence.]";
-const PLACE_NOW = "\n[What is missing of a place is its line and one section “Description”: in two to four sentences what everybody sees, hears or smells there, as it always is. Nothing secret, and not what happens there now. Draft a place without a page with the kind place and exactly its name. Describe all of them in this answer, one call for each, and look nothing up.]";
+const PLACE_NOW = "\n[Each place needs both its line, which says in a few words what it is, and one section “Description”: in two to four sentences what everybody sees, hears or smells there, as it always is. Nothing secret, and not what happens there now. Draft a place without a page with the kind place and exactly its name. Describe all of them in this answer, one call for each, and look nothing up.]";
 const NOTHING_TO_FILL = "Nothing was asked, because the AI may not read it or nothing is missing any more.";
 const NO_CARD = "Nothing was drafted. Ask once more, or pick another AI.";
 const ON_SCREEN = "It is on the screen.";
