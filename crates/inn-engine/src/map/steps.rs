@@ -1059,9 +1059,9 @@ impl<'a> Desk<'a> {
         }
         let first = self.first;
         let map = self.maps.entry(first).or_insert_with(|| blank(first, ""));
-        map.left_empty.retain(|one| !places.contains(one));
+        map.plain_left.retain(|one| !places.contains(one));
         if empty {
-            map.left_empty.extend(places.iter().cloned());
+            map.plain_left.extend(places.iter().cloned());
         }
         checked(map)
     }
@@ -1071,7 +1071,7 @@ impl<'a> Desk<'a> {
         let Some(mut left) = self
             .maps
             .get_mut(&self.first)
-            .map(|map| take(&mut map.left_empty))
+            .map(|map| take(&mut map.plain_left))
         else {
             return;
         };
@@ -1080,7 +1080,7 @@ impl<'a> Desk<'a> {
             self.known.contains_key(place) || maps.any(|map| map.thought_of.contains(place))
         });
         if let Some(map) = self.maps.get_mut(&self.first) {
-            map.left_empty = left;
+            map.plain_left = left;
         }
     }
 
@@ -1162,10 +1162,10 @@ impl<'a> Desk<'a> {
             // Under another name it counts by who thought of that one.
             map.suggested.retain(|one| one != place);
             match now {
-                MapPlace::Loose(_) if !map.left_empty.contains(now) => {
-                    map.left_empty.iter_mut().for_each(swap);
+                MapPlace::Loose(_) if !map.plain_left.contains(now) => {
+                    map.plain_left.iter_mut().for_each(swap);
                 }
-                _ => map.left_empty.retain(|one| one != place),
+                _ => map.plain_left.retain(|one| one != place),
             }
             for one in &mut map.within {
                 swap(&mut one.place);
@@ -1716,7 +1716,7 @@ impl<'a> Desk<'a> {
             map.ways
                 .retain(|way| way.from != *place && way.to != *place);
             map.called.retain(|one| one.place != *place);
-            map.left_empty.retain(|one| one != place);
+            map.plain_left.retain(|one| one != place);
             map.shapes.retain(|one| one.belongs != belongs);
             map.things.retain(|one| one.belongs != belongs);
             map.stairs.retain(|one| one.belongs != belongs);

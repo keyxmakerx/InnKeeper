@@ -1972,7 +1972,7 @@ fn ground_around_a_place_does_not_go_under_the_one_beside_it() {
 fn what_stays_empty_goes_with_the_name_it_was_said_of() {
     let left = |page: &Page| {
         let first = page.maps.iter().find(|map| map.id == first_map(STORY));
-        first.unwrap().left_empty.clone()
+        first.unwrap().plain_left.clone()
     };
     let leave = |names: &[&str], empty| MapStep::LeaveEmpty {
         places: names.iter().map(|name| place(name)).collect(),

@@ -346,6 +346,8 @@ test("nobody is asked what stays empty, and a story never holds too many of them
   expect((joined as { clothes_left: string[] }).clothes_left).toHaveLength(100);
   const piece = (...left_empty: string[]) => ({ name: "Tim", ...(left_empty.length && { left_empty }) });
   expect(compare(piece("age"), piece(), piece("age", "profile"))).toMatchObject({ joined: piece("profile"), clashes: [] });
+  const map = (...plain_left: string[]) => ({ id: "1", ...(plain_left.length && { plain_left }) });
+  expect(compare(map(), map("loose:mill"), map("loose:barn"))).toMatchObject({ joined: map("loose:barn", "loose:mill"), clashes: [] });
 });
 
 test("nobody is asked which of two devices made somebody first", () => {

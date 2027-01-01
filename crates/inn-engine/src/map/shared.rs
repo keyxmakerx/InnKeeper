@@ -121,7 +121,7 @@ fn without(map: &mut StoryMap, places: &HashSet<&MapPlace>) {
     map.called.retain(|one| !gone(&one.place));
     map.thought_of.retain(|one| !gone(one));
     map.suggested.retain(|one| !gone(one));
-    map.left_empty.retain(|one| !gone(one));
+    map.plain_left.retain(|one| !gone(one));
     map.ways.retain(|way| !gone(&way.from) && !gone(&way.to));
     map.shapes.retain(|one| !theirs(&one.belongs));
     map.things.retain(|one| !theirs(&one.belongs));
@@ -517,7 +517,7 @@ impl<'a> Known<'a> {
             called,
             thought_of: _,
             suggested: _,
-            left_empty: _,
+            plain_left: _,
         } = map;
         let is_first = *id == first_map(self.question.story);
         let grounds = self.atlases.iter().flat_map(|atlas| &atlas.maps);
@@ -774,7 +774,7 @@ impl<'a> Known<'a> {
             called,
             thought_of: Vec::new(),
             suggested: Vec::new(),
-            left_empty: Vec::new(),
+            plain_left: Vec::new(),
         })
     }
 

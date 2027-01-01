@@ -260,7 +260,7 @@ pub struct StoryMap {
     /// told. Left out when empty, so that an older version opens the map.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(as = "Option<Vec<MapPlace>>", optional)]
-    pub left_empty: Vec<MapPlace>,
+    pub plain_left: Vec<MapPlace>,
 }
 
 /// How far apart things are, which decides how long a walk takes.
@@ -1020,7 +1020,7 @@ impl StoryMap {
             called: Vec::new(),
             thought_of: Vec::new(),
             suggested: Vec::new(),
-            left_empty: Vec::new(),
+            plain_left: Vec::new(),
         }
     }
 
@@ -1356,9 +1356,9 @@ impl StoryMap {
         {
             return RANGE;
         }
-        count(PART, self.left_empty.len(), limits.within)?;
-        unique(PART, self.left_empty.iter())?;
-        for one in &self.left_empty {
+        count(PART, self.plain_left.len(), limits.within)?;
+        unique(PART, self.plain_left.iter())?;
+        for one in &self.plain_left {
             one.check()?;
             // A piece says so itself.
             if matches!(one, MapPlace::Piece(_)) {
@@ -1415,7 +1415,7 @@ mod tests {
             "left_off": ["loose:hushed field"],
             "thought_of": ["loose:hushed field"],
             "suggested": ["loose:hushed field"],
-            "left_empty": ["loose:hushed field"],
+            "plain_left": ["loose:hushed field"],
             "ways": [{ "from": INN, "to": CAVE, "bends": [[1, 2]], "gone": false }],
             "shapes": [
                 { "id": id(1), "ground": "water", "points": [[0, 0], [9, 9]], "line": true, "height": -4 },
@@ -1620,8 +1620,8 @@ mod tests {
             (json!({ "thought_of": ["loose:a", "loose:a"] }), twice),
             (json!({ "thought_of": [format!("piece:{}", id(1))] }), range),
             (json!({ "suggested": ["loose:a"] }), range),
-            (json!({ "left_empty": [INN] }), range),
-            (json!({ "left_empty": ["loose:a", "loose:a"] }), twice),
+            (json!({ "plain_left": [INN] }), range),
+            (json!({ "plain_left": ["loose:a", "loose:a"] }), twice),
             (json!({ "within": [nook, nook] }), twice),
             (json!({ "ways": [way(INN, INN)] }), range),
             (json!({ "ways": [way(INN, CAVE), way(CAVE, INN)] }), twice),

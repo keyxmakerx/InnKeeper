@@ -100,4 +100,4 @@ suggested: Array<MapPlace>,
  * description of them. Only on the first map too, for the user alone, and no AI is
  * told. Left out when empty, so that an older version opens the map.
  */
-left_empty?: Array<MapPlace>, };
+plain_left?: Array<MapPlace>, };
