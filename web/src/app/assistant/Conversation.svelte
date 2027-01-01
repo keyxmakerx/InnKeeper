@@ -229,8 +229,7 @@
     {/if}
     {#if talk.notKept}
       <p class="state">
-        {talk.notKept === "deleted" ? "Something that this was about was deleted" : "This is about a story with others"},
-        so the conversation is gone when this page closes.
+        {`${talk.notKept === "deleted" ? "Something that this was about was deleted" : "This is about a story with others"}, so the conversation is gone when this page closes.`}
       </p>
     {/if}
     {#if more}
