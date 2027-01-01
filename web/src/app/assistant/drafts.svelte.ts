@@ -2,6 +2,7 @@ import { EngineError, newPiece, openScene } from "../../engine";
 import { SavedError } from "../../engine/saved";
 import type { Book } from "../../protocol/Book";
 import type { BuiltInKind } from "../../protocol/BuiltInKind";
+import type { MapPlace } from "../../protocol/MapPlace";
 import type { LibraryLevel } from "../../protocol/LibraryLevel";
 import type { Piece } from "../../protocol/Piece";
 import type { Reader } from "../../protocol/Reader";
@@ -19,6 +20,7 @@ import { inTurnFor } from "../chat/one-by-one";
 import { Story } from "../chat/story.svelte";
 import type { Data } from "../data";
 import { painted as places } from "../home/painted";
+import type { OffPageMap } from "../map/off-page.svelte";
 import { GROWN, isWrittenYoung } from "./ages";
 import {
   type Aging,
@@ -148,6 +150,8 @@ export class Draft {
   apart = $state.raw<readonly string[]>([]);
   /** For new lore: the scene that uses its lorebook once both are kept. */
   forScene = $state.raw<string | undefined>();
+  /** For a place that was only a name on the map of `home` or `forScene`: what the map calls it. */
+  place: MapPlace | undefined;
   /** Who is in the saved scene now, also if they came or went on its page. */
   cast = $state.raw<readonly string[]>([]);
   /** For lore: its lorebook if that was made for it, and its own id once the scene has it. For a
@@ -233,6 +237,7 @@ export class Draft {
       arrived: [...this.arrived],
       ...(this.madeUp ? { madeUp: this.madeUp } : {}),
       ...(this.forScene ? { forScene: this.forScene } : {}),
+      ...(this.place ? { place: this.place } : {}),
       ...(this.painted ? { painted: this.painted } : {}),
       ...(this.plays ? { plays: this.plays } : {}),
     };
@@ -250,6 +255,7 @@ export class Draft {
     draft.oldLine = kept.line ?? undefined;
     draft.madeUp = kept.madeUp ?? "";
     draft.forScene = kept.forScene;
+    draft.place = kept.place;
     const isOurs = kept.collection === "scene" ? places.some(({ id }) => id === kept.painted) : numberedFace(kept.painted);
     draft.painted = isOurs ? kept.painted : undefined;
     draft.plays = kept.plays;
@@ -391,6 +397,14 @@ export class Drafts {
     const draft = new Draft("", collectionOf(kind), kind, startOf(kind));
     draft.coming = true;
     return draft;
+  }
+
+  /** The page of a place that is only a name on the map. The story goes on calling it that, also
+   * if the person gives it another name. */
+  isPageOf(draft: Draft, place: MapPlace, name: string): void {
+    const start = draft.start as Piece;
+    draft.place = place;
+    draft.start = { ...start, usage: { ...start.usage, words: { ...start.usage.words, any: [name] } } };
   }
 
   /** A change to something that is there. Goes on with the one that it has. */
@@ -1063,7 +1077,8 @@ export class Drafts {
     let isGone = false;
     await this.inQueue(draft, async () => {
       const { id, forScene, book } = draft;
-      if (!forScene || !book || draft.picked || !draft.exists || draft.fields.some(({ state }) => state === "kept")) return;
+      // A place would be gone from the map with its page.
+      if (!forScene || !book || draft.place || draft.picked || !draft.exists || draft.fields.some(({ state }) => state === "kept")) return;
       // What the person wrote on its page stays.
       const now = await this.read(draft);
       // A story that began from the scene stays as it is.
@@ -1163,6 +1178,8 @@ export class Drafts {
       // Covered on the screen, so the story doesn't name it before its time either.
       content = { ...planned(content, before?.id), ...(draft.wasSeen ? {} : { spoiler: true }) } as Content;
     }
+    // Opened before the page is there, or the map knows that name no more.
+    const map = draft.place && (await this.mapOf(draft));
     if (collection !== "lore") {
       await this.data.save({ id, collection, parent: null, content });
     } else if (draft.book) {
@@ -1189,9 +1206,20 @@ export class Drafts {
         throw error;
       }
     }
+    if (map) {
+      // Without this only its spot is lost.
+      await map.hasPage(draft.place!, id).catch(() => undefined);
+      map.close();
+    }
     if (draft.home && draft.book && draft.arrived.has(draft.book)) await this.addBook(draft.home.id, draft.book);
     draft.exists = true;
     await this.letNextWait(draft);
+  }
+
+  private async mapOf({ home, forScene }: Draft): Promise<OffPageMap | undefined> {
+    const { OffPageMap } = await import("../map/off-page.svelte");
+    if (home) return OffPageMap.open(this.data, { story: home.id }).catch(() => undefined);
+    return forScene ? OffPageMap.open(this.data, { scene: forScene }).catch(() => undefined) : undefined;
   }
 
   /** One that was kept before the one that comes earlier. Both would start at once. */
