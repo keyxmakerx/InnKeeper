@@ -107,7 +107,7 @@ pub fn what_events_do(story: &Story, found: &[Reached]) -> Vec<EventChange> {
             return Moment::Calm;
         };
         match closeness(&scene, Audience::Narrator) {
-            Closeness::Refused | Closeness::Stopped => Moment::Refused,
+            Closeness::Refused | Closeness::Less | Closeness::Stopped => Moment::Refused,
             Closeness::Tender => Moment::Close,
             Closeness::None if is_close(&scene) => Moment::Close,
             Closeness::None => Moment::Calm,
