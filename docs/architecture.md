@@ -32,7 +32,7 @@ What this design does not hide, stated plainly so that nobody promises more:
 | A modified server | Whoever runs the server also serves the web page, and altered page code could capture a key | The owner accepted this for version one ("website first, app later", 2026-12-21). Reduced by a strict content security policy, no third-party scripts, signed images and published hashes. A packaged app closes it later, so all web files stay static and free of content, and the key code stays in its own module |
 | Weak passwords | Someone with a copy of the database can guess passwords for as long as they like | A slow password hash, a 14 character minimum with a strength check, and passkeys and recovery codes, which cannot be guessed |
 | Deletion and old copies | The server can delete or withhold records, or put back an older copy | It cannot alter or forge one unnoticed. Browsers keep their own encrypted copy and notice when the server has gone back in time |
-| Counts, sizes and times | The server needs them to store and sync records | It sees how many characters, personas, scenes, lorebooks, own kinds, presets, own AI services and chats someone has, how many messages, maps, memory records and changes of its own each chat and how much lore each lorebook holds, how many pictures a record has, rough sizes, the day of the last change, how often each record was saved, and how often everyone together asked each global service in a week. While someone has a daily limit, it also keeps how many tokens and pictures they used today, and deletes that the next day. No backup has it, and no page of the admin shows it. How much people use services of their own is only in their own encrypted records. From how often such a record was saved, the server sees roughly in how many quarter hours someone used an AI, not how many answers they got. Of a story with several people it knows who is in it with whom, and when somebody writes there. Never names or titles |
+| Counts, sizes and times | The server needs them to store and sync records | It sees how many characters, personas, scenes, lorebooks, own kinds, presets, own AI services and chats someone has, how many messages, maps, memory records and changes of its own each chat, how many maps each scene and how much lore each lorebook holds, how many pictures a record has, rough sizes, the day of the last change, how often each record was saved, and how often everyone together asked each global service in a week. While someone has a daily limit, it also keeps how many tokens and pictures they used today, and deletes that the next day. No backup has it, and no page of the admin shows it. How much people use services of their own is only in their own encrypted records. From how often such a record was saved, the server sees roughly in how many quarter hours someone used an AI, not how many answers they got. Of a story with several people it knows who is in it with whom, and when somebody writes there. Never names or titles |
 
 Consequence for users: if someone loses every way to unlock (password, passkeys
 and recovery code), nobody can restore their old messages. A reset
@@ -218,7 +218,7 @@ parallel.
 - `id` is a random UUID made in the browser. `collection` is a fixed name from
   `inn-protocol` (`character`, `chat`, `message`, `persona`, `lorebook`,
   `lore`, `scene`, `kind`, `preset`, `provider`, `settings`, `memory`, `map`). `parent_id`
-  groups messages under a chat so they can be paged.
+  groups messages under a chat so they can be paged. A map lies below a story or a scene.
 - `seq` rises with each change by that user and drives sync between devices.
 - Deleting a record empties it and everything below it, pictures included, so a
   deleted chat leaves nothing behind. SQLite overwrites deleted content, and the
@@ -1632,7 +1632,13 @@ of a place is a map of its own, with rooms and floors.
   rooms lie wall to wall on a map of their own (`map/house.rs`), in the order in which
   the persona came to know them, and none moves for a new one. That map is stored only
   when the user changes it, and then under a new, random id. It decides nothing of who is where or who hears whom, and in
-  doubt a place stays a plain one.
+  doubt a place stays a plain one. A room that somebody put or drew outside of its house
+  stays there.
+- **A building can have wings, and they have rooms**: each has a map of its own, up to five
+  deep. A place moves from one map to another in one step (`map/steps/carry.rs`) and takes
+  along its walls, what stands in it, its own maps and whoever lives there. At the edge of a
+  map "Make room" draws everything on it a little closer together, so the numbers that are
+  stored stay as they are.
 - **Who knows a place** comes from the messages, so rewinding undoes it. Only the
   places that the user thought of themselves have a list of their own on the
   first map (`thought_of`), because no message names them.
@@ -1660,7 +1666,24 @@ of a place is a map of its own, with rooms and floors.
   list as well, without pointing at a drawing.
 - **The assistant is told where the story plays** together with the map: the sections
   of the story that every AI in it reads, up to 1,500 letters. So an inn gets rooms and
-  not a wood. A scene has no map before a story begins from it, and the assistant says so.
+  not a wood. It also gets what is written for everyone about the places in sight and the
+  ones that the person names, up to 700 letters each and 3,000 in all, and hears which
+  parts of the map are free. A hidden place counts there as if it did not exist.
+- **What an AI writes for a map** can be about several maps: a room without a house is one of
+  the only building in sight, and a wing belongs to the building that was named before it
+  (`map/wording/shelf.rs`). A plan leaves what somebody moved elsewhere where it is.
+- **A scene has maps of its own**, in the same records, below the scene. Its page shows
+  them as a story that begins from it would (`map/scene.svelte.ts`): its places, what its
+  openings say, and nobody walking about. What is marked as a spoiler shows only once an
+  opening names it. A story that begins takes a copy, with ids and pictures of its own and
+  the seed that comes from the scene's id, so everything lies where it lay and neither
+  changes with the other (`map/from-scene.ts`). If something of it cannot be copied, the
+  story begins all the same and says so. A published scene brings its map only if the
+  person ticks it (section 13).
+- **A map can be drafted while its page is closed**, for a scene, one that nobody has saved
+  yet, or a story (`map/off-page.svelte.ts`). It is the same draft as on the page, holds no
+  more than the persona knows, and saves nothing before the person presses "Keep". What
+  changed elsewhere meanwhile stays, because a draft is a list of steps.
 - Where people are, and how they walk from place to place, comes from the
   messages, so rewinding undoes it. Only the usual place of somebody, where they go
   after a while with nothing else to do, is stored. The engine's `story_map` is
@@ -1984,6 +2007,13 @@ private content in every way:
 - **Of a map** goes only what the user picked: maps, places, the ways between them and
   their texts. What only the story named begins unpicked, and a hidden place goes as a
   spoiler. Who is where, the user's own signs and a picture under a map never go.
+- **A scene brings its map** only if the user turns that on (`PublicScene.map`). Then the
+  places that are theirs are picked at first, with the maps inside. What is hidden, or
+  only named by an AI, waits for a tick. What is written about a place goes only with the
+  lorebook that it stands in, once. A hidden
+  place out of a lorebook that stays comes with nothing but its name. Whoever takes the
+  scene has the map below their copy, so stories that they begin start with it. An update
+  remembers what was picked.
 - Creators publish under a pen name. Other users never see the account behind
   it. The admin can.
 - The published copy does not carry the id of the private record. The link
@@ -2182,7 +2212,11 @@ same assistant with the open card in view.
   person looks through all of it to the end. Everything starts ticked there, except
   templates that a group swept up, and nothing at all once text by somebody else was
   read. Then one press ticks all of it, except those templates and whatever the
-  person asked to keep. At the press that deletes, all of it is read again, and
+  person asked to keep. An AI that names single things may take the wrong one, so
+  whatever has the same name is listed beside it, and neither is ticked unless the
+  person's own words speak of several (`withNamesakes` in `desk.ts`). The same goes for
+  a scene or story that they did not name. A scene says who is in it, and that
+  another one with its name stays. Whoever is deleted leaves the scenes that stay. At the press that deletes, all of it is read again, and
   whatever changed stays. The AI then
   hears which refs are gone.
 - **It can adjust one section at a time.** The request names the section, and
@@ -2321,6 +2355,42 @@ same assistant with the open card in view.
     read yet. It holds for that service and that conversation. Outside of it stay
     hidden people, other stories, the originals of whoever has a version there,
     whatever a text only names or links to, and whatever the person said no to;
+  - for something new it looks at nothing of the person's, except the story that is
+    open and who is in it. Asked to read a story while none is open, it asks the
+    person for the one that they named, or for the only one. After a no, or with
+    several, the model hears nothing of them;
+  - a wish for a map that means the story takes along the newest messages and what is
+    remembered, without what is covered;
+  - what is empty on a page is found by plain code, and no model is asked until the
+    person presses "Fill in". Whoever is hidden from the person is not named there, a
+    section that no AI may read counts as filled, and only what is empty can change.
+    "Leave empty" stands as `left_empty` on the original. No model is told of it, and it
+    leaves with no share, publication, copy or file;
+  - in an open story it also says who has no clothes in the Ledger, once somebody's stand
+    there. Only what the person's own character can see counts, and covered or secret lines
+    change nothing about it. "Fill in" takes along the Ledger and the end of the newest
+    messages, without what is covered, and only clothes of those people get onto the card.
+    "Leave empty" stands in the story there, as `clothes_left`, and leaves with nothing;
+  - the same line names places that are only a name on the map of the open scene or story
+    (`MapPage.undescribed`): only what the persona sees there, where somebody is first and then
+    what was named last. A spoiler is never named, a page with any text for anybody counts as
+    filled, and rooms that the story named with their house are left out. It is not offered
+    while others play, except to the host on the map itself. "Fill in" sends what any request
+    about that map sends, and with it the newest messages, unless others play in the story
+    too; the answer becomes a draft of a
+    page, which takes the place of the name where it lies (`Draft.place`). "Leave empty" is
+    `left_empty` on a page, and for a mere name `plain_left` on the first map. That list goes
+    into no published or shared map, no model is told of it, and a name that the story took
+    back leaves it with the next change of the map. Places to which somebody is heading and
+    those of the lorebooks are on the map by themselves, so they need no search of their own;
+  - somebody new is drafted with what they wear when a story begins, in the same answer;
+  - a map can be asked for from any page (`assistant/formap.ts`, `mapcard.svelte.ts`). The
+    app itself finds the scene or story that the words mean, and asks on buttons when
+    several fit, so the model hears nothing of the others. What it is told of the place
+    goes only to a service that may read it, and stays out of the conversation. The
+    draft stands on a card. Only “Keep” saves it, or the press that keeps a new scene
+    or begins its story, whose page says so. A map in a story that others play in is
+    drafted only on its own page;
   - a draft shows every changed field in full, with invisible characters
     revealed. A long one is a list of titles, first words and readers that opens,
     with one press for all of it. After reading library text nothing is folded, and

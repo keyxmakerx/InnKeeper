@@ -232,8 +232,19 @@
     }
    },
    "drafted_from_private": true,
+   "made": 1798761600000,
    "drafted_from_outside": true,
    "for_story": true,
+   "left_empty": [
+    "line",
+    "age",
+    "profile",
+    "personality",
+    "appearance",
+    "background",
+    "way_of_talking",
+    "examples"
+   ],
    "plan": null,
    "limits": [],
    "wishes": [],
@@ -689,6 +700,7 @@
     "below": 3
    },
    "drafted_from_private": true,
+   "made": 1798761600000,
    "drafted_from_outside": true
   }
  ],
@@ -1102,6 +1114,9 @@
    "skip_dull": false,
    "traits": true,
    "moods": false,
+   "clothes_left": [
+    "00000000-0000-4000-8000-000000000005"
+   ],
    "colours": {
     "room": 265,
     "light": 75,
@@ -3625,6 +3640,738 @@
          "after_pause": {
           "messages": 30
          }
+        }
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "body": {
+    "scene": {
+     "name": "Harbour",
+     "summary": "An evening.",
+     "picture": 0,
+     "tags": [
+      "calm"
+     ],
+     "sections": [
+      {
+       "title": "Looks",
+       "text": "Tall.",
+       "reader": "everyone",
+       "place": "scenario",
+       "shows": "hint"
+      }
+     ],
+     "cast": [
+      {
+       "piece": {
+        "number": 1,
+        "kind": {
+         "built_in": "person"
+        },
+        "name": "Wren",
+        "summary": "A ferry pilot.",
+        "picture": 0,
+        "accent": "gold",
+        "tags": [
+         "harbour"
+        ],
+        "age": 34,
+        "nicknames": [
+         "Lamps"
+        ],
+        "sections": [
+         {
+          "title": "Looks",
+          "text": "Tall.",
+          "reader": "everyone",
+          "place": "scenario",
+          "shows": "hint",
+          "traits": [
+           {
+            "name": "Dry humour",
+            "text": "Jokes when things go wrong."
+           }
+          ]
+         },
+         {
+          "title": "Looks",
+          "text": "Tall.",
+          "reader": "character",
+          "place": "scenario",
+          "shows": "hint"
+         },
+         {
+          "title": "Looks",
+          "text": "Tall.",
+          "reader": "narrator",
+          "place": "scenario",
+          "shows": "hint"
+         }
+        ],
+        "importance": "important",
+        "usage": {
+         "enabled": true,
+         "always": false,
+         "words": {
+          "any": [
+           "lantern",
+           "lamp"
+          ],
+          "also": [
+           "night"
+          ],
+          "also_rule": "not_all",
+          "exact_case": true,
+          "whole_words": true,
+          "patterns": false,
+          "look_back": 6
+         },
+         "when_it_fits": false,
+         "when_linked": true,
+         "chance": 80,
+         "order": -5
+        },
+        "place": "auto",
+        "links": [
+         2
+        ],
+        "spoiler": true,
+        "voice": {
+         "called": "Captain",
+         "openings": [
+          {
+           "title": "Pier",
+           "text": "Mind the boards.",
+           "group": true,
+           "stamp": {
+            "time": "Day 3, evening",
+            "place": "The bakery"
+           }
+          }
+         ],
+         "examples": "Tide waits.",
+         "talkativeness": 60,
+         "wordiness": "few_words",
+         "playable": true
+        },
+        "plan": null
+       },
+       "importance": "critical",
+       "group": 0
+      }
+     ],
+     "groups": [
+      {
+       "number": 0,
+       "name": "Crew"
+      }
+     ],
+     "narrator": {
+      "style": {
+       "beside_cast": {
+        "speaks": "first_each_round"
+       }
+      },
+      "instructions": "Short sentences."
+     },
+     "turns": {
+      "order": "list",
+      "most": 5,
+      "repeat": true
+     },
+     "openings": [
+      {
+       "title": "Fog",
+       "text": "Fog lies on the water.",
+       "speaker": 1,
+       "stage": [
+        1
+       ],
+       "stamp": {
+        "time": "Day 3, evening",
+        "place": "The bakery"
+       }
+      }
+     ],
+     "page": {
+      "accent": "blue",
+      "blocks": [
+       {
+        "heading": {
+         "text": "The harbour",
+         "accent": "teal"
+        }
+       },
+       {
+        "text": {
+         "text": "A *quiet* place.",
+         "accent": null
+        }
+       },
+       "divider",
+       {
+        "picture": {
+         "picture": 0,
+         "description": "Boats at dusk"
+        }
+       }
+      ]
+     },
+     "map": {
+      "name": "",
+      "summary": "",
+      "picture": null,
+      "tags": [],
+      "places": [
+       {
+        "named": "The old boathouse"
+       },
+       {
+        "piece": 2
+       }
+      ],
+      "maps": [
+       {
+        "name": "The harbour",
+        "inside": null,
+        "distance": "near",
+        "look": "raised",
+        "theme": {
+         "from": "harbour",
+         "name": "My harbour",
+         "colours": [
+          {
+           "part": "water",
+           "word": "teal"
+          }
+         ],
+         "forms": [
+          {
+           "part": "tall_plant",
+           "word": "pine"
+          }
+         ]
+        },
+        "floors": [
+         {
+          "name": "Below deck"
+         },
+         {
+          "name": ""
+         }
+        ],
+        "stairs": [
+         {
+          "kind": "lift",
+          "at": [
+           1200,
+           800
+          ],
+          "floors": [
+           0,
+           1
+          ],
+          "belongs": 1
+         }
+        ],
+        "spots": [
+         {
+          "place": 0,
+          "at": [
+           1200,
+           800
+          ],
+          "floor": 0
+         }
+        ],
+        "within": [
+         {
+          "place": 0,
+          "inside": 1
+         }
+        ],
+        "ways": [
+         {
+          "from": 0,
+          "to": 1,
+          "bends": [
+           [
+            600,
+            400
+           ]
+          ]
+         }
+        ],
+        "shapes": [
+         {
+          "ground": "water",
+          "points": [
+           [
+            0,
+            0
+           ],
+           [
+            900,
+            0
+           ],
+           [
+            900,
+            700
+           ]
+          ],
+          "mask": null,
+          "line": true,
+          "width": 40,
+          "height": -2,
+          "name": "The bay",
+          "form": "soft",
+          "colour": "blue",
+          "theme": "harbour",
+          "floor": 0,
+          "belongs": 1
+         },
+         {
+          "ground": null,
+          "points": [],
+          "mask": {
+           "grid": 16,
+           "left": 2,
+           "top": 3,
+           "wide": 3,
+           "high": 2,
+           "cells": "/"
+          },
+          "line": true,
+          "width": 40,
+          "height": -2,
+          "name": "The bay",
+          "form": "soft",
+          "colour": "blue",
+          "theme": "harbour",
+          "floor": 0,
+          "belongs": 1
+         }
+        ],
+        "things": [
+         {
+          "form": "pine",
+          "colour": "green",
+          "at": [
+           1200,
+           800
+          ],
+          "size": 120,
+          "tall": 150,
+          "turn": 90,
+          "floor": 0,
+          "belongs": 1,
+          "thing": {
+           "app": "rock"
+          }
+         },
+         {
+          "form": "pine",
+          "colour": "green",
+          "at": [
+           1200,
+           800
+          ],
+          "size": 120,
+          "tall": 150,
+          "turn": 90,
+          "floor": 0,
+          "belongs": 1,
+          "thing": {
+           "own": 0
+          }
+         }
+        ],
+        "sown": [
+         {
+          "mix": [
+           {
+            "thing": {
+             "app": "low_plant"
+            },
+            "form": "fern",
+            "colour": "green",
+            "many": true
+           }
+          ],
+          "laid": [
+           [
+            100,
+            200,
+            0,
+            110,
+            90
+           ]
+          ],
+          "floor": 0,
+          "belongs": 1
+         }
+        ]
+       },
+       {
+        "name": "The harbour",
+        "inside": 1,
+        "distance": "near",
+        "look": "raised",
+        "theme": {
+         "from": "harbour",
+         "name": "My harbour",
+         "colours": [
+          {
+           "part": "water",
+           "word": "teal"
+          }
+         ],
+         "forms": [
+          {
+           "part": "tall_plant",
+           "word": "pine"
+          }
+         ]
+        },
+        "floors": [
+         {
+          "name": "Below deck"
+         },
+         {
+          "name": ""
+         }
+        ],
+        "stairs": [
+         {
+          "kind": "lift",
+          "at": [
+           1200,
+           800
+          ],
+          "floors": [
+           0,
+           1
+          ],
+          "belongs": 1
+         }
+        ],
+        "spots": [
+         {
+          "place": 0,
+          "at": [
+           1200,
+           800
+          ],
+          "floor": 0
+         }
+        ],
+        "within": [
+         {
+          "place": 0,
+          "inside": 1
+         }
+        ],
+        "ways": [
+         {
+          "from": 0,
+          "to": 1,
+          "bends": [
+           [
+            600,
+            400
+           ]
+          ]
+         }
+        ],
+        "shapes": [
+         {
+          "ground": "water",
+          "points": [
+           [
+            0,
+            0
+           ],
+           [
+            900,
+            0
+           ],
+           [
+            900,
+            700
+           ]
+          ],
+          "mask": null,
+          "line": true,
+          "width": 40,
+          "height": -2,
+          "name": "The bay",
+          "form": "soft",
+          "colour": "blue",
+          "theme": "harbour",
+          "floor": 0,
+          "belongs": 1
+         },
+         {
+          "ground": null,
+          "points": [],
+          "mask": {
+           "grid": 16,
+           "left": 2,
+           "top": 3,
+           "wide": 3,
+           "high": 2,
+           "cells": "/"
+          },
+          "line": true,
+          "width": 40,
+          "height": -2,
+          "name": "The bay",
+          "form": "soft",
+          "colour": "blue",
+          "theme": "harbour",
+          "floor": 0,
+          "belongs": 1
+         }
+        ],
+        "things": [
+         {
+          "form": "pine",
+          "colour": "green",
+          "at": [
+           1200,
+           800
+          ],
+          "size": 120,
+          "tall": 150,
+          "turn": 90,
+          "floor": 0,
+          "belongs": 1,
+          "thing": {
+           "app": "rock"
+          }
+         },
+         {
+          "form": "pine",
+          "colour": "green",
+          "at": [
+           1200,
+           800
+          ],
+          "size": 120,
+          "tall": 150,
+          "turn": 90,
+          "floor": 0,
+          "belongs": 1,
+          "thing": {
+           "own": 0
+          }
+         }
+        ],
+        "sown": [
+         {
+          "mix": [
+           {
+            "thing": {
+             "app": "low_plant"
+            },
+            "form": "fern",
+            "colour": "green",
+            "many": true
+           }
+          ],
+          "laid": [
+           [
+            100,
+            200,
+            0,
+            110,
+            90
+           ]
+          ],
+          "floor": 0,
+          "belongs": 1
+         }
+        ]
+       }
+      ],
+      "own": [
+       {
+        "name": "Statue",
+        "made": {
+         "drawn": {
+          "form": {
+           "form": "tower",
+           "colours": [
+            {
+             "part": "water",
+             "word": "teal"
+            }
+           ],
+           "size": 150,
+           "tall": 200
+          }
+         }
+        }
+       },
+       {
+        "name": "Bell",
+        "made": {
+         "picture": 0
+        }
+       }
+      ]
+     }
+    }
+   },
+   "kinds": [
+    {
+     "number": 0,
+     "name": "Rumour",
+     "accent": "pink",
+     "icon": "scroll",
+     "people": true
+    }
+   ],
+   "books": [
+    {
+     "name": "Harbour lore",
+     "summary": "What sailors say.",
+     "picture": null,
+     "tags": [
+      "sea"
+     ],
+     "look_back": 4,
+     "owner": 1,
+     "pieces": [
+      {
+       "number": 2,
+       "kind": {
+        "own": 0
+       },
+       "name": "The storm",
+       "summary": "A ferry pilot.",
+       "picture": 0,
+       "accent": "gold",
+       "tags": [
+        "harbour"
+       ],
+       "age": 34,
+       "nicknames": [
+        "Lamps"
+       ],
+       "sections": [
+        {
+         "title": "Looks",
+         "text": "Tall.",
+         "reader": "everyone",
+         "place": "scenario",
+         "shows": "hint"
+        },
+        {
+         "title": "Looks",
+         "text": "Tall.",
+         "reader": "character",
+         "place": "scenario",
+         "shows": "hint"
+        },
+        {
+         "title": "Looks",
+         "text": "Tall.",
+         "reader": "narrator",
+         "place": "scenario",
+         "shows": "hint"
+        }
+       ],
+       "importance": "important",
+       "usage": {
+        "enabled": true,
+        "always": false,
+        "words": {
+         "any": [
+          "lantern",
+          "lamp"
+         ],
+         "also": [
+          "night"
+         ],
+         "also_rule": "not_all",
+         "exact_case": true,
+         "whole_words": true,
+         "patterns": false,
+         "look_back": 6
+        },
+        "when_it_fits": false,
+        "when_linked": true,
+        "chance": 80,
+        "order": -5
+       },
+       "place": "auto",
+       "links": [],
+       "spoiler": true,
+       "voice": null,
+       "plan": {
+        "starts": [
+         {
+          "after_messages": {
+           "messages": 12
+          }
+         },
+         {
+          "words": {
+           "any": [
+            "lantern",
+            "lamp"
+           ],
+           "also": [
+            "night"
+           ],
+           "also_rule": "not_all",
+           "exact_case": true,
+           "whole_words": true,
+           "patterns": false,
+           "look_back": 6
+          }
+         },
+         {
+          "chance": {
+           "percent": 10
+          }
+         },
+         {
+          "after_event": {
+           "event": 3,
+           "outcome": 1
+          }
+         },
+         {
+          "reached": {
+           "point": "They reach the harbour",
+           "watched": true
+          }
+         }
+        ],
+        "lasts": 20,
+        "outcomes": [
+         {
+          "id": 1,
+          "point": "The boat is found",
+          "watched": true,
+          "fact": "The boat lay under the pier.",
+          "unnoticed": true
+         }
+        ],
+        "again": {
+         "after_pause": {
+          "messages": 30
+         }
+        },
+        "reveals": {
+         "piece": 1,
+         "section": 1
         }
        }
       }

@@ -41,6 +41,8 @@
   const onlyThey = $derived(`Only ${named} and the narrator know`);
   // Nobody in the newest message could have seen what is written about somebody away.
   const unseen = $derived(page.seen ? { secret: true } : {});
+  /** Lines that wait there to be filled in take no room. */
+  const isFull = $derived(page.lines.filter((line) => !(begins && line.fixed && "text" in line && !line.text)).length >= mostLines);
   const toggle = (id: string) => (open = open === id ? undefined : id);
   function start(id: string) {
     open = id;
@@ -164,10 +166,10 @@
     {/each}
   </ul>
 
-  {#if moods.length && page.lines.length < mostLines && !page.lines.some(isFeeling) && !page.removed?.includes(lineNames.feeling)}
+  {#if moods.length && !isFull && !page.lines.some(isFeeling) && !page.removed?.includes(lineNames.feeling)}
     <div><Button small icon="add" onclick={feel}>Set a mood</Button></div>
   {/if}
-  {#if page.lines.length < mostLines}
+  {#if !isFull}
     <form onsubmit={add}>
       <TextField label="Add a line" bind:value={adding} placeholder={kind === "number" ? "such as Health" : "such as Carries"} maxlength={longestName} />
       <Button type="submit">Add</Button>

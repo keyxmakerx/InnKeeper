@@ -12,6 +12,7 @@ import { Device, TestServer } from "../data/testing";
 import { copyExample, examples } from "./examples";
 import { newPersona } from "./personas";
 import { recordsOf } from "./records";
+import { removeOriginal } from "./removing";
 import { ScenePage } from "./scene.svelte";
 import { ThingPage } from "./thing.svelte";
 
@@ -153,4 +154,26 @@ test("the page is for scenes, and that of a character is not", async () => {
   await open.open();
   await data.remove(scene.id);
   await expect.poll(() => open.state).toBe("gone");
+});
+
+test("whoever is deleted leaves the scenes that stay, and an empty place from before can be taken out", async () => {
+  const { data, page, scene } = await start();
+  const osric = page.cast[1]!.piece.id;
+  await page.flush();
+  page.close();
+  await removeOriginal(data, osric);
+  const now = (await stored<Scene>(data, scene.id))!;
+  expect(JSON.stringify([now.cast, now.openings])).not.toContain(osric);
+  expect(now.cast).toHaveLength(scene.cast.length - 1);
+
+  // As an earlier version left it.
+  await data.saveAll([{ id: scene.id, collection: "scene", parent: null, content: scene }]);
+  const again = new ScenePage(data, scene.id);
+  await again.open();
+  expect(again.empty).toEqual([osric]);
+  again.clearEmpty();
+  await again.flush();
+  expect(again.empty).toEqual([]);
+  expect((await stored<Scene>(data, scene.id))!.cast).toHaveLength(scene.cast.length - 1);
+  again.close();
 });

@@ -1,9 +1,12 @@
 <script lang="ts">
   import { homeOf } from "../../engine";
+  import type { Reader } from "../../protocol/Reader";
   import type { Tie } from "../../protocol/Tie";
   import Button from "../../ui/Button.svelte";
   import Dialog from "../../ui/Dialog.svelte";
   import Fold from "../../ui/Fold.svelte";
+  import Icon from "../../ui/Icon.svelte";
+  import { readerNames } from "../../ui/readers";
   import Segments from "../../ui/Segments.svelte";
   import Select from "../../ui/Select.svelte";
   import { type Around, otherIn, otherOf } from "../characters/others.svelte";
@@ -56,21 +59,21 @@
     if (found.place === null && piece?.ties?.some(({ to, name }) => to !== null && beyond.covers(to) && name.trim() === found.name)) return undefined;
     const page = found.place === null ? undefined : find(found.place);
     const other = page ? otherOf(page, around) : { name: found.name, accent: "gray" as const, sort: "place" as const };
-    return { other, line: found.line };
+    return { other, line: found.line, reader: found.reader };
   });
   const theirs = $derived.by(() => {
     if (!piece) return [];
     const own = (piece.ties ?? []).filter(isOpen).flatMap((tie) => {
       const to = leadsTo(tie, player);
       const other = otherIn(tie, around, find);
-      return to === piece.id || (to !== undefined && beyond.covers(to)) || other.sort !== "people" ? [] : [{ key: tie.id, to, other, what: tie.what, line: tie.line }];
+      return to === piece.id || (to !== undefined && beyond.covers(to)) || other.sort !== "people" ? [] : [{ key: tie.id, to, other, what: tie.what, line: tie.line, reader: tie.reader }];
     });
     // What only others say of them, for whoever has nothing on their own page yet.
     const said = new Set(own.map(({ to }) => to));
     const back = [...story.pieces.values()].flatMap((from) => {
       const tie = from.id === piece.id || said.has(from.id) ? undefined : from.ties?.find((tie) => tie.reader === "everyone" && leadsTo(tie, player) === piece.id);
       const other = otherOf(from, around);
-      return tie ? [{ key: tie.id, to: from.id, other, what: tie.what && `for them: ${tie.what}`, line: tie.line }] : [];
+      return tie ? [{ key: tie.id, to: from.id, other, what: tie.what && `for them: ${tie.what}`, line: tie.line, reader: tie.reader }] : [];
     });
     return [...own, ...back];
   });
@@ -82,12 +85,17 @@
   });
 </script>
 
+<!-- Or somebody thinks that whoever it is about knows it. -->
+{#snippet who(reader: Reader)}
+  {#if reader !== "everyone"}<span class="who"><Icon name="lock" size={13} />{readerNames[reader]}</span>{/if}
+{/snippet}
+
 {#snippet each(rows: typeof theirs)}
   <ul>
-    {#each rows as { key, other, what, line } (key)}
+    {#each rows as { key, other, what, line, reader } (key)}
       <li>
         <TieFace one={other} />
-        <p><b>{[other.name, what].filter(Boolean).join(", ")}</b>{line}</p>
+        <p><b>{[other.name, what].filter(Boolean).join(", ")}</b>{@render who(reader)}{line}</p>
       </li>
     {/each}
   </ul>
@@ -109,7 +117,7 @@
       <ul>
         <li>
           <TieFace one={home.other} />
-          <p><b>{home.other.name}, {LIVES_HERE}</b>{home.line}</p>
+          <p><b>{home.other.name}, {LIVES_HERE}</b>{@render who(home.reader)}{home.line}</p>
         </li>
       </ul>
     {/if}
@@ -141,6 +149,13 @@
   li b {
     display: block;
     font: 700 17px/1.25 var(--head);
+  }
+  .who {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--mut);
+    font-size: 13px;
   }
   h3 {
     font: 700 15px/1.3 var(--ui);

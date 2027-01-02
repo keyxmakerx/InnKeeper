@@ -2,6 +2,7 @@ import { FIRST_FLOOR } from "../../engine/map";
 // @vitest-environment node
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { newPiece } from "../../engine";
+import type { Piece } from "../../protocol/Piece";
 import type { ServiceRef } from "../../protocol/ServiceRef";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import { readerOf } from "../ai";
@@ -134,6 +135,11 @@ test("what Keeper named is marked, until the person gives it a name", async () =
 
 test("throwing a draft away changes nothing, and gives the words back", async () => {
   const { page, drafting, talk } = await open();
+  // With a single house there, the floor would be one of that.
+  page.begin();
+  drafting.propose("add building: Old Mill", "", false);
+  drafting.keep();
+  const kept = page.maps.all;
   ai.moves = ["MAP\nremove Greywether Pass\nadd floor above: Loft\nEND"];
   await talk.askMap("Take the pass off");
   const gone = page.ground.spots.find(({ place }) => page.nameOf(place) === "Greywether Pass")!;
@@ -143,7 +149,7 @@ test("throwing a draft away changes nothing, and gives the words back", async ()
   expect(drafting.floor).not.toBe(page.floor);
   expect(drafting.drop()).toBe("Take the pass off");
   expect(drafting.ground).toEqual(page.ground);
-  expect(page.maps.all).toEqual([]);
+  expect(page.maps.all).toEqual(kept);
 });
 
 test("the AI never hears of a hidden place, a mark or a note, also while they show", async () => {
@@ -183,6 +189,7 @@ test("the AI gets the same answer for a hidden name as for a free one", async ()
   const free = await open({ called: "Something Else" });
   for (const text of [
     "add 2 rooms: Silver Mine, Silver Mine",
+    "add 2 buildings: Silver Mine, Silver Mine",
     "add 2 rooms: Silver Mine, Silver Mine\nadd bench in Silver Mine\nadd bench",
     "add place: Silver Mine\nrename Silver Mine to Old Mine",
     "rename Greywether Pass to Silver Mine",
@@ -192,8 +199,8 @@ test("the AI gets the same answer for a hidden name as for a free one", async ()
     hidden.drafting.drop();
     free.drafting.drop();
   }
-  const told = hidden.drafting.propose("add 2 rooms: Silver Mine, Silver Mine", "", false);
-  expect(told).toEqual({ shown: 0, problems: ["This cannot be done: add 2 rooms: Silver Mine, Silver Mine"] });
+  const told = hidden.drafting.propose("add 2 buildings: Silver Mine, Silver Mine", "", false);
+  expect(told).toEqual({ shown: 0, problems: ["This cannot be done: add 2 buildings: Silver Mine, Silver Mine"] });
   expect(hidden.drafting.leftOut).toEqual([expect.stringContaining("“Silver Mine” is hidden")]);
 });
 
@@ -406,10 +413,19 @@ test("a place is drawn from a plan, in the house that it is about", async () => 
 test("whoever asks for the whole place in other words gets a plan as well", async () => {
   const { talk, drafting } = await open();
   ai.moves = ["PLAN", "I would rather not.", PLAN];
-  await talk.askMap("Make me a map of all of it");
+  await talk.askMap("All that belongs there, please");
   expect(ai.asked).toHaveLength(3);
   expect(ai.asked[1]!.messages[0]!.content).toContain("AROUND IT");
   expect(ai.asked[1]!.messages).toHaveLength(2);
+  expect(drafting.lines.length).toBeGreaterThan(3);
+});
+
+test("a place drawn as it is described costs one request", async () => {
+  const { talk, drafting } = await open();
+  ai.moves = [PLAN];
+  await talk.askMap("Draw the inn as it's described");
+  expect(ai.asked).toHaveLength(1);
+  expect(ai.asked[0]!.messages[0]!.content).toContain("AROUND IT");
   expect(drafting.lines.length).toBeGreaterThan(3);
 });
 
@@ -433,4 +449,110 @@ test("the tool gives the form of a plan for a whole place", async () => {
   const told = JSON.stringify(ai.asked[1]!.messages.at(-1));
   expect(told).toContain("AROUND IT");
   expect(told).not.toContain("add road from");
+});
+
+const UNIVERSITY = `OUTSIDE city
+River Street | south | street
+Hill University | north | university
+INSIDE Hill University
+FLOOR Ground floor
+North Wing | large | statue
+South Wing | large | benches
+INSIDE North Wing
+FLOOR Ground floor
+Library | large | shelves
+Lecture hall | large | benches
+INSIDE South Wing
+FLOOR Ground floor
+Laboratory | usual | tables
+Lecture hall | large | benches
+END`;
+
+test("a city, its university, the wings and their rooms are one draft on several maps", async () => {
+  const { page, talk, drafting } = await open();
+  ai.moves = [UNIVERSITY];
+  await talk.askMap(DRAW_PLACE);
+  expect(drafting.leftOut).toEqual([]);
+  const city = page.ground.map;
+  const placed = (name: string) => drafting.ground.spots.find(({ place }) => drafting.nameOf(place) === name)!.place;
+  expect(drafting.others).toEqual(["Hill University", "North Wing", "South Wing"]);
+  const into = (name: string) => page.visit(drafting.mapIn(placed(name))!.map);
+  const names = () => drafting.ground.spots.map(({ place }) => drafting.nameOf(place)).sort();
+
+  // One can look at each of them before anything is kept.
+  into("Hill University");
+  expect(names()).toEqual(["North Wing", "South Wing"]);
+  expect(drafting.outer?.id).toBe(city);
+  into("North Wing");
+  expect(names()).toEqual(["Lecture hall", "Library"]);
+  expect(drafting.outer?.name).toBe("Hill University");
+  expect(page.maps.all).toEqual([]);
+
+  drafting.keep();
+  expect(page.problem).toBeUndefined();
+  // One stays where one looked.
+  expect(page.trail.map(({ name }) => name).slice(1)).toEqual(["Hill University", "North Wing"]);
+  expect(page.ground.spots).toHaveLength(2);
+  expect(page.maps.all).toHaveLength(4);
+  page.undo();
+  expect(page.maps.all.flatMap(({ spots, shapes }) => [...spots, ...shapes])).toEqual([]);
+});
+
+test("the AI hears what is written about places, as far as the persona knows it", async () => {
+  const { page, talk, drafting, store } = await open();
+  page.showHidden = true;
+  const about = (name: string) => drafting.written().find((one) => one.name === name);
+  expect(about("Silver Mine")).toBeUndefined();
+  const inn = about("The Lantern Inn")!;
+  expect(inn).toMatchObject({ isHere: true });
+  ai.moves = ["MAP\nadd river\nEND"];
+  const asked = async (words: string) => {
+    drafting.drop();
+    await talk.askMap(words);
+    return ai.asked.at(-1)!.messages[1]!.content;
+  };
+  const told = await asked("A river");
+  expect(told).toContain(`The Lantern Inn: The last inn below the pass`);
+  expect(told).not.toMatch(/Silver Mine|thief/);
+  expect(drafting.lines.every(({ on }) => on)).toBe(true);
+
+  // What somebody else wrote goes along only if the person asks for it, and then they
+  // tick each change.
+  const id = inn.id;
+  const { content } = store.items.get(id) as unknown as { content: Piece };
+  const { parent } = store.items.get(id)!;
+  await store.saveAll([{ id, collection: "lore", parent: parent!, content: { ...content, creator: "Somebody" } }]);
+  expect(await asked("A river")).not.toContain("The last inn below the pass");
+  expect(drafting.lines.every(({ on }) => on)).toBe(true);
+  expect(await asked("Draw it as it is described")).toContain("The last inn below the pass");
+  expect(drafting.lines.some(({ on }) => on)).toBe(false);
+});
+
+test("rooms for one building are in sight at once, and without them one is back outside", async () => {
+  const { page, drafting } = await open();
+  const around = page.ground.map;
+  const rooms = "add building: School\nadd 2 rooms: Library, Sick bay, in School";
+  drafting.propose(rooms, "", false);
+  // The school is new here, so that is what one sees.
+  expect(drafting.ground.map).toBe(around);
+  drafting.keep();
+  drafting.propose("add 2 rooms: Office, Studio, in School", "", false);
+  const inside = drafting.ground;
+  expect(drafting.nameOf(inside.inside!)).toBe("School");
+  expect(inside.spots.map(({ place }) => drafting.nameOf(place)).sort()).toEqual(["Library", "Office", "Sick bay", "Studio"]);
+  expect(drafting.outer!.id).toBe(around);
+  drafting.drop();
+  expect(page.ground.map).toBe(around);
+  // The same if only the draft has that map.
+  drafting.propose("INSIDE Boathouse\nKitchen | usual | stove\nEND", "", false);
+  expect(drafting.nameOf(drafting.ground.inside!)).toBe("Boathouse");
+  drafting.lines = drafting.lines.map((one) => ({ ...one, on: false }));
+  expect(drafting.lines).toHaveLength(1);
+  drafting.lines = drafting.lines.map((one) => ({ ...one, on: true }));
+  expect(drafting.ground.spots).toHaveLength(1);
+  drafting.drop();
+  expect(page.ground.map).toBe(around);
+  drafting.propose("INSIDE Boathouse\nKitchen | usual | stove\nEND", "", false);
+  drafting.keep();
+  expect(page.nameOf(page.ground.inside!)).toBe("Boathouse");
 });

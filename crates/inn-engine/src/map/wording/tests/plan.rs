@@ -1,4 +1,4 @@
-use super::super::plan::Plan;
+use super::super::plan::{Plan, plan_of};
 use super::*;
 use crate::map::{KnownRoom, RoomKind, Storey};
 
@@ -29,7 +29,7 @@ ROAD Harbour - Market square
 END";
 
 /// Every line but those that only say what has no picture.
-fn drawn(page: &mut Page, text: &str) -> Vec<String> {
+pub(super) fn drawn(page: &mut Page, text: &str) -> Vec<String> {
     let read = page.read(text);
     let is_word = |line: &&ReadLine| matches!(line.problem, Some(LineProblem::NoPicture(_)));
     let lost: Vec<String> = read
@@ -494,6 +494,7 @@ fn a_house_with_rooms_that_the_plan_forgot_is_drawn_as_a_house() {
             house: MapPlace::loose("The Copper Kettle"),
             kind: RoomKind::Usual,
             storey: Storey::Entrance,
+            by_kind: false,
         });
     }
     drawn(
@@ -617,6 +618,7 @@ fn a_plan_uses_the_floors_that_the_story_named() {
                 house: inn.clone(),
                 kind: RoomKind::Usual,
                 storey: *storey,
+                by_kind: false,
             });
         }
         let maps = page.seen().maps;
@@ -683,4 +685,11 @@ fn a_plan_uses_the_floors_that_the_story_named() {
         "INSIDE\nTaproom | large\nKitchen | usual | fire\nEND",
     );
     assert_eq!([on(&page, "Kitchen"), on(&page, "Old cellar")], [1, 0]);
+}
+
+#[test]
+fn what_a_place_is_needs_no_picture_of_its_own() {
+    let mut page = Page::new(&[]);
+    let text = "OUTSIDE\nRiver Street | south | street\nHill | north | university\nMill | east | harp\nEND";
+    assert_eq!(drawn(&mut page, text), ["harp"]);
 }

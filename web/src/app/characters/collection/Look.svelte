@@ -19,7 +19,11 @@
   import PieceText from "../PieceText.svelte";
   import Losing from "../Losing.svelte";
   import LosingActions from "../LosingActions.svelte";
+  import { calledHome, homesOf } from "../homes";
+  import { whenMade, withCapital } from "../made";
   import { type Closed, closedFor, removeOriginal, StoriesClosed, whyNotRemoved } from "../removing";
+  import ForGood from "../trash/ForGood.svelte";
+  import { NO_ROOM, NoRoom, throwOne } from "../trash/throwing";
   import Shown from "../Shown.svelte";
   import { behind } from "../ties";
   import { download, writeBook, without, writeCharacter, type Written } from "./files";
@@ -63,9 +67,14 @@
   let busy = $state(false);
   let failed = $state("");
   let used = $state<number>();
+  /** Not into the trash can. */
+  let forGood = $state(false);
+  /** The scenes that lose it. Each is named, because they keep no copy. */
+  let losing = $state.raw<readonly string[]>([]);
   /** Stories that would lose it, because they do not open. */
   let closed = $state.raw<readonly Closed[]>([]);
 
+  const listed = new Intl.ListFormat("en", { type: "conjunction" });
   const name = $derived(piece?.name ?? book!.book.name);
   const id = $derived(piece?.id ?? book!.book.id);
   const title = $derived({ look: name, export: `Save ${name} as a file`, delete: `Delete ${name}?` }[doing]);
@@ -140,9 +149,9 @@
   /** What becomes of the limits and wishes of a persona that stories still use. */
   const goes = $derived.by(() => {
     const limits = piece?.limits.length ? `Its limits stay in ${used === 1 ? "that story" : "those stories"}` : "";
-    const wishes = piece?.wishes.length ? "its secret wishes are deleted" : "";
+    const wishes = piece?.wishes.length ? "its secret wishes go with it" : "";
     if (limits && wishes) return `${limits}, and ${wishes}.`;
-    return limits ? `${limits}.` : wishes && "Its secret wishes are deleted.";
+    return limits ? `${limits}.` : wishes && "Its secret wishes go with it.";
   });
 
   const back = () => ((doing = "look"), (failed = ""));
@@ -160,22 +169,26 @@
     }
   }
 
+  const made = $derived(whenMade(piece?.made));
+
   async function askToDelete() {
     doing = "delete";
     used = undefined;
     closed = [];
-    [used, closed] = await Promise.all([uses(), closedFor(data, id)]);
+    const homes = homesOf(data).then((all) => all.flatMap((one) => (one.what === "scene" && one.uses.has(id) ? [calledHome(one, all)] : [])));
+    [used, closed, losing] = await Promise.all([uses(), closedFor(data, id), homes]);
   }
 
   async function remove() {
     busy = true;
+    failed = "";
     try {
       // Only those that the window names.
-      await removeOriginal(data, id, closed.map(({ id }) => id));
+      await (forGood ? removeOriginal : throwOne)(data, id, closed.map(({ id }) => id));
       close();
     } catch (error) {
       if (error instanceof StoriesClosed) closed = [...closed, ...error.stories];
-      else failed = whyNotRemoved(error);
+      else failed = error instanceof NoRoom ? NO_ROOM : whyNotRemoved(error);
       busy = false;
     }
   }
@@ -204,6 +217,7 @@
         {#if piece.tags.length}<p class="note"><Shown text={piece.tags.join(", ")} /></p>{/if}
         {#if origin}<p class="note"><Shown text={origin} /></p>{/if}
         {#if piece.creator && !origin?.endsWith(piece.creator)}<p class="note">Made by <Shown text={piece.creator} /></p>{/if}
+        {#if made}<p class="note">{withCapital(made)}</p>{/if}
       </div>
     </div>
     {@render kept()}
@@ -289,11 +303,14 @@
       {:else if !closed.length}No story uses it.{/if}
       {#if used && goes}{goes}{/if}
     </p>
-    <p>
-      {#if !piece}Its {book!.pieces.length} entries of lore are deleted too.{/if}
-      This cannot be undone.
-      {#if known.some(({ ties = [] }) => ties.some(({ to }) => to !== null && [piece?.id, book?.book.id].includes(to)))}The connections of others keep the name.{/if}
-    </p>
+    {#if losing.length}
+      <Notice look="warning" title={losing.length === 1 ? "One scene loses it" : `${losing.length} scenes lose it`}>
+        <Shown text={`${withCapital(listed.format(losing))} ${losing.length === 1 ? "stays, but without it" : "stay, but without it"}.`} />
+      </Notice>
+    {/if}
+    {#if !piece}<p>Its {book!.pieces.length} entries of lore go with it.</p>{/if}
+    {#if known.some(({ ties = [] }) => ties.some(({ to }) => to !== null && [piece?.id, book?.book.id].includes(to)))}<p>The connections of others keep the name.</p>{/if}
+    <ForGood bind:checked={forGood} disabled={busy} />
     {#if closed.length}<Losing stories={closed} {name} />{/if}
   {/if}
   {#if failed}<Notice look="problem">{failed}</Notice>{/if}
@@ -323,7 +340,7 @@
       {#if doing === "export"}
         <Button look="main" {busy} disabled={!written || unread.length > 0} onclick={save}>Save the file</Button>
       {:else}
-        <Button look="danger" {busy} disabled={used === undefined} onclick={remove}>Delete for good</Button>
+        <Button look="danger" {busy} disabled={used === undefined} onclick={remove}>{forGood ? "Delete for good" : "Delete it"}</Button>
       {/if}
     {/if}
   {/snippet}

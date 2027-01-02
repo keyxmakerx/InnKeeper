@@ -42,13 +42,25 @@ export const wantsCleared = (words: string): boolean => {
 /** They said themselves that all there is should go. An AI can say so of a wish for less. */
 const SAYS_ALL = /\b(?:everything|all of (?:it|them|this|that)|(?:it|them|this|that) all|all (?:my|the) (?:stuff|things)|(?:whole|entire|my) (?:account|collection|library)|clean slate|from (?:scratch|zero)|start(?:ing)? (?:fresh|all over)|wip(?:e|ing)|nuk(?:e|ing))\b/iu;
 export const saysAll = (words: string): boolean => SAYS_ALL.test(words);
+/** “Both”, “these”, “my scenes”: more than one is meant. */
+const SAYS_MANY = /\b(?:both|all|every|each|these|those|them|scenes|stories|characters|copies|duplicates|doubles|lorebooks)\b/iu;
+/** “My old scene”, “the other one”: one of several is meant. */
+const SAYS_WHICH = /\b(?:old|older|oldest|new|newer|newest|first|last|second|other|wrong|one of)\b(?!\s+(?:\p{L}+\s+){0,2}(?:ones|scenes|stories|characters|copies|duplicates|lorebooks)\b)/iu;
+export const saysMany = (words: string): boolean => SAYS_MANY.test(words) && !SAYS_WHICH.test(words);
+const SAYS_HOME = /\b(?:scenes?|stor(?:y|ies)|chats?|roleplays?|rps?)\b/iu;
+/** “My new scene”: one of them is meant, whatever the AI made of it. */
+export const saysOneHome = (words: string): boolean => /\b(?:scene|story|chat|roleplay|rp)\b/iu.test(words) && !saysMany(words) && !saysAll(words);
+/** They speak of a scene or story at all. */
+export const saysHome = (words: string): boolean => SAYS_HOME.test(words);
 const EXCEPT = /\b(?:except(?:ing)?(?: for)?|excluding|apart from|aside from|other than|but not|(?:all|every(?:thing|one|body)) but|keep|leave)\b([^.!?;\n]*)/giu;
 /** What the person wants to keep, in their own words: “everything except Vera”. */
 export const exceptIn = (words: string): string => [...words.matchAll(EXCEPT)].map(([, rest]) => rest).join("\n");
 const TAKES_BACK = /\b(?:no|nope|not|don['’]?t|never ?mind|stop|wait|hold on|keep|leave|instead|forget it|cancel|undo|changed my mind)\b/iu;
+/** “No, keep them”. */
+export const takesBack = (words: string): boolean => TAKES_BACK.test(words);
 const ALL_OF_IT = /\b(?:all|every(?:thing|one|body)|them|both|those|these|it)\b/iu;
 /** “Yes” or “everything I built”, after the person typed that they want something deleted. */
-export const goesOnClearing = (words: string): boolean => !TAKES_BACK.test(words) && (YES.test(words) || ALL_OF_IT.test(words));
+export const goesOnClearing = (words: string): boolean => !takesBack(words) && (YES.test(words) || ALL_OF_IT.test(words));
 /** “Shall I delete them?” */
 export const offersToClear = (text: string): boolean => (text.match(/[^.!?\n]+\?/gu) ?? []).some(wantsCleared);
 const YES = /^\P{L}*(?:yes|yeah|yep|yup|sure|ok|okay|please|go ahead|go on|do it|do that|do so|of course|all of them|both of them)\b/iu;
@@ -83,6 +95,19 @@ export function wantsNew(words: string, theirs: readonly string[] = []): boolean
   return NEW.test(words) && !points(words);
 }
 
+/** Only wants to hear something: “read my story and tell me what Marta did”. */
+const TELLS = /^\W*(?:(?:ok(?:ay)?|hey|hi|so|now|and|please|just|keeper|can you|could you|would you|will you|i want you to|i need you to)\W+)*(?:read|tell|explain|summari[sz]e|recap|remind|look|search|find|show|list|check|what|who|where|when|why|how|do|does|did|is|are)\b/iu;
+const MAKES = /\b(?:make|write|draft|create|build|invent|add|change|edit|update|fix|rewrite|give|turn|put|flesh|fill|new)\b/iu;
+export const wantsTelling = (words: string): boolean => TELLS.test(words) && !MAKES.test(words.replace(NOT, " "));
+
+/** “Can you add voices?” is a wish, though it ends like a question. */
+const ASKS_TO = /\b(?:can|could|would|will) (?:you|keeper)\b[^.!?;\n]*/giu;
+export const asksToMake = (words: string): boolean => (words.match(ASKS_TO) ?? []).some((one) => MAKES.test(one));
+
+/** Means what happens in a story of theirs. */
+const STORY = /\b(?:stor(?:y|ies)|rp|role-?plays?|chats?|messages?|so far|happen(?:s|ed|ing)?|last (?:night|time|scene|message)|(?:we|i|they) (?:just )?(?:met|saw|did|found|left|went|were|was|talked|said))\b/iu;
+export const meansStory = (words: string): boolean => STORY.test(words.replace(NOT, " "));
+
 /** The words without these names, as they are written there. */
 export function withoutNames(words: string, names: Iterable<string>): string {
   const all = new Set([...names].flatMap((name) => name.match(/[\p{L}\p{N}]+/gu) ?? []));
@@ -116,7 +141,7 @@ export function howMany(words: string): number {
 
 /** What an AI writes that means to show a draft, and may have shown none. Only its own words. */
 const SAYS_DRAFT =
-  /\bI(?:['’](?:ve|ll|m)| have| will| am)?(?: \p{L}+)? (?:draft(?:ed|ing)?|wr(?:ite|iting|itten|ote)|ma(?:de|ke|king)|creat(?:e|ed|ing)|updat(?:e|ed|ing)|add(?:ed|ing)?|chang(?:e|ed|ing)|rewr(?:ite|iting|itten|ote))\b|\b(?:the|your|an?|this|these|new|updated) (?:drafts?|cards?)\b/iu;
+  /\bI(?:['’](?:ve|ll|m)| have| will| am)?(?: \p{L}+)? (?:draft(?:ed|ing)?|wr(?:ite|iting|itten|ote)|ma(?:de|ke|king)|creat(?:e|ed|ing)|updat(?:e|ed|ing)|add(?:ed|ing)?|chang(?:e|ed|ing)|rewr(?:ite|iting|itten|ote))\b|\b(?:the|your|an?|this|these|new|updated) (?:drafts?|cards?)\b|(?<!\b(?:nothing|nobody|none) )\b(?:is|are|stands?) (?:now |all |also |both )?drafted\b|\bdrafts? (?:is|are|stands?)\b|\bon (?:the|your) screen\b/iu;
 export const saysDraft = (text: string): boolean => SAYS_DRAFT.test(text.replace(NOT, " "));
 
 /** For the line in square brackets before the person's words. A name or a line can be
@@ -197,3 +222,9 @@ export function nicknameIn(name: string, messages: readonly string[]): "given" |
  * here are likely to write in. Whatever is missed still says who reads it. */
 export const isSecret = (title: string) =>
   /\b(secrets?|secretos?|segret[io]|segredos?|sekret\w*|geheim\w*|verborgen\w*|hidden|hid(e|es|ing))\b/i.test(title);
+
+/** “Draw the school as it's described”, “make a map of our village”: the whole place at once.
+ * In doubt, and in other languages, it says no, and the AI can still say so. */
+const ASKS = /^\W*(?:(?:please|now|ok(?:ay)?|can|could|would|you|just|i|want|to|let['’]?s)\W+){0,6}(?:re)?(?:draw|sketch|make|create|build|plan|lay out|map out)\b/i;
+const WHOLE = /\b(?:(?:as|like|how|the way)\s+(?:(?:it|they|that)(?:['’]?s|\s+is|\s+are|\s+was)?\s+)?(?:been\s+)?(?:described|written)|(?:from|by|after|matching)\s+(?:its|the|their)\s+description|map\s+(?:of|for|with))\b/i;
+export const drawsWhole = (words: string): boolean => ASKS.test(words) && WHOLE.test(words);

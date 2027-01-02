@@ -12,6 +12,7 @@ import type { MapTheme } from "../../protocol/MapTheme";
 import type { MapThingKind } from "../../protocol/MapThingKind";
 import type { MapApart } from "./MapApart";
 import type { MapArea } from "./MapArea";
+import type { MapCarry } from "./MapCarry";
 import type { MapItem } from "./MapItem";
 import type { MapLooks } from "./MapLooks";
 import type { MapPaint } from "./MapPaint";
@@ -38,4 +39,4 @@ floors: Array<string>, } } | { "move": { item: MapItem, to: MapWhere, } } | { "s
 /**
  * Next to this one.
  */
-beside: string, above: boolean, } } | { "name_floor": { floor: string, name: string, } } | { "picture": { floor: string, picture: string | null, } } | { "copy_floor": { floor: string, id: string, } } | { "take_off_floor": { floor: string, } } | { "suggested": Array<MapPlace> } | { "map": { name: string | null, distance: MapDistance | null, look: MapLook | null, } } | { "theme": MapTheme } | { "usual": { part: string, form: string | null, colour: string | null, } } | { "own": MapOwnThing } | { "take_off_own": string } | { "map_of": { place: MapPlace, id: string, name: string, } } | { "around": { place: MapPlace, id: string, name: string, } };
+beside: string, above: boolean, } } | { "name_floor": { floor: string, name: string, } } | { "picture": { floor: string, picture: string | null, } } | { "copy_floor": { floor: string, id: string, } } | { "take_off_floor": { floor: string, } } | { "suggested": Array<MapPlace> } | { "leave_empty": { places: Array<MapPlace>, empty: boolean, } } | { "map": { name: string | null, distance: MapDistance | null, look: MapLook | null, } } | { "theme": MapTheme } | { "usual": { part: string, form: string | null, colour: string | null, } } | { "own": MapOwnThing } | { "take_off_own": string } | { "map_of": { place: MapPlace, id: string, name: string, } } | { "around": { place: MapPlace, id: string, name: string, } } | { "go": string } | { "carry": MapCarry } | "make_room";

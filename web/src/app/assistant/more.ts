@@ -2,6 +2,8 @@
 import type { IconName } from "../../ui/icons";
 import { type Content, type Field, openingsOf, standing } from "./apply";
 import type { Draft, Wanted } from "./drafts.svelte";
+import type { Part } from "./missing";
+import type { OpenMap } from "./onmap.svelte";
 import { isSameTitle } from "./tidy";
 
 export interface More {
@@ -34,6 +36,10 @@ export interface Adds {
   /** The person says who they are to somebody. That belongs in how it begins, or it would
    * stand on the page of somebody who can be in other stories too. */
   isWho?: boolean;
+  /** Only what is empty: which parts of whom. */
+  only?: ReadonlyMap<string, readonly Part[]>;
+  /** On which the places among them lie. */
+  map?: OpenMap;
 }
 
 const has = ({ fields, decided }: Draft, what: string, title?: string): boolean =>
@@ -115,6 +121,7 @@ export function onlyAdded(wanted: Wanted, draft: Draft, now: Content, { section,
     age: unless(textOf("age"), wanted.age),
     examples: unless(textOf("examples"), wanted.examples),
     opening: wanted.opening && unless(textOf("opening", wanted.opening.title), wanted.opening),
+    beside: (wanted.beside ?? []).filter(({ what, title }) => !textOf(what, title)),
     traits: (wanted.traits ?? []).filter(({ name, off }) => !off && !textOf("trait", name)),
     sections: wanted.sections.flatMap((one) => {
       const { text: old, theirs } = sectionOf(one.title);

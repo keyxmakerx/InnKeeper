@@ -301,7 +301,7 @@
   {#if me.you && rows.length}
     <p class="mut">Only the narrator is told what stands here. What somebody else knows of {me.short} stands on their page.</p>
   {/if}
-  {#if ties.length > TOLD}
+  {#if rows.filter(({ tie }) => tie).length > TOLD}
     <p class="mut">A reply is told about {TOLD} of them at most: whoever is here, and then those that stand first.</p>
   {/if}
   {#each groups as group (group.sort)}

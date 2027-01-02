@@ -312,7 +312,7 @@ function pieceLines(out: Lines, piece: PublicPiece, { nameOf, outcomeOf, inScene
 }
 
 function sceneLines(out: Lines, scene: PublicScene, nameOf: Names) {
-  const { name, summary, picture, tags, sections: parts, cast, groups, narrator, turns, openings, page, ...rest } =
+  const { name, summary, picture, tags, sections: parts, cast, groups, narrator, turns, openings, page, map: _, ...rest } =
     scene;
   nothingElse(rest);
   out.picture("Picture", picture, name);
@@ -448,13 +448,17 @@ function mapsLines(out: Lines, maps: PublicMaps, known: Known) {
   if (all[0]) mapLines(out, all[0], known, 0);
 }
 
+/** The maps that an item is about, or that a scene brings along. */
+export const mapsOf = ({ body }: PublicStory): PublicMaps | undefined =>
+  body === "lorebook" ? undefined : "map" in body ? body.map : "scene" in body ? body.scene.map : undefined;
+
 /** Every part of an item, that which it is about first. */
 export function partsOf(story: PublicStory): Part[] {
   const { body, kinds: own, books, ...rest } = story;
   nothingElse(rest);
   const scene = body !== "lorebook" && "scene" in body ? body.scene : undefined;
   const character = body !== "lorebook" && "character" in body ? body.character : undefined;
-  const maps = body !== "lorebook" && "map" in body ? body.map : undefined;
+  const maps = mapsOf(story);
   const all = piecesOf(story);
   const names = new Map(all.map((piece) => [piece.number, piece.name || "Untitled"]));
   const nameOf: Names = (number) => names.get(number) ?? `Number ${number}`;
@@ -501,7 +505,9 @@ export function partsOf(story: PublicStory): Part[] {
   if (maps && secrets) {
     const names = maps.places.map((place) => ("named" in place ? place.named : nameOf(place.piece)));
     const known = { names, secrets };
-    parts.push(part("front", "map", maps.name || "Untitled", "Map", false, (out) => mapsLines(out, maps, known)));
+    const fill = (out: Lines) => mapsLines(out, maps, known);
+    if (scene) parts.push(part("map", "map", maps.maps[0]?.name || "The map", "The map of the scene", false, fill));
+    else parts.push(part("front", "map", maps.name || "Untitled", "Map", false, fill));
     maps.maps.forEach((map, at) => {
       if (at === 0) return;
       const title = map.name || (map.inside !== null && names[map.inside]) || "Untitled";

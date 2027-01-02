@@ -2,6 +2,7 @@ import { EngineError, newPiece, openScene } from "../../engine";
 import { SavedError } from "../../engine/saved";
 import type { Book } from "../../protocol/Book";
 import type { BuiltInKind } from "../../protocol/BuiltInKind";
+import type { MapPlace } from "../../protocol/MapPlace";
 import type { LibraryLevel } from "../../protocol/LibraryLevel";
 import type { Piece } from "../../protocol/Piece";
 import type { Reader } from "../../protocol/Reader";
@@ -14,10 +15,12 @@ import { newPersona } from "../characters/personas";
 import { isPersonality } from "../characters/traits";
 import { whyNot } from "../characters/story/words";
 import { besideCast } from "../chat/begin";
+import { surpriseName } from "../chat/encounters";
 import { inTurnFor } from "../chat/one-by-one";
 import { Story } from "../chat/story.svelte";
 import type { Data } from "../data";
 import { painted as places } from "../home/painted";
+import type { OffPageMap } from "../map/off-page.svelte";
 import { GROWN, isWrittenYoung } from "./ages";
 import {
   type Aging,
@@ -36,6 +39,7 @@ import {
   withPeople,
   wordsIn,
 } from "./apply";
+import { BESIDE, type BesidePart, besideParts } from "./beside";
 import type { Decided, KeptDraft } from "./kept";
 import { eventsOf, isPlannedAs, planned, withoutWait } from "./events";
 import type { Voicings } from "./voicing.svelte";
@@ -83,6 +87,8 @@ export interface Wanted {
   sections: readonly { title: string; text: string; reader?: string; theirs?: boolean }[];
   opening?: { title: string; text: string };
   traits?: readonly WantedTrait[];
+  /** Outfits, how they begin, and what else stands beside their texts. */
+  beside?: readonly BesidePart[];
   cast?: readonly { id: string; name: string }[];
 }
 
@@ -144,6 +150,8 @@ export class Draft {
   apart = $state.raw<readonly string[]>([]);
   /** For new lore: the scene that uses its lorebook once both are kept. */
   forScene = $state.raw<string | undefined>();
+  /** For a place that was only a name on the map of `home` or `forScene`: what the map calls it. */
+  place: MapPlace | undefined;
   /** Who is in the saved scene now, also if they came or went on its page. */
   cast = $state.raw<readonly string[]>([]);
   /** For lore: its lorebook if that was made for it, and its own id once the scene has it. For a
@@ -229,6 +237,7 @@ export class Draft {
       arrived: [...this.arrived],
       ...(this.madeUp ? { madeUp: this.madeUp } : {}),
       ...(this.forScene ? { forScene: this.forScene } : {}),
+      ...(this.place ? { place: this.place } : {}),
       ...(this.painted ? { painted: this.painted } : {}),
       ...(this.plays ? { plays: this.plays } : {}),
     };
@@ -246,6 +255,7 @@ export class Draft {
     draft.oldLine = kept.line ?? undefined;
     draft.madeUp = kept.madeUp ?? "";
     draft.forScene = kept.forScene;
+    draft.place = kept.place;
     const isOurs = kept.collection === "scene" ? places.some(({ id }) => id === kept.painted) : numberedFace(kept.painted);
     draft.painted = isOurs ? kept.painted : undefined;
     draft.plays = kept.plays;
@@ -331,6 +341,8 @@ export class Drafts {
     private readonly loreStaysOut: (draft: Draft) => Promise<void> = async () => {},
     /** Stories, scenes and people that use a lorebook. */
     private readonly usersOf: (book: string) => Promise<readonly string[]> = async () => [],
+    /** The number of a covered event in its lorebook. */
+    private readonly surpriseNumber: (id: string) => number | undefined = () => undefined,
   ) {}
 
   /** Once all that was pressed until now is saved. */
@@ -366,7 +378,7 @@ export class Drafts {
   }
   /** What the screen calls it. */
   nameOf(thing: Pick<Thing, "id" | "name" | "content">): string {
-    return this.isCovered(thing) ? "A surprise" : thing.name;
+    return this.isCovered(thing) ? surpriseName(this.surpriseNumber(thing.id)) : thing.name;
   }
 
   byRef(ref: string): Draft | undefined {
@@ -385,6 +397,14 @@ export class Drafts {
     const draft = new Draft("", collectionOf(kind), kind, startOf(kind));
     draft.coming = true;
     return draft;
+  }
+
+  /** The page of a place that is only a name on the map. The story goes on calling it that, also
+   * if the person gives it another name. */
+  isPageOf(draft: Draft, place: MapPlace, name: string): void {
+    const start = draft.start as Piece;
+    draft.place = place;
+    draft.start = { ...start, usage: { ...start.usage, words: { ...start.usage.words, any: [name] } } };
   }
 
   /** A change to something that is there. Goes on with the one that it has. */
@@ -556,6 +576,11 @@ export class Drafts {
       }
     }
     for (const one of wanted.traits ?? []) this.fillTrait(draft, now, fields, one, add, problems);
+    if (wanted.beside?.length) {
+      const { parts, problems: unfit } = besideParts(wanted.beside, draft, pieceOf(now), pieceOf(original));
+      problems.push(...unfit);
+      for (const one of parts) add(one);
+    }
     add({ what: "examples", title: "", text: wanted.examples?.trim() ?? "" });
     const there = new Set("cast" in now ? now.cast.map(({ piece }) => piece) : []);
     const joining = (wanted.cast ?? []).filter(({ id }) => !there.has(id));
@@ -662,6 +687,27 @@ export class Drafts {
     const there = draft.fields.find(({ what }) => what === "age");
     if (there) this.set(draft, there.id, ({ state: _, again: __, ...one }) => ({ ...one, text, own: true }));
     else draft.fields = [...draft.fields, { id: crypto.randomUUID(), what: "age", title: "", before: "", text, own: true }];
+  }
+
+  /** A scene that nobody has kept yet and its new people, as they would be saved. Empty once the
+   * scene is saved. Nothing of what is covered is in it. */
+  unsaved(scene: Draft): { id: string; collection: "scene" | "character"; content: Content }[] {
+    if (scene.exists) return [];
+    const whole = (draft: Draft): Content =>
+      draft.fields.reduce((now, one) => {
+        if (one.state || one.voicing || one.what === "moods") return now;
+        try {
+          return keep(now, one);
+        } catch {
+          return now;
+        }
+      }, draft.start);
+    const people = this.peopleOf(scene).flatMap(({ draft }) => (draft && !isThrownAway(draft) ? [draft] : []));
+    const content = withPeople(whole(scene) as Scene, people.map(({ id }) => id));
+    return [
+      { id: scene.id, collection: "scene", content },
+      ...people.filter(({ exists }) => !exists).map((one) => ({ id: one.id, collection: "character" as const, content: whole(one) })),
+    ];
   }
 
   /** How open a new scene is. It is no part of the draft, because no AI has a say in it. */
@@ -775,6 +821,10 @@ export class Drafts {
   async undo(draft: Draft, id: string): Promise<void> {
     const field = draft.fields.find((one) => one.id === id);
     if (!field?.state) return;
+    if (draft.place && draft.exists && field.what === "name" && field.state === "kept") {
+      draft.problem = PLACE_STAYS;
+      return;
+    }
     this.set(draft, id, (one) => ({ ...one, state: undefined }));
     if (field.state === "gone") return;
     // Nothing is left but its name, which it cannot be without.
@@ -1031,7 +1081,8 @@ export class Drafts {
     let isGone = false;
     await this.inQueue(draft, async () => {
       const { id, forScene, book } = draft;
-      if (!forScene || !book || draft.picked || !draft.exists || draft.fields.some(({ state }) => state === "kept")) return;
+      // A place would be gone from the map with its page.
+      if (!forScene || !book || draft.place || draft.picked || !draft.exists || draft.fields.some(({ state }) => state === "kept")) return;
       // What the person wrote on its page stays.
       const now = await this.read(draft);
       // A story that began from the scene stays as it is.
@@ -1131,35 +1182,49 @@ export class Drafts {
       // Covered on the screen, so the story doesn't name it before its time either.
       content = { ...planned(content, before?.id), ...(draft.wasSeen ? {} : { spoiler: true }) } as Content;
     }
-    if (collection !== "lore") {
-      await this.data.save({ id, collection, parent: null, content });
-    } else if (draft.book) {
-      await this.data.save({ id, collection, parent: draft.book, content });
-    } else {
-      const { home } = draft;
-      const named = home?.name ? { name: home.name } : await this.sceneOf(draft);
-      const book = { ...newBook(), ...named, for_story: !!home };
-      // Known before it is saved. If the answer gets lost, a second try finds this one, and
-      // doesn't leave it empty beside another.
-      draft.book = book.id;
-      draft.arrived.add(book.id);
-      try {
-        await this.data.saveAll([
-          { id: book.id, collection: "lorebook", parent: null, content: book },
-          { id, collection, parent: book.id, content },
-        ]);
-      } catch (error) {
-        const isThere = await this.data.get(book.id).catch(() => true);
-        if (!isThere) {
-          draft.book = null;
-          draft.arrived.delete(book.id);
+    // Opened before the page is there, or the map knows that name no more.
+    const map = draft.place && (await this.mapOf(draft));
+    try {
+      if (collection !== "lore") {
+        await this.data.save({ id, collection, parent: null, content });
+      } else if (draft.book) {
+        await this.data.save({ id, collection, parent: draft.book, content });
+      } else {
+        const { home } = draft;
+        const named = home?.name ? { name: home.name } : await this.sceneOf(draft);
+        const book = { ...newBook(), ...named, for_story: !!home };
+        // Known before it is saved. If the answer gets lost, a second try finds this one, and
+        // doesn't leave it empty beside another.
+        draft.book = book.id;
+        draft.arrived.add(book.id);
+        try {
+          await this.data.saveAll([
+            { id: book.id, collection: "lorebook", parent: null, content: book },
+            { id, collection, parent: book.id, content },
+          ]);
+        } catch (error) {
+          const isThere = await this.data.get(book.id).catch(() => true);
+          if (!isThere) {
+            draft.book = null;
+            draft.arrived.delete(book.id);
+          }
+          throw error;
         }
-        throw error;
       }
+      // Without this only its spot is lost.
+      if (map) await map.hasPage(draft.place!, id).catch(() => undefined);
+    } finally {
+      map?.close();
     }
     if (draft.home && draft.book && draft.arrived.has(draft.book)) await this.addBook(draft.home.id, draft.book);
     draft.exists = true;
     await this.letNextWait(draft);
+  }
+
+  private async mapOf({ home, forScene }: Draft): Promise<OffPageMap | undefined> {
+    const { OffPageMap } = await import("../map/off-page.svelte");
+    if (home) return OffPageMap.open(this.data, { story: home.id }).catch(() => undefined);
+    return forScene ? OffPageMap.open(this.data, { scene: forScene }).catch(() => undefined) : undefined;
   }
 
   /** One that was kept before the one that comes earlier. Both would start at once. */
@@ -1255,7 +1320,7 @@ const known = (one: KeptDraft): KeptDraft[] => {
 };
 const COLLECTIONS: readonly string[] = ["character", "persona", "lore", "lorebook", "scene", "chat", "level"] satisfies ThingKind[];
 
-const WRITTEN: readonly Field["what"][] = ["name", "nicknames", "line", "age", "section", "examples", "opening", "trait"];
+const WRITTEN: readonly Field["what"][] = ["name", "nicknames", "line", "age", "section", "examples", "opening", "trait", ...BESIDE];
 
 /** Puts one part where the last one for the same place stands, unless the person has
  * changed that. False if there is no more room. */
@@ -1297,10 +1362,14 @@ const mark = (content: Content, { marked, borrowed, careful }: Draft): Content =
 function startOf(kind: NewKind): Content {
   if (kind === "persona") return newPersona("", "");
   // Whoever is in it answers as themselves. Without that the narrator writes everybody.
-  if (kind === "scene") return openScene({ id: crypto.randomUUID(), name: "", narrator: besideCast() });
+  if (kind === "scene") return openScene({ id: crypto.randomUUID(), name: "", narrator: besideCast(), made: Date.now() });
   const built_in: BuiltInKind = kind === "character" ? "person" : kind;
-  return newPiece({ built_in }, []) satisfies Piece;
+  const piece: Piece = newPiece({ built_in }, []);
+  return kind === "character" ? { ...piece, made: Date.now() } : piece;
 }
+
+/** With its page the place would be gone from the map. */
+const PLACE_STAYS = "The name stays, and so does the place on the map. You can undo its texts here, or delete its page in the lorebook.";
 
 const newBook = (): Book => ({
   id: crypto.randomUUID(),
@@ -1380,9 +1449,15 @@ const LABELS: Record<Field["what"], string> = {
   note: "Author’s note",
   nicknames: "Nicknames",
   memory: "Remembered",
+  outfit: "Outfit",
+  starts: "Begins",
+  says: "How much they say",
+  speaks_up: "Speaks up unasked",
+  importance: "How important",
+  tags: "Tags",
 };
 export const labelOf = ({ what, title }: Pick<Field, "what" | "title">): string =>
-  what === "opening" && title ? `Opening: ${title}` : what === "trait" ? `Trait: ${title}` : title || LABELS[what];
+  what === "opening" && title ? `Opening: ${title}` : what === "trait" || what === "outfit" || what === "starts" ? `${LABELS[what]}: ${title}` : title || LABELS[what];
 
 const REASONS: Record<string, string> = {
   changed: "This has changed since. Look at what stands there now, then decide again.",
@@ -1400,8 +1475,15 @@ const REASONS: Record<string, string> = {
   has_age: "Somebody gave an age in the meantime, and it stays.",
   not_a_number: "The age has to be a number.",
   does_not_fit: "That does not fit here.",
+  not_as_outfit: "Put a comma between the pieces. There is room for 12, each with a name of up to 30 letters and only once, and for 30 outfits.",
+  not_as_starts: "A page has room for 12 lines of up to 120 letters. For clothes put a comma between the pieces: up to 12, each only once, with names of up to 30 letters.",
+  not_as_says: "Say “Few words”, “Usual” or “A lot”.",
+  not_as_speaks_up: "That goes from 0% to 100%.",
+  not_as_importance: "Say “Minor”, “Supporting”, “Standard”, “Important” or “Critical”.",
+  not_as_tags: "There is room for 100 tags, with a comma between them.",
 };
-function wordsFor(error: unknown): string {
+/** Why something was not saved. */
+export function wordsFor(error: unknown): string {
   if (error instanceof NotApplied) return REASONS[error.reason]!;
   if (error instanceof EngineError || error instanceof SavedError) {
     return REASONS[error.message] ?? whyNot(error.message);

@@ -1048,3 +1048,140 @@ fn whoever_was_there_too_hears_nothing_of_another_room_of_that_name() {
         assert!(without.iter().all(|one| one.at.is_some()), "{room}");
     }
 }
+
+#[test]
+fn a_room_outside_of_its_house_goes_along_once_the_story_was_there() {
+    let shared = |is_put: bool, was_there: bool| {
+        let mut question = question();
+        question.maps.clear();
+        question.pieces.clear();
+        question.say("The Lantern Inn, taproom", &[TOM, MARA], "Rain.");
+        let mut map = StoryMap::new(first_map(question.story), String::new().into());
+        let spot = |name: &str, x: u16| MapSpot {
+            place: loose(name),
+            at: MapPoint(x, 2_000),
+            floor: Uuid::nil(),
+        };
+        map.spots.push(spot("lantern inn", 1_000));
+        if is_put {
+            map.spots.push(spot("kitchen, lantern inn", 3_000));
+        }
+        question.maps.push(map);
+        let message = question.say("The Lantern Inn, kitchen", &[TOM, MARA], "Wind.");
+        if !was_there {
+            message.from = Speaker::Persona(TOM);
+        }
+        let question = question.hosted();
+        let sent = MapSent {
+            players: vec![TOM],
+            ..everything(&question, &[TOM])
+        };
+        text(&question.shared(&sent, SHARED))
+    };
+    assert_eq!(shared(true, false), shared(false, false));
+    assert_ne!(shared(true, true), shared(false, true));
+}
+
+#[test]
+fn making_room_does_not_tell_of_a_small_building_that_is_hidden() {
+    use inn_protocol::MapGround;
+    let mut question = question();
+    question.maps.clear();
+    question.say("Harbour", &[TOM, MARA], "Rain.");
+    let first = first_map(question.story);
+    let den = MapPlace::Piece(id(DEN));
+    let mut map = StoryMap::new(first, String::new().into());
+    map.spots.push(MapSpot {
+        place: den.clone(),
+        at: MapPoint(3_000, 3_000),
+        floor: Uuid::nil(),
+    });
+    let mut hut = ground(870, "", Uuid::nil(), Some(den));
+    hut.ground = Some(MapGround::Building);
+    let corners = [
+        (2_920, 2_920),
+        (3_080, 2_920),
+        (3_080, 3_080),
+        (2_920, 3_080),
+    ];
+    hut.points = corners.map(|(x, y)| MapPoint(x, y)).to_vec();
+    map.shapes.push(hut);
+    question.maps.push(map);
+    for _ in 0..40 {
+        let MapView { known, ways, .. } = question.view();
+        let seen = draw_to_change(
+            question.story,
+            question.settings.seed,
+            &question.maps,
+            &known,
+            &ways,
+        );
+        assert!(seen.maps[0].shapes.is_empty());
+        let steps = [MapStep::MakeRoom];
+        let changed = change(
+            question.story,
+            &question.settings,
+            &question.maps,
+            &seen,
+            first,
+            &steps,
+        );
+        assert_eq!(changed.refused, []);
+        // Once nothing gets smaller any more, no map has changed.
+        if let [map] = &changed.maps[..] {
+            assert!(map.check().is_ok());
+            question.maps = changed.maps;
+        }
+    }
+}
+
+#[test]
+fn making_room_leaves_a_hidden_floor_with_its_picture() {
+    use inn_protocol::MapFloor;
+    let mut question = question();
+    question.maps.clear();
+    question.say("Harbour", &[TOM, MARA], "Rain.");
+    let first = first_map(question.story);
+    let den = MapPlace::Piece(id(DEN));
+    let floor = |id: Uuid, picture: Option<Uuid>| MapFloor {
+        id,
+        name: String::new().into(),
+        picture,
+    };
+    let mut map = StoryMap::new(first, String::new().into());
+    let cellar = id(880);
+    map.floors = vec![floor(Uuid::nil(), None), floor(cellar, Some(id(881)))];
+    let at = MapPoint(3_000, 3_000);
+    map.spots.push(MapSpot {
+        place: MapPlace::Piece(id(HARBOUR)),
+        at,
+        floor: Uuid::nil(),
+    });
+    map.spots.push(MapSpot {
+        place: den.clone(),
+        at,
+        floor: cellar,
+    });
+    question.maps.push(map);
+    let room = |question: &MapQuestion| {
+        let MapView { known, ways, .. } = question.view();
+        let seed = question.settings.seed;
+        let seen = draw_to_change(question.story, seed, &question.maps, &known, &ways);
+        assert_eq!(seen.maps[0].floors.len(), 1);
+        let steps = [MapStep::MakeRoom];
+        let (settings, maps) = (&question.settings, &question.maps);
+        change(question.story, settings, maps, &seen, first, &steps)
+    };
+    let changed = room(&question);
+    assert_eq!(changed.refused, []);
+    let spot = |place: &MapPlace| {
+        let mut spots = changed.maps[0].spots.iter();
+        spots.find(|spot| spot.place == *place).unwrap().at
+    };
+    assert_eq!(spot(&den), at);
+    assert_eq!(spot(&MapPlace::Piece(id(HARBOUR))), MapPoint(2_762, 2_762));
+    // Where the picture shows, there is no way to make room.
+    question.maps[0].floors[0].picture = Some(id(882));
+    let refused = room(&question).refused;
+    assert_eq!(refused, [(0, MapRefusal::Impossible)]);
+}

@@ -395,6 +395,7 @@ pub fn shared_story(
         skip_dull: _,
         traits: _,
         moods: _,
+        clothes_left: _,
         colours: _,
         instructions: _,
         closing: _,
@@ -485,6 +486,9 @@ pub fn cast_of(
         drafted_from_private: _,
         drafted_from_outside: _,
         for_story: _,
+        left_empty: _,
+        // When it was made is for its owner alone.
+        made: _,
         // Not even that there are any.
         limits: _,
         wishes: _,
@@ -809,6 +813,9 @@ pub fn persona_to_send(piece: &Piece, picture: Option<Uuid>) -> PlayerPersona {
         drafted_from_private: _,
         drafted_from_outside: _,
         for_story: _,
+        left_empty: _,
+        // When it was made is for its owner alone.
+        made: _,
         // Not even that there are any.
         limits: _,
         wishes: _,
@@ -1214,6 +1221,7 @@ pub fn view_story(views: &Views) -> Result<ViewedStory, StoryProblem> {
         skip_dull: None,
         traits: None,
         moods: None,
+        clothes_left: Vec::new(),
         colours: None,
         adjusted: Vec::new(),
         personas,

@@ -302,6 +302,7 @@ pub(crate) fn scene_of(story: &SavedRoleplay) -> Scene {
         skip_dull: _,
         traits: _,
         moods: _,
+        clothes_left: _,
         colours: _,
         // It can show places that the receiver does not get.
         map: _,
@@ -348,6 +349,7 @@ pub(crate) fn scene_of(story: &SavedRoleplay) -> Scene {
         note: None,
         drafted_from_private: false,
         drafted_from_outside: false,
+        made: None,
     }
 }
 
@@ -724,6 +726,7 @@ fn copy_play(
         skip_dull: None,
         traits: None,
         moods: None,
+        clothes_left: Vec::new(),
         colours: None,
         narrator: scene.narrator.clone(),
         narrator_voice: VoiceSettings::default(),
@@ -973,6 +976,7 @@ mod tests {
             skip_dull: None,
             traits: None,
             moods: None,
+            clothes_left: Vec::new(),
             colours: Some(StoryColours {
                 room: 265,
                 light: 75,
@@ -1408,6 +1412,8 @@ mod tests {
             piece.drafted_from_private = true;
             piece.drafted_from_outside = true;
             piece.for_story = true;
+            piece.left_empty = vec![EmptyPart::Age];
+            piece.made = Some(77);
         }
         for (plain, marked) in [
             (make(&plain, all), make(&marked, all)),
@@ -1415,7 +1421,13 @@ mod tests {
         ] {
             let marked = serde_json::to_string(&marked).unwrap();
             assert_eq!(serde_json::to_string(&plain).unwrap(), marked);
-            for mark in ["drafted_from_private", "drafted_from_outside", "for_story"] {
+            for mark in [
+                "drafted_from_private",
+                "drafted_from_outside",
+                "for_story",
+                "left_empty",
+                "\"made\"",
+            ] {
                 assert!(!marked.contains(mark));
             }
         }

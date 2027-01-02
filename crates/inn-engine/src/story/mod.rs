@@ -143,6 +143,8 @@ pub(crate) mod testing {
             drafted_from_private: false,
             drafted_from_outside: false,
             for_story: false,
+            left_empty: Vec::new(),
+            made: None,
         }
     }
 

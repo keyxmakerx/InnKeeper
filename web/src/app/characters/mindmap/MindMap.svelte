@@ -11,7 +11,7 @@
   import Segments from "../../../ui/Segments.svelte";
   import { voiceClass } from "../../../ui/theme";
   import WayBack from "../../../ui/WayBack.svelte";
-  import type { Around } from "../others.svelte";
+  import { type Around, otherOf } from "../others.svelte";
   import TieFace from "../TieFace.svelte";
   import type { Bond } from "../ties";
   import { across, graphOf, type Line, linesOf, MOST_AROUND, type Node, RANK, saidBy } from "./graph";
@@ -56,9 +56,8 @@
     key === undefined ? undefined : (graph.nodes.get(key) ?? alone(key));
   /** Somebody to whom nobody belongs yet. */
   function alone(key: string): Node | undefined {
-    const [one] = graphOf({ ...around, pieces: around.pieces.filter(({ id }) => id === key).map((piece) => ({ ...piece, ties: [], links: [] })) }, looked).nodes.values();
     const piece = around.pieces.find(({ id }) => id === key);
-    return one ?? (piece && { key, id: key, name: piece.name, short: piece.name, line: piece.summary, sort: "people", accent: piece.accent ?? "gray", you: false, age: piece.age });
+    return piece && { ...otherOf(piece, around), key };
   }
 
   const tall = $derived(view === "all" ? tallFor(inAll.length, w, h) : tallAround(shownNear.length + (more ? 1 : 0), w, h));
@@ -426,7 +425,8 @@
     margin-top: 4px;
     padding: 1px 4px 2px;
     border-radius: var(--r-tag);
-    background: color-mix(in srgb, var(--bg) 86%, #0000);
+    /* No line shows through the words. */
+    background: var(--bg);
     line-height: 1.2;
   }
   .tag b,

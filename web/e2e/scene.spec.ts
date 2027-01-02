@@ -92,7 +92,7 @@ test("a scene that is gone says so", async ({ page }) => {
   await page.getByRole("radio", { name: "Scenes" }).check();
   await list(page, "Scenes").getByRole("button").first().click();
   await button(page, "Delete").click();
-  await button(page, "Delete for good").click();
+  await button(page, "Delete it").click();
   await expect(dialog(page)).toHaveCount(0);
   await page.goto(address);
   await expect(page.getByRole("heading", { level: 1 })).toContainText(/gone|not here|Nothing/i);

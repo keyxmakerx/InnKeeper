@@ -3,6 +3,7 @@ import { beforeAll, expect, test } from "vitest";
 import { newPiece } from "../../engine";
 import { firstMap } from "../../engine/map";
 import type { MapArea } from "../../engine/types/MapArea";
+import type { MapPlace } from "../../protocol/MapPlace";
 import type { OwnPiece } from "../../protocol/OwnPiece";
 import type { Piece } from "../../protocol/Piece";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
@@ -11,6 +12,7 @@ import type { Brush } from "../../ui/map";
 import { initSync } from "../../wasm/inn_wasm";
 import { storyRecords } from "../characters/story/testing";
 import { pretendData } from "../chat/testing";
+import type { Story } from "../chat/story.svelte";
 import { describeMap } from "./describe";
 import { MapDrafting } from "./drafting.svelte";
 import { MapPage } from "./page.svelte";
@@ -53,7 +55,7 @@ async function open(said = "Nothing much.", more: { place?: string; who?: string
     { id: message.id, collection: "message", parent: id, content: message },
     { id, collection: "chat", content: { ...story, newest: message.id } },
   ]);
-  const page = new MapPage(data, id);
+  const page = new MapPage<Story>(data, id);
   await page.open();
   const placeOf = (name: string) =>
     page.ground.spots.find(({ place }) => page.nameOf(place) === name)?.place;
@@ -266,7 +268,7 @@ async function parted(secret: boolean, after = 1) {
   const { data, store } = pretendData();
   const { records, story, self, other } = await partedRecords(secret, after);
   await store.saveAll(records);
-  const page = new MapPage(data, story);
+  const page = new MapPage<Story>(data, story);
   await page.open();
   const named = (name: string) =>
     page.ground.spots.find(({ place }) => page.nameOf(place) === name)!.place;
@@ -506,7 +508,7 @@ test("who walked to one of two places that are the same stands at the other", as
     ...records,
     { id: ridge.id, collection: "lore", parent: book, content: ridge },
   ]);
-  const page = new MapPage(data, story);
+  const page = new MapPage<Story>(data, story);
   await page.open();
   const named = (name: string) =>
     page.ground.spots.find(({ place }) => page.nameOf(place) === name)!;
@@ -569,7 +571,7 @@ test("what shows beyond the persona's knowledge never gets to the assistant", as
   };
   const { data, store } = pretendData();
   await store.saveAll(records);
-  const page = new MapPage(data, story);
+  const page = new MapPage<Story>(data, story);
   await page.open();
   const drafting = new MapDrafting(page);
   const told = drafting.tell();
@@ -686,4 +688,83 @@ test("a picture under a house that nobody has changed does not store the id that
   // Its rooms are still there.
   expect(placed()).toEqual(["Taproom"]);
   expect(page.under).toBe(picture);
+});
+
+test("a place goes into a building with its rooms, and out of it, and Undo takes it back", async () => {
+  const { page } = await open();
+  page.begin();
+  const outside = page.ground.map;
+  const [school, dorms] = ["loose:school", "loose:dorms"] as const;
+  const at = (x: number, y: number) => ({ exactly: [x, y] as [number, number] });
+  const { floor } = page;
+  const build = (place: MapPlace, x: number) =>
+    page.take([{ ground: { id: crypto.randomUUID(), ground: "building", size: "usual", place, at: at(x, 3300), floor } }]);
+  expect([build(school, 900), build(dorms, 3100)]).toEqual([true, true]);
+  page.makeMap(dorms);
+  page.addRooms(2);
+  page.visit(outside);
+
+  // The school has no map yet, and gets one with it.
+  expect(page.carry(dorms, { inside: school })).toBe(true);
+  expect(page.ground.inside).toBe(school);
+  expect(page.picked).toEqual({ place: dorms });
+  expect(page.ground.shapes.find(({ belongs }) => belongs === dorms)?.ground).toBe("room");
+  expect(page.mapIn(dorms)?.spots).toHaveLength(2);
+  expect(page.maps.ground(outside).spots.map(({ place }) => place)).not.toContain(dorms);
+  expect(page.trail.map(({ name }) => name).slice(1)).toEqual(["School"]);
+
+  // Out again it stands beside the school, as a building.
+  expect(page.carry(dorms, { map: outside })).toBe(true);
+  expect(page.ground.map).toBe(outside);
+  expect(page.ground.shapes.find(({ belongs }) => belongs === dorms)?.ground).toBe("building");
+  expect(page.mapIn(dorms)?.spots).toHaveLength(2);
+  page.undo();
+  page.undo();
+  expect(page.maps.ground(outside).spots.map(({ place }) => place)).toContain(dorms);
+  expect(page.mapIn(school)).toBeUndefined();
+});
+
+test("a room leaves a house that the app laid out by itself", async () => {
+  const { page, placeOf } = await open("Rain.", { place: "The Copper Kettle, taproom" });
+  page.visit(page.mapIn(page.here!)!.map);
+  const [house, room] = [page.ground.inside!, page.ground.spots[0]!.place];
+  const outside = page.maps.first;
+  page.begin();
+  const done = page.carry(room, { map: outside });
+  expect(done).toBe(true);
+  expect(page.problem).toBeUndefined();
+  expect(page.ground.spots.map(({ place }) => place)).toEqual(expect.arrayContaining([house, room]));
+  page.undo();
+  expect(page.mapIn(house)?.spots.map(({ place }) => place)).toEqual([room]);
+  expect(placeOf("The Lantern Inn")).toBeDefined();
+});
+
+test("at the edge of the map it offers more room, and on a building to go inside", async () => {
+  const { page, placeOf } = await open();
+  page.begin();
+  const { floor } = page;
+  const [school, inn] = ["loose:school", placeOf("The Lantern Inn")!] as const;
+  page.take([{ ground: { id: crypto.randomUUID(), ground: "building", size: "large", place: school, at: { exactly: [3000, 3000] }, floor } }]);
+  expect(page.offer).toBeUndefined();
+  page.move({ place: inn }, [500, 500]);
+  expect(page.offer).toBeUndefined();
+
+  page.move({ place: inn }, [3000, 3000]);
+  expect(page.offer).toMatchObject({ text: "The Lantern Inn stands beside School.", label: "Put it inside" });
+  page.offer!.take();
+  expect(page.ground.inside).toBe(school);
+  expect(page.offer).toBeUndefined();
+  page.undo();
+  page.visit(page.maps.first);
+
+  // The middle of it is still on the map, and its walls are not.
+  page.move({ place: school }, [4000, 3000]);
+  expect(page.offer).toMatchObject({ label: "Make room" });
+  const reach = () => Math.max(...page.ground.shapes.find(({ belongs }) => belongs === school)!.edges.flat().map(([x]) => x));
+  expect(reach()).toBeLessThanOrEqual(4095);
+  page.offer!.take();
+  expect(page.problem).toBeUndefined();
+  expect(reach()).toBeLessThan(3700);
+  for (let time = 0; !page.problem && time < 20; time++) page.makeRoom();
+  expect(page.problem).toContain("as large as it can be");
 });

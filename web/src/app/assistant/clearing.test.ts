@@ -4,8 +4,9 @@ import { openScene } from "../../engine";
 import { openRoleplay } from "../../engine/saved";
 import type { Book } from "../../protocol/Book";
 import type { Piece } from "../../protocol/Piece";
+import type { Scene } from "../../protocol/Scene";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
-import { clear } from "../characters/clearing";
+import { clear, planner } from "../characters/clearing";
 import { newPersona } from "../characters/personas";
 import { emptyBook } from "../characters/records";
 import { besideCast } from "../chat/begin";
@@ -328,7 +329,7 @@ test("a persona says what goes with it, and a story counts its messages", async 
   store.put("persona", { ...newPersona("Robin", "Wet boots."), id, limits: [{ id: crypto.randomUUID(), text: "No storms.", firmness: "never" }], wishes: [wish] } as unknown as Piece);
   const shown = (await card("Delete all of Robin", "robin"))!;
   expect(shown.rows.find((one) => one.id === id)?.uses).toEqual(["the story “Robin's Harbour”"]);
-  expect(shown.rows.find((one) => one.id === id)?.loses).toBe("Its limits stay in that story, and its secret wishes are deleted.");
+  expect(shown.rows.find((one) => one.id === id)?.loses).toBe("Its limits stay in that story, and its secret wishes go with it.");
   expect(shown.rows.find(({ id }) => id === saved.id)).toMatchObject({ what: "story", size: "0 messages" });
 });
 
@@ -510,4 +511,108 @@ test("the app keeps who is named as an exception, also if the AI says nothing of
     expect(shown!.along, words).toEqual([]);
   }
   expect((await group("Delete everything, Vera too", { kind: "everything" }))!.stays).toEqual([]);
+});
+
+test("two scenes with one name are told apart, and the one that stays is named", async () => {
+  const vera = somebody("Vera");
+  const tom = somebody("Tom");
+  const older = scene("The Quay", [vera]);
+  const newer = scene("The Quay", [vera, tom]);
+  ai.moves = [{ search: { words: "quay" } }, "Found."];
+  await talk.send("Delete my old quay");
+  const found = JSON.stringify(ai.results);
+  expect(found).toContain('with":["Vera"]');
+  expect(found).toContain('with":["Vera","Tom"]');
+
+  ai.moves = [{ clear_out: { refs: [refs()[0]] } }, "Look at the card."];
+  await talk.send("Delete the old one");
+  const card = answerOf(talk).clearings[0]!;
+  expect(card.rows.map(({ whom, unsure }) => [whom, unsure])).toEqual([["with Vera", true], ["with Vera and Tom", true]]);
+  expect(card.along).toEqual([]);
+  expect((await card.toLookThrough())!.every(({ unsure }) => unsure)).toBe(true);
+  const going = [{ id: older.id, name: older.name, what: "scene" as const }, { id: vera.id, name: "Vera", what: "character" as const }];
+  const look = await planner(store.data, going);
+  expect(look.tellApart(older.id, going)).toEqual({ whom: "with Vera", twins: "Another scene with this name stays, with Vera and Tom." });
+  expect(look.tellApart(older.id, [...going, { id: newer.id, name: "", what: "scene" }]).twins).toBe("");
+  expect(look.usersOf(vera.id, going)).toEqual(["the scene “The Quay” (with Vera and Tom)"]);
+});
+
+test("the AI hears who is in a scene only while something is to be deleted, and of nobody it may not know", async () => {
+  const vera = somebody("Vera");
+  const secret = somebody("Mole", { spoiler: true });
+  scene("The Quay", [vera, secret]);
+  scene("The Quay by day", [vera]);
+  ai.moves = [{ search: { words: "quay" } }, "Found."];
+  await talk.send("Find the quay");
+  expect(JSON.stringify(ai.results)).not.toContain('"with"');
+  ai.moves = [{ search: { words: "quay" } }, "Found."];
+  await talk.send("Delete the quay");
+  expect(JSON.stringify(ai.results)).toContain('"with":["Vera"]');
+  expect(JSON.stringify([ai.results, ai.sent])).not.toContain("Mole");
+});
+
+test("the AI hears when a scene was made only while something is to be deleted, and the card says it", async () => {
+  const vera = somebody("Vera");
+  for (const made of [new Date(2026, 0, 2, 9, 5), new Date(2026, 5, 7, 18, 0)]) {
+    const one = scene("The Quay", [vera]);
+    const dated: Scene = { ...one, made: made.getTime() };
+    store.put("scene", dated);
+  }
+  ai.moves = [{ search: { words: "quay" } }, "Found."];
+  await talk.send("Find the quay");
+  expect(JSON.stringify([ai.results, ai.sent])).not.toContain('"made"');
+  ai.moves = [{ search: { words: "quay" } }, "Found."];
+  await talk.send("Delete my old scene The Quay");
+  expect(JSON.stringify(ai.results)).toContain('"made":"2026-01-02 09:05"');
+  ai.moves = [{ clear_out: { refs: ["scene-1"] } }, "Look."];
+  await talk.send("Delete the old one");
+  const { rows } = answerOf(talk).clearings[0]!;
+  expect(rows.map(({ whom }) => whom).sort()).toEqual(["with Vera, made on 2 January 2026 at 09:05", "with Vera, made on 7 June 2026 at 18:00"]);
+});
+
+test("nothing starts ticked that could be mistaken for another", async () => {
+  const [vera, tom] = [somebody("Vera"), somebody("Tom")];
+  scene("The Quay", [vera]);
+  scene("The Quay", [vera, tom]);
+  scene("The Mill", [tom]);
+  /** What the AI names, and which of it starts with a tick. */
+  const ticked = async (words: string, ...wanted: string[]) => {
+    talk.startOver();
+    ai.moves = [{ search: { words: "quay mill vera tom" } }, "Found."];
+    await talk.send("What do I have?");
+    const all = (JSON.parse(JSON.stringify(ai.results[0])) as { found: { ref: string; name: string }[] }).found;
+    ai.moves = [{ clear_out: { refs: all.flatMap(({ ref, name }) => (wanted.includes(name) ? [ref] : [])) } }, "Look."];
+    await talk.send(words);
+    return answerOf(talk).clearings[0]!.rows.flatMap(({ name, unsure }) => (unsure ? [] : [name]));
+  };
+  expect(await ticked("Delete my old scene The Quay", "The Quay")).toEqual([]);
+  expect(await ticked("I have two scenes called The Quay. Delete the old one", "The Quay")).toEqual([]);
+  expect(await ticked("Delete Tom and the scene that belongs to him", "Tom", "The Quay", "The Mill")).toEqual(["Tom"]);
+  expect(await ticked("Delete Vera", "Vera", "The Mill")).toEqual(["Vera"]);
+  expect(await ticked("Delete both scenes called The Quay", "The Quay")).toEqual(["The Quay", "The Quay"]);
+  expect(await ticked("Delete Tom and The Mill", "Tom", "The Mill")).toEqual(["The Mill", "Tom"]);
+
+  // An AI that makes a group of it.
+  for (const [words, many] of [["Delete my new scene", 0], ["Delete all my scenes", 3]] as const) {
+    talk.startOver();
+    ai.moves = [{ clear_out: { group: { kind: "scene" } } }, "Look."];
+    await talk.send(words);
+    const { rows } = answerOf(talk).clearings[0]!;
+    expect(rows).toHaveLength(3);
+    expect(rows.filter(({ unsure }) => !unsure), words).toHaveLength(many);
+  }
+});
+
+test("somebody hidden is not named beside a scene, on the card and in the list", async () => {
+  const vera = somebody("Vera");
+  const strangler = somebody("The Strangler", { spoiler: true });
+  const [one] = [scene("Fog", [vera, strangler]), scene("Fog", [vera])];
+  ai.moves = [{ search: { words: "fog" } }, "Found."];
+  await talk.send("Find Fog");
+  expect(talk.whoIn(answerOf(talk).found.find(({ thing }) => thing.id === one.id)!.thing)).toBe("with Vera and somebody hidden");
+  ai.moves = [{ clear_out: { refs: ["scene-1"] } }, "Look."];
+  await talk.send("Delete my old scene Fog");
+  const [shown] = answerOf(talk).clearings;
+  expect(shown!.rows.map(({ whom }) => whom).sort()).toEqual(["with Vera", "with Vera and somebody hidden"]);
+  expect(JSON.stringify(shown!.rows.map(({ line, size, uses }) => [line, size, uses]))).not.toContain("Strangler");
 });

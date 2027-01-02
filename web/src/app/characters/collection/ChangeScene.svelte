@@ -6,6 +6,7 @@
   import "../../../ui/control.css";
   import Empty from "../../../ui/Empty.svelte";
   import Field from "../../../ui/Field.svelte";
+  import Notice from "../../../ui/Notice.svelte";
   import Icon from "../../../ui/Icon.svelte";
   import PagePart from "../../../ui/PagePart.svelte";
   import PieceList, { type PieceLine } from "../../../ui/PieceList.svelte";
@@ -311,6 +312,13 @@
         <Button small onclick={() => (bringing = true)}>From your collection</Button>
         {#if people.length}<Button small icon="branch" href={address.mindmap(scene.id)}>Mind map</Button>{/if}
       {/snippet}
+      {#if page.empty.length}
+        {const many = $derived(page.empty.length)}
+        <Notice look="warning" title={many === 1 ? "Somebody in this scene was deleted" : `${many} people in this scene were deleted`}>
+          {many === 1 ? "Their place is" : "Their places are"} empty. Nobody else changes if you take {many === 1 ? "it" : "them"} out.
+          <div><Button small onclick={() => page.clearEmpty()}>Take {many === 1 ? "the empty place" : "the empty places"} out</Button></div>
+        </Notice>
+      {/if}
       {#if people.length === 0}
         <Empty
           icon="people"
@@ -344,7 +352,11 @@
       {surprises}
       onadd={add}
       onperson={(name, kind) => (open = page.addPerson(name, kind))}
-    />
+    >
+      {#snippet first()}
+        {#if screens.map}<Button small icon="place" href={address.sceneMap(id)}>Map</Button>{/if}
+      {/snippet}
+    </LoreParts>
     <PagePart id="narrator" title="Narrator">
       {#snippet action()}{@render back("narrator", "the narrator")}{/snippet}
       <NarratorPart

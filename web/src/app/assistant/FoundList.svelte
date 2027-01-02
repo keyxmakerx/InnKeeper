@@ -12,6 +12,10 @@
   const told = $derived(found.filter(({ keptBack }) => !keptBack));
   const back = $derived(found.filter(({ keptBack }) => keptBack));
 
+  /** Two scenes can have one name. Then the row says who is in each. */
+  const whoIn = (thing: Found["thing"]) =>
+    thing.collection === "scene" && found.some(({ thing: one }) => one.id !== thing.id && one.collection === "scene" && one.name === thing.name) ? talk.whoIn(thing) : "";
+
   $effect(() => {
     for (const { thing } of found) pictures.want(thing.content.picture);
   });
@@ -22,7 +26,7 @@
   {const isCovered = $derived(talk.drafts.isCovered(thing))}
   <FoundRow
     {name}
-    kind={talk.kindOf(thing)}
+    kind={[talk.kindOf(thing), whoIn(thing)].filter(Boolean).join(" ")}
     line={isCovered ? "Covered, to be found out by playing." : thing.content.summary}
     href={talk.placeOf(thing)}
     src={isCovered ? undefined : pictures.get(thing.content.picture)}

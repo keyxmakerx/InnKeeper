@@ -361,6 +361,7 @@ fn suggest(
     });
     piece.picture = None;
     piece.for_story = false;
+    piece.left_empty = Vec::new();
     piece.drafted_from_private = true;
 
     let steps: Vec<BranchStep> = story.branch.iter().map(step).collect();
@@ -441,6 +442,7 @@ pub fn take_what_stays(
     piece.sections.push(added.clone());
     piece.picture = None;
     piece.for_story = false;
+    piece.left_empty = Vec::new();
     piece.wishes = Vec::new();
     piece.limits = Vec::new();
     piece.drafted_from_private = true;

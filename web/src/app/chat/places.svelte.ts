@@ -13,6 +13,7 @@ import { type MapOthers, MapPage } from "../map/page.svelte";
 import { isOn } from "../map/people";
 import type { StoryMemory } from "../memory/memory.svelte";
 import { backWhere, goneFrom, groupOf, groupThatHeard, isHeardIn, isPersona, isPlayers, moved, type Moves, peopleIn, unmoved, withArrival, without, withIn } from "./groups";
+import { calledFor } from "./happens";
 import type { StoryLedger } from "./ledger.svelte";
 import { stampFor } from "./stamps";
 import { speakerId, type Story } from "./story.svelte";
@@ -466,6 +467,33 @@ export class StoryPlaces {
     if (hasMoved || isElsewhere) await this.meet(message, group, who);
   }
 
+  /** Lets those in to whom the user speaks in this message, if they are close by. Call it
+   * before anybody answers it. */
+  async callIn(message: SavedMessage): Promise<void> {
+    const { story } = this;
+    const { saved } = story;
+    if (!saved || message.out_of_character || story.branch.at(-1)?.id !== message.id) return;
+    const isClose = (who: string) => saved.cast.some(({ piece, place }) => piece === who && place === "nearby");
+    const called = calledFor(story)
+      .filter(({ id, isSpokenTo }) => isSpokenTo && isClose(id) && !this.keptOut.has(id))
+      .map(({ id }) => id);
+    const near = called.filter((who) => this.isKnownNear(who));
+    if (near.length > 0) await this.comeIn(message, null, near, near);
+  }
+
+  /** Whether they can hear the persona, as far as the persona knows. Without a map it is
+   * enough that they are close by. */
+  private isKnownNear(who: string): boolean {
+    const question = this.on ? this.map.question() : undefined;
+    if (!question) return true;
+    const { people } = storyMap({ ...question, settings: { ...question.settings, everyone: false } });
+    const at = (one: string) => people.find(({ id }) => id === one)?.at;
+    const [here, there] = [at(question.persona), at(who)];
+    // Where the map knows no place for the persona it says nothing about who is near.
+    if (!here) return true;
+    return !!there && (here === there || this.lies(here, there) || this.lies(there, here));
+  }
+
   /** `back` are those of them who were there all along, and have heard this message. */
   private async comeIn(message: SavedMessage, group: string | null, came: string[], back: string[]): Promise<void> {
     if (this.options.isShared()) {
@@ -521,6 +549,8 @@ export class StoryPlaces {
     const { story } = this;
     const { saved, branch } = story;
     if (!this.on || !saved) return;
+    const way = branch.flatMap(({ ledger }) => ledger.changes).findLast(({ whose, line }) => whose === saved.playing && line === "heading")?.now;
+    const own = groupOf(saved, saved.playing);
     const leaving = headings.flatMap(({ message, who, to, secret }) => {
       const at = branch.findIndex(({ id }) => id === message);
       // Somebody who has said something since is still here.
@@ -528,6 +558,11 @@ export class StoryPlaces {
       const group = groupOf(saved, who);
       if (!isGone || isPersona(saved, who) || !peopleIn(saved, group).includes(who)) return [];
       if (isSameName(to, story.stampIn(group)?.place ?? "")) return [];
+      // They walk along with whom the user plays.
+      if (group === own && typeof way === "string" && isSameName(to, way)) return [];
+      // By the last list of those who are here they have not left yet.
+      const list = this.missing.get(group);
+      if (list && !list.who.includes(who) && branch.findIndex(({ id }) => id === list.message) >= at) return [];
       // Where to is told only if whom the user plays was there to hear it.
       const { present } = branch[at]!;
       const heard = present === "unknown" || present.known.includes(saved.playing);

@@ -27,8 +27,10 @@ use super::room::{Aim, Area, Floor, New, built, exact, is_inside, point, walls_o
 use super::rooms::renamed;
 use crate::private_debug;
 
+mod carry;
 mod sow;
 
+pub use carry::MapCarry;
 pub use sow::{MapApart, MapArea};
 
 /// Something on a map that can be picked.
@@ -295,6 +297,12 @@ pub enum MapStep {
     /// Of the places that the steps before added or named: an AI thought of them, not
     /// the user. A name from the user takes that off again.
     Suggested(Vec<MapPlace>),
+    /// These places stay without a description, or no longer. Only for a place that is
+    /// nothing but a name.
+    LeaveEmpty {
+        places: Vec<MapPlace>,
+        empty: bool,
+    },
     /// Of the map itself.
     Map {
         name: Option<String>,
@@ -324,6 +332,13 @@ pub enum MapStep {
         id: Uuid,
         name: String,
     },
+    /// The steps after this one are for that map. If it is not there, they are left out up
+    /// to the next one of these.
+    Go(Uuid),
+    /// To another map, such as into a building or out of it.
+    Carry(MapCarry),
+    /// Everything gets smaller and closer to the middle, so that there is room around it.
+    MakeRoom,
 }
 
 /// Why a step was left out. The others were done all the same.
@@ -377,12 +392,20 @@ pub fn change(
     let mut refused = Vec::new();
     for (number, step) in steps.iter().enumerate() {
         let before = desk.clone();
-        let done = desk.take(step).and_then(|()| desk.check());
+        let is_going = matches!(step, MapStep::Go(_));
+        let done = match desk.is_lost && !is_going {
+            true => Err(MapRefusal::Unknown),
+            false => desk.take(step).and_then(|()| desk.check()),
+        };
         if let Err(refusal) = done {
             desk = before;
             refused.push((number as u32, refusal));
         }
+        if is_going {
+            desk.is_lost = done.is_err();
+        }
     }
+    desk.forget_gone();
     // A house that was laid out by itself stays unstored until it is changed.
     let laid_out = seen.houses.iter().filter(|house| house.id != map);
     let was: HashMap<Uuid, &StoryMap> = maps
@@ -413,7 +436,10 @@ pub fn change(
 
 /// The maps while they are being changed.
 #[derive(Clone)]
-struct Desk {
+struct Desk<'a> {
+    seen: &'a Atlas,
+    /// The map that the steps are for is not there.
+    is_lost: bool,
     settings: MapSettings,
     maps: BTreeMap<Uuid, StoryMap>,
     first: Uuid,
@@ -430,16 +456,18 @@ struct Desk {
     ways: Vec<(MapPlace, MapPlace, Vec<MapPoint>)>,
 }
 
-impl Desk {
+impl<'a> Desk<'a> {
     fn new(
         story: Uuid,
         settings: &MapSettings,
         maps: &[StoryMap],
-        seen: &Atlas,
+        seen: &'a Atlas,
         map: Uuid,
     ) -> Self {
         let first = first_map(story);
         let mut desk = Self {
+            seen,
+            is_lost: false,
             settings: settings.clone(),
             maps: maps
                 .iter()
@@ -582,6 +610,14 @@ impl Desk {
                 let stroke = self.cells(area, *floor)?;
                 if paint.wipe {
                     return self.wipe(paint, &stroke, *floor);
+                }
+                let mut stroke = stroke;
+                if let MapArea::Around(item) = area {
+                    self.keep_off_others(&mut stroke, item, *floor)?;
+                    // No hole under the place itself.
+                    if matches!(item, MapItem::Place(_)) {
+                        stroke.add(&self.covered(&self.visible()?, item, *floor)?);
+                    }
                 }
                 let from = match area {
                     MapArea::Stroke { points, .. } => points.first().copied(),
@@ -768,6 +804,7 @@ impl Desk {
             MapStep::CopyFloor { floor, id } => self.copy_floor(*floor, *id),
             MapStep::TakeOffFloor { floor } => self.take_off_floor(*floor),
             MapStep::Suggested(places) => self.suggest(places),
+            MapStep::LeaveEmpty { places, empty } => self.leave_empty(places, *empty),
             MapStep::Map {
                 name,
                 distance,
@@ -819,7 +856,30 @@ impl Desk {
             }
             MapStep::MapOf { place, id, name } => self.map_of(place, *id, name),
             MapStep::Around { place, id, name } => self.around(place, *id, name),
+            MapStep::Go(map) => self.go(*map),
+            MapStep::Carry(carry) => self.carry(carry),
+            MapStep::MakeRoom => self.make_room(),
         }
+    }
+
+    /// Ground around one thing does not go under the places beside it.
+    fn keep_off_others(&self, ground: &mut Cells, item: &MapItem, floor: Uuid) -> Done {
+        let map = self.visible()?;
+        let on = map.floor(floor);
+        for spot in map.spots.iter().filter(|spot| map.floor(spot.floor) == on) {
+            let place = MapItem::Place(spot.place.clone());
+            let walls = walls_of(&map, &spot.place).map(|walls| MapItem::Shape(walls.id));
+            let (area, _) = self.area(&map, &place)?;
+            let (own, _) = self.area(&map, item)?;
+            // Nor out of a building that it is in.
+            if place == *item || walls.as_ref() == Some(item) || area.holds(own.middle()) {
+                continue;
+            }
+            let mut under = Cells::new();
+            under.each(|_, _, at| area.wider(40).holds(at));
+            ground.wipe(&under);
+        }
+        Ok(())
     }
 
     /// Whether the person who changes the map sees this.
@@ -990,6 +1050,40 @@ impl Desk {
         checked(map)
     }
 
+    fn leave_empty(&mut self, places: &[MapPlace], empty: bool) -> Done {
+        for place in places {
+            self.knows(place)?;
+            if matches!(place, MapPlace::Piece(_)) {
+                return Err(MapRefusal::Impossible);
+            }
+        }
+        let first = self.first;
+        let map = self.maps.entry(first).or_insert_with(|| blank(first, ""));
+        map.plain_left.retain(|one| !places.contains(one));
+        if empty {
+            map.plain_left.extend(places.iter().cloned());
+        }
+        checked(map)
+    }
+
+    /// A name that the story took back does not stay in the list either.
+    fn forget_gone(&mut self) {
+        let Some(mut left) = self
+            .maps
+            .get_mut(&self.first)
+            .map(|map| take(&mut map.plain_left))
+        else {
+            return;
+        };
+        left.retain(|place| {
+            let mut maps = self.maps.values();
+            self.known.contains_key(place) || maps.any(|map| map.thought_of.contains(place))
+        });
+        if let Some(map) = self.maps.get_mut(&self.first) {
+            map.plain_left = left;
+        }
+    }
+
     /// The map on which a place lies, or the outer one of the places that it is in.
     fn map_with(&self, place: &MapPlace) -> Option<Uuid> {
         let mut place = place;
@@ -1067,6 +1161,12 @@ impl Desk {
             }
             // Under another name it counts by who thought of that one.
             map.suggested.retain(|one| one != place);
+            match now {
+                MapPlace::Loose(_) if !map.plain_left.contains(now) => {
+                    map.plain_left.iter_mut().for_each(swap);
+                }
+                _ => map.plain_left.retain(|one| one != place),
+            }
             for one in &mut map.within {
                 swap(&mut one.place);
                 swap(&mut one.inside);
@@ -1160,11 +1260,7 @@ impl Desk {
                 };
                 floor.find_for_room(wide, high, aim)
             }
-            _ => Area::around(
-                self.find(New::Ground(ground), (wide, high), at, floor, &own)?,
-                wide,
-                high,
-            ),
+            _ => self.free_ground(ground, (wide, high), at, floor, &own)?,
         };
         if ground == MapGround::Wall {
             let middle = i32::from(area.middle().1);
@@ -1184,6 +1280,42 @@ impl Desk {
         self.shown.insert(id);
         let in_room = self.is_room(at).then(|| area.middle());
         self.lay(shape, in_room)
+    }
+
+    /// Room for a piece of ground or a building. It is smaller rather than on something
+    /// else.
+    fn free_ground(
+        &self,
+        ground: MapGround,
+        (wide, high): (i32, i32),
+        at: &MapWhere,
+        floor: Uuid,
+        own: &[MapItem],
+    ) -> Result<Area, MapRefusal> {
+        let new = New::Ground(ground);
+        if matches!(at, MapWhere::In(_)) || ground == MapGround::Wall {
+            let middle = self.find(new, (wide, high), at, floor, own)?;
+            return Ok(Area::around(middle, wide, high));
+        }
+        let map = self.visible()?;
+        let aim = self.aim(&map, at)?;
+        let on = Floor {
+            map: &map,
+            id: self.floor(floor)?,
+            without: own,
+        };
+        let least = if built(Some(ground)) { 3 } else { 1 };
+        let aims = std::iter::once(aim).chain(aim.near());
+        let free = aims.flat_map(|aim| (least..=4).rev().map(move |part| (aim, part)));
+        let mut free = free.filter_map(|(aim, part)| {
+            let (wide, high) = (wide * part / 4, high * part / 4);
+            Some(Area::around(
+                on.find_free(new, wide, high, aim)?,
+                wide,
+                high,
+            ))
+        });
+        free.next().ok_or(MapRefusal::Full)
     }
 
     fn lay_room(
@@ -1405,7 +1537,11 @@ impl Desk {
                 id: floor,
                 without: &moved,
             };
-            if is_room { floor.snap(area) } else { area }
+            let area = if is_room { floor.snap(area) } else { area };
+            match to {
+                MapWhere::Exactly(_) => floor.beside_others(new, area),
+                _ => area,
+            }
         };
         let by = (there.left - area.left, there.top - area.top);
         let shift = |at: MapPoint| point(i32::from(at.0) + by.0, i32::from(at.1) + by.1);
@@ -1580,6 +1716,7 @@ impl Desk {
             map.ways
                 .retain(|way| way.from != *place && way.to != *place);
             map.called.retain(|one| one.place != *place);
+            map.plain_left.retain(|one| one != place);
             map.shapes.retain(|one| one.belongs != belongs);
             map.things.retain(|one| one.belongs != belongs);
             map.stairs.retain(|one| one.belongs != belongs);

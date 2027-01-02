@@ -6,16 +6,18 @@ import type { Story } from "../chat/story.svelte";
 import { playInn } from "../chat/testing";
 import { uncovered } from "../chat/uncovered.svelte";
 import { loadVault } from "../data/testing";
-import { splitGroup } from "../../engine";
+import { openScene, splitGroup } from "../../engine";
+import { besideCast } from "../chat/begin";
 import { StoryLedger } from "../chat/ledger.svelte";
 import { MemoryPage } from "../memory/view";
 import { StoryMemory, WITHOUT_AI } from "../memory/memory.svelte";
 import type { Screen } from "../shell/address";
 import type { Draft } from "./drafts.svelte";
+import { onMap } from "./onmap.svelte";
 import { opener } from "./opener.svelte";
 import { PretendAi } from "./pretendAi";
 import { Talk } from "./talk.svelte";
-import { answerOf, modelsOf } from "./testing";
+import { answerOf, modelsOf, person, WHOLE } from "./testing";
 
 loadVault();
 
@@ -209,6 +211,20 @@ test("a search on the page of a story does not find who is hidden there", async 
   const { told, shown } = await search();
   expect(shown).not.toContain(marta);
   expect(told).not.toContain("Marta");
+});
+
+test("a draft of somebody who is hidden since is answered alike, whatever stands there", async () => {
+  const { story, marta } = await innOpenAt();
+  ai.moves = [{ read: { ref: "character-2" } }, { draft: { ref: "character-2", line: "Knows every boot." } }, "Here."];
+  await talk.send("Change her line");
+  await story.changeHere(marta, (now) => ({ ...now, spoiler: true, sections: now.sections.map((one) => ({ ...one, text: `HERS ALONE ${one.text}` })) }));
+  const change = async (title: string) => {
+    ai.moves = [{ draft: { ref: "character-2", sections: [{ title, text: "Sings." }] } }, "Here."];
+    await talk.send("Once more");
+    return ai.asked.at(-1)!.messages.findLast(({ role }) => role === "tool")!.content;
+  };
+  expect(await change("Profile")).toBe(await change("Habits"));
+  expect(ai.sent).not.toContain("HERS ALONE");
 });
 
 test("the AI cannot tell from a cast who is open on the page", async () => {
@@ -729,4 +745,79 @@ test("what a careful conversation puts into the Ledger marks the story, and a sw
   await talk.drafts.keep(draft!, draft!.fields[0]!.id);
   expect(draft!.problem).toBe("");
   expect((store.items.get(story.id) as unknown as { content: object }).content).toMatchObject({ drafted_from_outside: true });
+});
+
+const toolsOf = (nth: number) => (ai.asked[nth]!.tools as { function: { name: string } }[]).map((one) => one.function.name);
+
+test("a wish for the map that means the story takes along what was played, and nothing covered", async () => {
+  const { story } = await inn();
+  onMap.map = { of: story.id, canChange: true, unsure: false, tell: () => "", tellPlaces: () => "", written: () => [], undescribed: () => [], leavePlain: async () => false, propose: () => ({ shown: 1, problems: [] }) };
+  try {
+    ai.moves = ["MOVE nothing"];
+    await talk.askMap("Put a well behind the inn");
+    expect(ai.sent).not.toContain("muddy boots");
+    ai.moves = ["MOVE nothing"];
+    await talk.askMap("Draw the barn as in the story");
+    expect(ai.sent).toContain("muddy boots");
+    expect(ai.sent).not.toContain("BURIES");
+  } finally {
+    onMap.map = undefined;
+  }
+});
+
+test("somebody new can come from the open story, so the AI may read that and nothing else", async () => {
+  const { data } = await inn();
+  const other = person("Quenby");
+  await data.save({ id: other.id, collection: "character", content: other });
+  ai.moves = [
+    { read: { ref: "story-1" }, "read#2": { ref: "character-9" }, search: { words: "" } },
+    { draft: { kind: "character", ...WHOLE, name: "Hob" } },
+    "He is on the card.",
+  ];
+  await talk.send("Make a character for the ferryman we met last night");
+  expect(toolsOf(0)).toContain("read");
+  expect(toolsOf(0)).not.toContain("search");
+  expect(ai.sent).toContain("read the story first");
+  expect(ai.sent).toContain("muddy boots");
+  expect(ai.sent).not.toMatch(/Quenby|BURIES/);
+  expect(talk.question).toBeNull();
+  expect(talk.drafts.all.map(({ title }) => title)).toEqual(["Hob"]);
+});
+
+test("away from a story, somebody new is written without a look at anything", async () => {
+  await inn(() => ({ name: "start" }));
+  ai.moves = [{ draft: { kind: "character", ...WHOLE, name: "Hob" } }, "Done."];
+  await talk.send("Make a character for the ferryman we met last night");
+  expect(toolsOf(0)).toContain("draft");
+  expect(toolsOf(0)).not.toContain("read");
+  expect(ai.sent).not.toContain("read the story first");
+});
+
+test("a scene that may be deleted names nobody who is hidden in the open story, and nobody the question left out", async () => {
+  const { story, marta, osric, data } = await inn();
+  await story.changeHere(marta, (now) => ({ ...now, spoiler: true }));
+  const cast = [marta, osric].map((piece) => ({ piece, importance: null, group: null }));
+  const quay = { ...openScene({ id: crypto.randomUUID(), name: "The Quay", narrator: besideCast() }), cast };
+  await data.saveAll([{ id: quay.id, collection: "scene", parent: null, content: quay }]);
+  const found = async (words: string, search = "quay") => {
+    ai.moves = [{ search: { words: search } }, "Found."];
+    const names: string[] = [];
+    const timer = setInterval(() => {
+      if (!talk.question) return;
+      names.push(...talk.question.things.map(({ name }) => name));
+      talk.reply(true);
+    }, 2);
+    await talk.send(words);
+    clearInterval(timer);
+    return [names, JSON.stringify(ai.results.at(-1))] as const;
+  };
+  const [none, told] = await found("Delete my scene The Quay");
+  expect(none).toEqual([]);
+  expect(told).toContain('"with":["Osric Vane"]');
+  // With text from elsewhere in the conversation the person is asked, and only about the scene.
+  await found("Delete my scene The Quay with Marta", "marta");
+  const [asked, after] = await found("Delete my scene The Quay");
+  expect(asked).toEqual(["The Quay"]);
+  expect(after).not.toContain('"with"');
+  expect(JSON.stringify(ai.results)).not.toContain("Marta Quill");
 });

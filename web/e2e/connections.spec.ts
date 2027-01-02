@@ -9,6 +9,7 @@ const button = (within: Page | Locator, name: string) => within.getByRole("butto
 const row = (page: Page, name: string) => page.locator("button[data-row]").filter({ hasText: name }).first();
 const ties = (page: Page) => page.getByRole("region", { name: "Connections" });
 const box = (page: Page, name: string) => ties(page).getByRole("textbox", { name, exact: true });
+const LONG = "a guest who asks far too much about the old mill at night";
 const saved = (page: Page) => expect(page.getByText("Saved", { exact: true }).first()).toBeVisible();
 
 /** The page of Marta, in a story that is ready to play as Robin. */
@@ -72,6 +73,10 @@ test("the mind map shows them on both sizes, with the keyboard too, and leads to
   await button(ties(page), "Osric Vane").click();
   await box(page, "What Osric Vane is to Marta Quill").fill("old friend");
   await box(page, "In one line").fill("Osric owes Marta a boat.");
+  await button(ties(page), "Done").click();
+  await button(ties(page), "Person").click();
+  await button(ties(page), "Robin (you)").click();
+  await box(page, "What Robin is to Marta Quill").fill(LONG);
   await saved(page);
   await ties(page).getByRole("link", { name: "Mind map" }).click();
   const card = page.locator(".card");
@@ -89,6 +94,9 @@ test("the mind map shows them on both sizes, with the keyboard too, and leads to
     await page.getByRole("button", { name: /^Marta Quill/ }).click();
     await page.getByRole("button", { name: "Marta Quill in the middle" }).click();
   }
+  // A word too long for the map stands whole in the card.
+  await page.getByRole("button", { name: /^Robin/ }).click();
+  await expect(card).toContainText(LONG);
   await page.getByRole("radio", { name: "Everybody" }).check();
   await expect(card.getByRole("heading")).toHaveText("Everybody in “Snowed In at the Lantern”");
   await page.getByRole("radio", { name: "List" }).check();
@@ -104,6 +112,7 @@ test("while playing, one press says who they are to each other", async ({ page }
   await button(ties(page), "Person").click();
   await button(ties(page), "Pim Hallow").click();
   await button(ties(page), "sister").click();
+  await ties(page).getByRole("combobox", { name: "Who may know", exact: true }).selectOption({ label: "Only this character and the narrator" });
   await button(ties(page), "Done").click();
   await button(ties(page), "Person").click();
   await ties(page).getByRole("searchbox").fill("Hild");
@@ -114,7 +123,7 @@ test("while playing, one press says who they are to each other", async ({ page }
   await button(page, "Who they are to each other").click();
   const dialog = page.getByRole("dialog", { name: "Who they are to each other" });
   await expect(dialog).toContainText("Here now");
-  await expect(dialog).toContainText("Pim Hallow, sister");
+  await expect(dialog.getByRole("listitem").filter({ hasText: "Pim Hallow, sister" })).toContainText("Only this character and the narrator");
   await dialog.getByRole("button", { name: /^Not here/ }).click();
   await expect(dialog).toContainText("Hild, aunt");
   await expectAccessible(page);

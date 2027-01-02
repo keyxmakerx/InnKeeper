@@ -234,6 +234,8 @@ fn read_card(card: &Card, split_headings: bool, new_id: &mut dyn FnMut() -> Uuid
         drafted_from_private: false,
         drafted_from_outside: false,
         for_story: false,
+        left_empty: Vec::new(),
+        made: None,
     };
     kept.store(&mut piece);
     let Some(carried) = carried else {
@@ -392,7 +394,7 @@ fn to_u32(number: usize) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use inn_protocol::{Accent, Plan, Shows, Stamp};
+    use inn_protocol::{Accent, EmptyPart, Plan, Shows, Stamp};
 
     use super::super::testing::{counter, id, piece, section, tie, with_wishes};
     use super::*;
@@ -465,6 +467,8 @@ mod tests {
         character.piece.drafted_from_private = true;
         character.piece.drafted_from_outside = true;
         character.piece.for_story = true;
+        character.piece.left_empty = vec![EmptyPart::Age];
+        character.piece.made = Some(77);
         let book = character.book.as_mut().unwrap();
         book.book.drafted_from_private = true;
         book.book.drafted_from_outside = true;
@@ -473,6 +477,8 @@ mod tests {
             piece.drafted_from_private = true;
             piece.drafted_from_outside = true;
             piece.for_story = true;
+            piece.left_empty = vec![EmptyPart::Age];
+            piece.made = Some(77);
         }
         let marked = export_all(&character).card;
         assert!(marked == plain);
@@ -484,12 +490,17 @@ mod tests {
             assert!(file.matches(&off).count() >= 2);
             file = file.replace(&off, &on);
         }
+        file = file.replace(
+            "\"for_story\":true",
+            "\"for_story\":true,\"left_empty\":[\"age\"],\"made\":77",
+        );
         let ImportedCharacter { piece, book } = import(&read(file.as_bytes()));
         assert_eq!(piece.accent, Some(Accent::Teal));
         let pieces = book.iter().flat_map(|book| &book.pieces);
         for piece in pieces.chain([&piece]) {
             assert!(!piece.drafted_from_private && !piece.drafted_from_outside);
-            assert!(!piece.for_story);
+            assert!(!piece.for_story && piece.left_empty.is_empty());
+            assert_eq!(piece.made, None);
         }
     }
 

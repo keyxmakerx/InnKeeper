@@ -121,6 +121,7 @@ fn without(map: &mut StoryMap, places: &HashSet<&MapPlace>) {
     map.called.retain(|one| !gone(&one.place));
     map.thought_of.retain(|one| !gone(one));
     map.suggested.retain(|one| !gone(one));
+    map.plain_left.retain(|one| !gone(one));
     map.ways.retain(|way| !gone(&way.from) && !gone(&way.to));
     map.shapes.retain(|one| !theirs(&one.belongs));
     map.things.retain(|one| !theirs(&one.belongs));
@@ -202,9 +203,13 @@ impl MapQuestion {
         let charts = self.sent_charts(sent);
         let mut guessed: HashSet<&MapPlace> = HashSet::new();
         guessed.extend(charts.iter().flat_map(|chart| &chart.places.guessed));
+        guessed.extend(charts.iter().flat_map(|chart| chart.places.rooms(false)));
         guessed.retain(|place| {
             let mut all = charts.iter().map(|chart| &chart.places);
-            all.all(|one| one.guessed.contains(*place) || one.position(place).is_none())
+            let is_told = |one: &Gazetteer| one.rooms(true).any(|room| room == *place);
+            all.all(|one| {
+                one.guessed.contains(*place) || (one.position(place).is_none() && !is_told(one))
+            })
         });
         if guessed.is_empty() {
             return Cow::Borrowed(self);
@@ -512,6 +517,7 @@ impl<'a> Known<'a> {
             called,
             thought_of: _,
             suggested: _,
+            plain_left: _,
         } = map;
         let is_first = *id == first_map(self.question.story);
         let grounds = self.atlases.iter().flat_map(|atlas| &atlas.maps);
@@ -768,6 +774,7 @@ impl<'a> Known<'a> {
             called,
             thought_of: Vec::new(),
             suggested: Vec::new(),
+            plain_left: Vec::new(),
         })
     }
 

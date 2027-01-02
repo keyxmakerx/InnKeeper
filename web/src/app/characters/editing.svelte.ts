@@ -18,6 +18,7 @@ import type { Change, Conflict, Data, Item } from "../data";
 import { standFor } from "./homes";
 import { Kinds } from "./kinds/kinds.svelte";
 import { removeOriginal } from "./removing";
+import { throwOne } from "./trash/throwing";
 import { whatStoriesUse } from "./using";
 import { merge, same } from "./story/merge";
 
@@ -538,10 +539,11 @@ export abstract class Editing {
     this.change(front ? "front" : `${id}/picture`, this.with(id, { picture }));
   }
 
-  /** Deletes a record for good. Not a step of Undo. See `removeOriginal` for `losing`. */
-  async remove(id: string, losing: readonly string[] = []): Promise<void> {
+  /** Puts a record into the trash can, or deletes it for good. Not a step of Undo. See
+   * `removeOriginal` for `losing`. */
+  async remove(id: string, losing: readonly string[] = [], forGood = false): Promise<void> {
     await this.flush();
-    await removeOriginal(this.data, id, losing);
+    await (forGood ? removeOriginal : throwOne)(this.data, id, losing);
     // A change that could not be saved would bring it back, or lore without its lorebook.
     for (const one of id === this.id ? [...this.dirty] : [id]) {
       this.dirty.delete(one);
@@ -565,11 +567,14 @@ export abstract class Editing {
   /** Puts all changes in the store now. Whether it could is in `failed`. */
   flush(): Promise<void> {
     clearTimeout(this.timer);
-    // As it is now, because closing empties the page.
-    const [records, changed] = [this.records, [...this.dirty]];
+    const now = () => [this.records, [...this.dirty]] as const;
+    // Closing empties the page.
+    const before = now();
     return this.inTurn(async () => {
       try {
-        await this.write(records, changed);
+        // The one before may have put something from elsewhere on the page. Without that,
+        // this would save over it, and the change would go on waiting.
+        await this.write(...(this.isClosed() ? before : now()));
         this.failed = false;
       } catch {
         // The changes stay on the page, and go with the next one.

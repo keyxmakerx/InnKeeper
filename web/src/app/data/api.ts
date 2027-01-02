@@ -38,6 +38,21 @@ function brokenOff(): never {
   throw new ApiError("offline");
 }
 
+/** The time that our own server tells with every answer. Null before the first one. The
+ * clock of the device is not asked, because it can be years off. */
+export class ServerClock {
+  private heard: { time: number; at: number } | undefined;
+
+  hear(date: string | null): void {
+    const time = Date.parse(date ?? "");
+    if (!Number.isNaN(time)) this.heard = { time, at: performance.now() };
+  }
+
+  now(): number | null {
+    return this.heard ? Math.round(this.heard.time + performance.now() - this.heard.at) : null;
+  }
+}
+
 /** The record store's calls. Everything passed in is already encrypted. */
 export class RecordApi {
   /** What was shown, and whether the server took it. */
@@ -52,6 +67,7 @@ export class RecordApi {
     private readonly background = false,
     /** The keys that this page has, for when the server asks for one. */
     private readonly keys: () => Iterable<Key> = () => [],
+    private readonly clock = new ServerClock(),
   ) {}
 
   async changes(since: number): Promise<RecordPage> {
@@ -171,7 +187,10 @@ export class RecordApi {
     } catch {
       throw new ApiError("offline");
     }
-    if (response.ok) return response;
+    if (response.ok) {
+      this.clock.hear(response.headers.get("date"));
+      return response;
+    }
     // A proxy in front of the server may answer with something else.
     const body = (await response.json().catch(() => null)) as ErrorBody | null;
     throw new ApiError(body?.code ?? (response.status >= 502 ? "offline" : "internal"));

@@ -915,8 +915,8 @@
   <div class="do">
     {#if ongo && place.id !== self?.place}<Button look="main" small icon="door" onclick={() => ongo(place)}>Go there</Button>{/if}
     {#if place.map && onopen}<Button small icon="map" onclick={() => onopen(place)}>Open its map</Button>
-    {:else if onmake && !place.loose}<Button small icon="map" onclick={() => onmake(place)}>Make a map of it</Button>{/if}
-    {#if place.loose && onkeep}<Button small icon="add" onclick={() => onkeep(place)}>Make it a place of this story</Button>
+    {:else if onmake}<Button small icon="map" onclick={() => onmake(place)}>Make a map of it</Button>{/if}
+    {#if place.loose && onkeep}<Button small icon="add" onclick={() => onkeep(place)}>Make it a place of this {unplayed ? "scene" : "story"}</Button>
     {:else if !place.loose && onwrite}<Button small icon="quill" onclick={() => onwrite(place)}>{place.text ? "Change the text" : "Write about it"}</Button>{/if}
   </div>
 {/snippet}
@@ -1133,7 +1133,7 @@
       {#if chosen && beside && !held}
         {const at = $derived(px(chosen.spot))}
         {const half = $derived(chosen.room && !solid ? (chosen.room.deep * scale) / 2 : around.some((one) => one.id === chosen!.id) && !solid ? 62 : 40)}
-        <div class="beside still" style:left="clamp(130px, {at.x}px, calc(100% - 130px))" style:top="{at.y + half + 84 > height ? Math.max(8, at.y - half - 68) : at.y + half + 14}px">{@render beside(chosen.id)}</div>
+        <div class="beside still" style:left="clamp(min(50%, 166px), {at.x}px, max(50%, 100% - 166px))" style:top="{at.y + half + 84 > height ? Math.max(8, at.y - half - 68) : at.y + half + 14}px">{@render beside(chosen.id)}</div>
       {/if}
       {#if indoors && !here.length}<p class="none">Nothing is on this floor yet.{editing ? " “Room” puts the first one here." : " “Add” puts the first room here."}</p>{/if}
       {#if level && !peek}<div class="lifts still"><Lift {floors} bind:floor={() => level!, (to) => (floor = to)} self={self && floorOf(self.place)} people={crowds} onadd={editing ? onfloor : undefined} /></div>{/if}

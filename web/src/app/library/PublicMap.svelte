@@ -6,11 +6,11 @@
   import Icon from "../../ui/Icon.svelte";
   import type { MapPlace } from "../../ui/map";
   import Segments from "../../ui/Segments.svelte";
-  import { piecesOf } from "./lines";
+  import { mapsOf, piecesOf } from "./lines";
   import { readable } from "../characters/filled-in";
 
   type Props = {
-    /** An item about maps. Drawn from nothing else, so whoever publishes it sees what everybody will. */
+    /** An item with maps. Drawn from nothing else, so whoever publishes it sees what everybody will. */
     story: PublicStory;
     spoilers?: boolean;
     /** Only the first map, for the small picture on a card. */
@@ -35,8 +35,7 @@
   /** The ids of the places are only good for this drawing, so its texts are found by their order. */
   const texts = $derived.by(() => {
     const pieces = new Map(piecesOf(story).map((piece) => [piece.number, piece]));
-    const { body } = story;
-    const all = body !== "lorebook" && "map" in body ? body.map.places : [];
+    const all = mapsOf(story)?.places ?? [];
     const secret = spoilers ? undefined : mapSecrets(story)?.places;
     const seen = all.flatMap((one, at) => (secret?.[at] ? [] : ["piece" in one ? pieces.get(one.piece) : undefined]));
     return new Map(

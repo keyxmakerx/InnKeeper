@@ -1575,3 +1575,449 @@ fn a_road_leads_all_the_way() {
     // And only up to the walls.
     assert_eq!(ends(11), (spot("harbour"), MapPoint(3000, 1200)));
 }
+
+const TOWN: Uuid = Uuid::from_u128(500);
+const SCHOOL: Uuid = Uuid::from_u128(501);
+
+fn building(number: u128, name: &str) -> MapStep {
+    let MapStep::Ground {
+        id,
+        size,
+        place,
+        at,
+        floor,
+        ..
+    } = room(number, name, MapWhere::Anywhere)
+    else {
+        panic!()
+    };
+    let ground = MapGround::Building;
+    MapStep::Ground {
+        id,
+        ground,
+        size,
+        place,
+        at,
+        floor,
+    }
+}
+
+fn map_of(name: &str, id: Uuid) -> MapStep {
+    MapStep::MapOf {
+        place: place(name),
+        id,
+        name: name.to_owned(),
+    }
+}
+
+fn carry(name: &str, to: Uuid, walls: Option<MapGround>, number: u128) -> MapStep {
+    MapStep::Carry(MapCarry {
+        place: place(name),
+        to,
+        at: MapWhere::Anywhere,
+        floor: Uuid::nil(),
+        walls,
+        size: None,
+        id: id(number),
+    })
+}
+
+/// Thought of by a step, and known from then on.
+fn thinks(page: &mut Page, steps: &[MapStep], names: &[&str]) {
+    page.done(steps);
+    names.iter().for_each(|name| page.knows(name));
+}
+
+fn thing_in(number: u128, name: &str) -> MapStep {
+    thing(number, MapWhere::In(at(name)))
+}
+
+fn join(from: &str, to: &str) -> MapStep {
+    MapStep::Join {
+        from: place(from),
+        to: place(to),
+        bends: Vec::new(),
+    }
+}
+
+/// A school with a dormitory and a kitchen, a shop, and the ways between them.
+fn school() -> Page {
+    let mut page = Page::new(&["school", "shop"]);
+    let first = page.map;
+    page.done(&[
+        building(1, "school"),
+        building(2, "shop"),
+        join("school", "shop"),
+        map_of("school", SCHOOL),
+        MapStep::Go(SCHOOL),
+        room(3, "dorms", MapWhere::Anywhere),
+        room(4, "kitchen", MapWhere::Anywhere),
+        thing_in(5, "dorms"),
+        thing_in(6, "kitchen"),
+        MapStep::Go(first),
+    ]);
+    page.knows("dorms");
+    page.knows("kitchen");
+    page
+}
+
+impl Page {
+    fn on(&self, map: Uuid) -> &StoryMap {
+        self.maps.iter().find(|one| one.id == map).unwrap()
+    }
+
+    fn names_on(&self, map: Uuid) -> Vec<String> {
+        let spots = self.on(map).spots.iter();
+        let mut names: Vec<String> = spots
+            .map(|spot| match &spot.place {
+                MapPlace::Loose(name) => name.expose().clone(),
+                MapPlace::Piece(_) => String::new(),
+            })
+            .collect();
+        names.sort();
+        names
+    }
+}
+
+#[test]
+fn steps_for_another_map_change_only_that_one() {
+    let page = school();
+    assert_eq!(page.names_on(page.map), ["school", "shop"]);
+    assert_eq!(page.names_on(SCHOOL), ["dorms", "kitchen"]);
+    assert_eq!(page.on(SCHOOL).things.len(), 2);
+}
+
+#[test]
+fn steps_for_a_map_that_is_not_there_land_nowhere_else() {
+    let mut page = school();
+    let first = page.map;
+    let before = page.maps.clone();
+    let refused = page.change(&[
+        MapStep::Go(TOWN),
+        room(20, "bath", MapWhere::Anywhere),
+        MapStep::Go(first),
+        room(21, "chapel", MapWhere::Anywhere),
+    ]);
+    assert_eq!(
+        refused,
+        [(0, MapRefusal::Unknown), (1, MapRefusal::Unknown)]
+    );
+    assert_eq!(page.names_on(first), ["chapel", "school", "shop"]);
+    let school = |maps: &[StoryMap]| maps.iter().find(|map| map.id == SCHOOL).cloned();
+    assert!(school(&page.maps) == school(&before));
+}
+
+#[test]
+fn a_room_goes_out_of_its_house_with_all_that_is_in_it() {
+    let mut page = school();
+    let first = page.map;
+    let shop = page.at("shop");
+    page.done(&[carry("dorms", first, Some(MapGround::Building), 30)]);
+    assert_eq!(page.names_on(first), ["dorms", "school", "shop"]);
+    assert_eq!(page.names_on(SCHOOL), ["kitchen"]);
+    assert_eq!(page.at("shop"), shop);
+    let map = page.on(first);
+    let walls = walls_of(map, &place("dorms")).unwrap();
+    assert_eq!(walls.ground, Some(MapGround::Building));
+    assert_eq!(map.things.len(), 1);
+    assert!(is_inside(&walls.points, map.things[0].at));
+    assert_eq!(page.on(SCHOOL).things.len(), 1);
+    // It has a building of its own, on free ground.
+    let own = Area::of(&walls.points);
+    for other in ["school", "shop"] {
+        let other = walls_of(map, &place(other)).unwrap();
+        assert!(!own.meets(Area::of(&other.points)));
+    }
+}
+
+#[test]
+fn a_building_goes_into_another_one_and_back() {
+    let mut page = school();
+    let first = page.map;
+    page.done(&[carry("shop", SCHOOL, Some(MapGround::Room), 30)]);
+    assert_eq!(page.names_on(first), ["school"]);
+    assert_eq!(page.names_on(SCHOOL), ["dorms", "kitchen", "shop"]);
+    let map = page.on(SCHOOL);
+    let walls = walls_of(map, &place("shop")).unwrap();
+    assert_eq!(walls.ground, Some(MapGround::Room));
+    let own = Area::of(&walls.points).wider(-8);
+    for other in ["dorms", "kitchen"] {
+        let other = walls_of(map, &place(other)).unwrap();
+        assert!(!own.meets(Area::of(&other.points)));
+    }
+    page.done(&[carry("shop", first, Some(MapGround::Building), 31)]);
+    assert_eq!(page.names_on(first), ["school", "shop"]);
+}
+
+#[test]
+fn ways_lead_to_the_house_that_a_place_went_into() {
+    let mut page = school();
+    let first = page.map;
+    page.knows("well");
+    page.done(&[put("well", MapWhere::Anywhere), join("shop", "well")]);
+    page.done(&[carry("shop", SCHOOL, Some(MapGround::Room), 30)]);
+    let ways = |page: &Page, map: Uuid| -> Vec<(MapPlace, MapPlace)> {
+        let ways = page.on(map).ways.iter().filter(|way| !way.gone);
+        ways.map(|way| (way.from.clone(), way.to.clone())).collect()
+    };
+    assert!(ways(&page, first) == [(place("school"), place("well"))]);
+    page.done(&[MapStep::Go(SCHOOL), join("shop", "kitchen")]);
+    page.done(&[carry("shop", first, Some(MapGround::Building), 31)]);
+    let now = ways(&page, first);
+    assert!(now.contains(&(place("shop"), place("school"))));
+    assert!(ways(&page, SCHOOL).is_empty());
+}
+
+#[test]
+fn a_place_takes_its_own_map_along() {
+    let mut page = school();
+    let wing = id(502);
+    let steps = [
+        MapStep::Go(SCHOOL),
+        map_of("dorms", wing),
+        MapStep::Go(wing),
+        room(40, "bedroom", MapWhere::Anywhere),
+    ];
+    thinks(&mut page, &steps, &["bedroom"]);
+    let before = page.on(wing).clone();
+    page.done(&[carry("dorms", page.map, Some(MapGround::Building), 30)]);
+    assert!(*page.on(wing) == before);
+    assert!(page.on(wing).inside == Some(place("dorms")));
+}
+
+#[test]
+fn nothing_goes_into_itself_or_too_deep() {
+    let mut page = school();
+    let first = page.map;
+    let wing = id(502);
+    let steps = [
+        MapStep::Go(SCHOOL),
+        map_of("dorms", wing),
+        MapStep::Go(wing),
+        room(40, "bedroom", MapWhere::Anywhere),
+    ];
+    thinks(&mut page, &steps, &["bedroom"]);
+    let before = page.maps.clone();
+    let room = Some(MapGround::Room);
+    let itself = [
+        carry("school", SCHOOL, room, 30),
+        carry("school", wing, room, 30),
+        carry("dorms", wing, room, 30),
+    ];
+    for step in itself {
+        assert_eq!(page.change(&[step]), [(0, MapRefusal::Impossible)]);
+    }
+    assert!(page.maps == before);
+    // The shop has as many maps in each other as there can be.
+    let mut steps = Vec::new();
+    let mut outer = "shop".to_owned();
+    for deep in 0..MAP_LIMITS.deep as u128 - 1 {
+        let map = id(600 + deep);
+        let next = format!("room {deep}");
+        steps.extend([
+            map_of(&outer, map),
+            MapStep::Go(map),
+            self::room(700 + deep, &next, MapWhere::Anywhere),
+        ]);
+        outer = next;
+    }
+    page.done(&steps);
+    (0..MAP_LIMITS.deep - 1).for_each(|deep| page.knows(&format!("room {deep}")));
+    let before = page.maps.clone();
+    let refused = page.change(&[carry("shop", SCHOOL, room, 30)]);
+    assert_eq!(refused, [(0, MapRefusal::Full)]);
+    assert!(page.maps == before);
+    assert_eq!(page.names_on(first), ["school", "shop"]);
+}
+
+#[test]
+fn what_cannot_be_seen_goes_along_and_is_not_in_the_way() {
+    let mut page = school();
+    let first = page.map;
+    let count = page.on(SCHOOL).spots.len();
+    let mut dorms = walls_of(page.on(SCHOOL), &place("dorms"))
+        .unwrap()
+        .points
+        .clone();
+    let hidden = MapSpot {
+        place: place("secret cellar"),
+        at: Area::of(&dorms).middle(),
+        floor: Uuid::nil(),
+    };
+    dorms.clear();
+    let mut school = page.on(SCHOOL).clone();
+    school.spots.push(hidden);
+    page.maps.retain(|map| map.id != SCHOOL);
+    page.maps.push(school);
+    page.done(&[carry("dorms", first, Some(MapGround::Building), 30)]);
+    assert_eq!(page.on(SCHOOL).spots.len(), count - 1);
+    assert!(page.names_on(first).contains(&"secret cellar".to_owned()));
+}
+
+#[test]
+fn new_ground_is_laid_beside_a_place_and_never_on_it() {
+    let mut page = Page::new(&["dorms", "school"]);
+    page.done(&[building(1, "school"), building(2, "dorms")]);
+    let ground = |number: u128, ground: MapGround, at: MapWhere| MapStep::Ground {
+        id: id(number),
+        ground,
+        size: MapSize::Usual,
+        place: None,
+        at,
+        floor: Uuid::nil(),
+    };
+    let beside = MapWhere::Beside(at("dorms"));
+    page.done(&[ground(3, MapGround::Open, beside.clone())]);
+    page.done(&[ground(4, MapGround::Paved, MapWhere::Anywhere)]);
+    page.done(&[ground(
+        5,
+        MapGround::Growth,
+        MapWhere::Side(at("dorms"), MapSide::North),
+    )]);
+    let map = page.stored();
+    for new in [3, 4, 5] {
+        for spot in &map.spots {
+            assert!(!page.area(id(new)).holds(spot.at));
+        }
+        for house in [1, 2] {
+            assert!(!page.area(id(new)).meets(page.area(id(house))));
+        }
+    }
+}
+
+#[test]
+fn a_full_map_takes_no_more_ground_on_top_of_places() {
+    let names: Vec<String> = (0..100).map(|n| format!("place {n}")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let mut page = Page::new(&names);
+    let steps = names.iter().enumerate().map(|(n, name)| {
+        let at = MapPoint(200 + (n % 10) as u16 * 400, 200 + (n / 10) as u16 * 400);
+        put(name, MapWhere::Exactly(at))
+    });
+    page.done(&steps.collect::<Vec<_>>());
+    let green = MapStep::Ground {
+        id: id(3),
+        ground: MapGround::Open,
+        size: MapSize::Usual,
+        place: None,
+        at: MapWhere::Anywhere,
+        floor: Uuid::nil(),
+    };
+    assert_eq!(page.change(&[green]), [(0, MapRefusal::Full)]);
+}
+
+#[test]
+fn walls_that_are_dropped_on_other_walls_land_beside_them() {
+    let mut page = Page::new(&["school", "shop"]);
+    page.done(&[building(1, "school"), building(2, "shop")]);
+    let on = MapPoint(page.at("school").0 + 200, page.at("school").1);
+    page.done(&[MapStep::Move {
+        item: at("shop"),
+        to: MapWhere::Exactly(on),
+    }]);
+    assert!(!page.area(id(1)).meets(page.area(id(2))));
+}
+
+#[test]
+fn a_map_makes_room_at_its_edge() {
+    let mut page = school();
+    page.done(&[MapStep::Move {
+        item: at("shop"),
+        to: MapWhere::Exactly(MapPoint(4_095, 2_048)),
+    }]);
+    let before = page.area(id(2));
+    assert_eq!(before.right, 4_095);
+    page.done(&[MapStep::MakeRoom]);
+    let after = page.area(id(2));
+    assert!(after.right < 3_600 && after.wide() < before.wide());
+    let map = page.stored();
+    let walls = walls_of(map, &place("shop")).unwrap();
+    assert!(is_inside(&walls.points, page.at("shop")));
+    assert!(!page.area(id(1)).meets(after));
+    // It ends before anything is too small to be picked.
+    let refused = (0..12).find_map(|_| page.change(&[MapStep::MakeRoom]).pop());
+    assert_eq!(refused, Some((0, MapRefusal::Full)));
+}
+
+#[test]
+fn ground_around_a_place_does_not_go_under_the_one_beside_it() {
+    let mut page = Page::new(&["park", "dorms"]);
+    page.done(&[
+        building(1, "dorms"),
+        put("park", MapWhere::Side(at("dorms"), MapSide::East)),
+    ]);
+    let green = MapStep::Paint {
+        id: id(3),
+        paint: MapPaint {
+            ground: Some(MapGround::Open),
+            form: String::new(),
+            colour: String::new(),
+            wipe: false,
+        },
+        area: MapArea::Around(at("park")),
+        floor: Uuid::nil(),
+        belongs: Some(place("park")),
+    };
+    page.done(&[green]);
+    let map = page.stored();
+    let green = map.shapes.iter().find(|shape| shape.id == id(3)).unwrap();
+    let cells = Cells::of(green);
+    assert!(cells.holds(page.at("park")));
+    assert!(!cells.holds(page.at("dorms")));
+    let dorms = page.area(id(1));
+    assert!(dorms.corners().iter().all(|corner| !cells.holds(*corner)));
+}
+
+#[test]
+fn what_stays_empty_goes_with_the_name_it_was_said_of() {
+    let left = |page: &Page| {
+        let first = page.maps.iter().find(|map| map.id == first_map(STORY));
+        first.unwrap().plain_left.clone()
+    };
+    let leave = |names: &[&str], empty| MapStep::LeaveEmpty {
+        places: names.iter().map(|name| place(name)).collect(),
+        empty,
+    };
+    let mut page = Page::new(&["inn", "mill"]);
+    page.done(&[
+        put("barn", MapWhere::Anywhere),
+        leave(&["inn", "mill", "barn"], true),
+    ]);
+    page.knows("barn");
+    page.known.last_mut().unwrap().been = false;
+    page.done(&[leave(&["inn"], true)]);
+    assert_eq!(left(&page), [place("mill"), place("barn"), place("inn")]);
+    page.done(&[leave(&["inn"], false)]);
+
+    // Another name takes it along, and a page of its own ends it.
+    let looks = MapLooks {
+        name: Some("Old barn".into()),
+        ..MapLooks::default()
+    };
+    page.done(&[MapStep::Look {
+        item: at("barn"),
+        looks,
+    }]);
+    assert_eq!(left(&page), [place("mill"), place("old barn")]);
+    page.known.retain(|one| one.place != place("barn"));
+    page.knows("old barn");
+    let now = MapPlace::Piece(id(9));
+    page.done(&[MapStep::Become {
+        place: place("old barn"),
+        now: now.clone(),
+    }]);
+    assert_eq!(left(&page), [place("mill")]);
+
+    // Only for what can be seen and is nothing but a name.
+    let hidden = (0, MapRefusal::Unknown);
+    assert_eq!(page.change(&[leave(&["cave"], true)]), [hidden]);
+
+    // The message that named it was written again. The next change forgets it.
+    page.known.retain(|one| one.place != place("mill"));
+    page.done(&[put("well", MapWhere::Anywhere)]);
+    assert_eq!(left(&page), []);
+
+    page.done(&[leave(&["inn"], true)]);
+    page.done(&[MapStep::TakeOff { item: at("inn") }]);
+    assert_eq!(left(&page), []);
+}

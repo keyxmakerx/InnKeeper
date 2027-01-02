@@ -10,6 +10,7 @@ import type { OpenVault } from "../vault";
 import Change from "../characters/collection/ChangeAny.svelte";
 import MindMap from "../characters/mindmap/MindMapPage.svelte";
 import Collection from "../characters/collection/Collection.svelte";
+import TrashPage from "../characters/trash/TrashPage.svelte";
 import Somebody from "../characters/somebody/Somebody.svelte";
 import Likes from "../characters/likes/Likes.svelte";
 import LevelsPage from "../levels/LevelsPage.svelte";
@@ -60,12 +61,15 @@ interface Screens {
   play?: Component<Inside & { story: string; under?: boolean }>;
   /** The page where a story is written. */
   write?: Component<Inside & { story: string; piece?: string }>;
-  /** Where the places of a story lie. Fills the window and has its own way back. */
-  map?: Component<Inside & { story: string; from?: "write"; map?: string | undefined }>;
+  /** Where the places of a story lie, or of the scene that `story` is then the id of.
+   * Fills the window and has its own way back. */
+  map?: Component<Inside & { story: string; isScene?: boolean; from?: "write"; map?: string | undefined }>;
   /** Who belongs to whom. Fills the window and has its own way back. */
   mindmap?: Component<Inside & { of: string; middle?: string; playing?: boolean }>;
   /** Every character, lorebook and scene of the person's own. */
   collection?: Component<Inside>;
+  /** What was deleted and can still come back. */
+  trash?: Component<Inside>;
   /** Changes a character, a persona, a lorebook or a scene outside of any story. */
   change?: Component<Inside & { thing: string }>;
   /** Makes a character in a few steps. */
@@ -114,6 +118,7 @@ export const screens: Screens = {
   levels: LevelsPage,
   worth: WorthPage,
   collection: Collection,
+  trash: TrashPage,
   followed: Followed,
   library: Library,
   map: MapOwn,

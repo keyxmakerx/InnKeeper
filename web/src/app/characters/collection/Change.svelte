@@ -38,6 +38,8 @@
   import Losing from "../Losing.svelte";
   import LosingActions from "../LosingActions.svelte";
   import { type Closed, StoriesClosed, whyNotRemoved } from "../removing";
+  import ForGood from "../trash/ForGood.svelte";
+  import { NO_ROOM, NoRoom } from "../trash/throwing";
   import Shown from "../Shown.svelte";
   import { ThingPage } from "../thing.svelte";
   import Look from "./Look.svelte";
@@ -161,6 +163,8 @@
   /** The entry that is about to be deleted. */
   let deleting = $state<Piece>();
   let asking = $state(false);
+  /** Not into the trash can. */
+  let forGood = $state(false);
   let busy = $state(false);
   let failed = $state("");
   /** Stories that would lose it, because they do not open. */
@@ -174,12 +178,12 @@
       // The address of the entry would lead nowhere.
       const home = gone === id ? page.book?.id : undefined;
       // Only those that the window names.
-      await page.remove(gone, closed.map(({ id }) => id));
+      await page.remove(gone, closed.map(({ id }) => id), forGood);
       if (home) location.replace(address.change(home));
       asking = false;
     } catch (error) {
       if (error instanceof StoriesClosed) closed = [...closed, ...error.stories];
-      else failed = whyNotRemoved(error);
+      else failed = error instanceof NoRoom ? NO_ROOM : whyNotRemoved(error);
     } finally {
       busy = false;
     }
@@ -273,6 +277,7 @@
               icon="remove"
               onclick={() => {
                 deleting = piece;
+                forGood = false;
                 failed = "";
                 closed = [];
                 asking = true;
@@ -462,7 +467,8 @@
   {/if}
   {#if deleting}
     <Dialog bind:open={asking} title="Delete {deleting.name || 'this entry'}?" onclose={() => (deleting = undefined)}>
-      <p>Stories that use it keep a copy of their own, and no other can use it any more. This cannot be undone.</p>
+      <p>Stories that use it keep a copy of their own, and no other can use it any more.</p>
+      <ForGood bind:checked={forGood} disabled={busy} />
       {#if closed.length}<Losing stories={closed} name={deleting.name || "this entry"} />{/if}
       {#if failed}<Notice look="problem">{failed}</Notice>{/if}
       {#snippet actions()}
@@ -470,7 +476,7 @@
           {#key closed}<LosingActions {busy} onkeep={() => (asking = false)} ondelete={remove} />{/key}
         {:else}
           <Button onclick={() => (asking = false)}>Keep it</Button>
-          <Button look="danger" {busy} onclick={remove}>Delete for good</Button>
+          <Button look="danger" {busy} onclick={remove}>{forGood ? "Delete for good" : "Delete it"}</Button>
         {/if}
       {/snippet}
     </Dialog>

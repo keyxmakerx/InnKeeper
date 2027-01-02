@@ -22,7 +22,7 @@ interface SavedPlace extends Place {
 const isPlace = (item: Item<Partial<SavedPlace>>) =>
   item.state === "open" && item.content.about === "story" && item.content.story !== undefined;
 
-async function placesOf(data: Data) {
+export async function placesOf(data: Data) {
   const settings = await data.list<Partial<SavedPlace>>("settings");
   return settings
     .filter(isPlace)

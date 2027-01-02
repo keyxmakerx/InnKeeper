@@ -48,11 +48,12 @@ export async function keepCopy(
   // Its map draws itself anew from where they were. The places on the host's stay there.
   told = { ...told, books: [], map: { on: told.map.on, seed: told.map.seed, everyone: false, homes: [] } };
   for (const { id } of told.personas) if (id !== told.playing) told = withMeanwhile(told, id, "stands_by");
-  const start = Date.now() - messages.length;
+  const made = Date.now();
+  const start = made - messages.length;
   const kept: Kept[] = [
     ...others.map((one): Kept => {
       const piece = renamed(one);
-      return { shown: one.picture, draft: (picture) => ({ id: piece.id, collection: "character", content: { ...piece, picture, for_story: true } }) };
+      return { shown: one.picture, draft: (picture) => ({ id: piece.id, collection: "character", content: { ...piece, picture, for_story: true, made } }) };
     }),
     { shown: shown.picture, draft: (picture) => ({ id: told.id, collection: "chat", content: JSON.parse(saveRoleplay({ ...told, picture })) }) },
     ...messages.map((one, at): Kept => {
@@ -102,7 +103,7 @@ export async function takeBack(data: Data, book: Bookmark<HostBook>): Promise<vo
       if (!persona) continue;
       const draft = { id: persona.id, collection: "character", parent: null } as const;
       if (await data.get(persona.id)) continue;
-      const content = { ...persona, for_story: true };
+      const content = { ...persona, for_story: true, made: Date.now() };
       await data.save({ ...draft, content: { ...content, picture: null } });
       if (!portrait) continue;
       try {

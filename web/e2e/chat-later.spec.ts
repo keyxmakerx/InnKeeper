@@ -294,7 +294,7 @@ test("a story is renamed, pinned, put in a folder, archived and deleted", async 
   await button(page, "Delete the story").click();
   const sure = page.getByRole("dialog", { name: "Delete “The long winter”?" });
   await sure.getByRole("button", { name: "Delete the story" }).click();
-  await expect(page.getByText("The story is deleted")).toBeVisible();
+  await expect(page.getByText("The story is in the trash can")).toBeVisible();
   await expect(page.getByRole("link", { name: /The long winter/ })).toHaveCount(0);
   expect(said.join("\n")).not.toMatch(/winter|Inns/);
 });

@@ -11,10 +11,12 @@
   import ClearCard from "./ClearCard.svelte";
   import DraftCard from "./DraftCard.svelte";
   import type { Draft } from "./drafts.svelte";
+  import MapCard from "./MapCard.svelte";
   import FoundList from "./FoundList.svelte";
   import type { Handover } from "./handover.svelte";
   import HandoverLine from "./HandoverLine.svelte";
   import { AGES, ideasFor } from "./links";
+  import MissingLine from "./MissingLine.svelte";
   import { NAME } from "./name";
   import { type Idea, moreFor } from "./more";
   import { opener } from "./opener.svelte";
@@ -151,7 +153,7 @@
         {const cards = $derived(one === talk.said.at(-1) ? [...one.drafts, ...talk.coming] : one.drafts)}
         {#if one.from === "person"}
           <p class="mine"><b class="who">You</b> {one.text}</p>
-        {:else if one.text || one.found.length || one.published.length || one.links.length || cards.length || one.clearings.length}
+        {:else if one.text || one.found.length || one.published.length || one.links.length || cards.length || one.clearings.length || one.maps.length}
           <div class="answer">
             {#if one.text}<p><b class="who">{NAME}</b> <Shown text={one.text} /></p>{/if}
             {#if one.found.length}
@@ -167,6 +169,7 @@
             {#each one.clearings as card, at (at)}
               <ClearCard {talk} data={talk.data} {card} onvisit={visited} />
             {/each}
+            {#each one.maps as card (card)}<MapCard {card} />{/each}
             {#if one.answers.length && one === talk.said.at(-1) && !talk.busy}
               <div class="ideas" role="group" aria-label="Answers to choose from">
                 {#each one.answers as answer (answer)}
@@ -200,6 +203,8 @@
       <button type="button" onclick={() => talk.send(text)}><Icon name={icon} />{text}</button>
     {/each}
   </div>
+  <!-- Last, because it comes a moment later than the others and must not move them. -->
+  <MissingLine {talk} {screen} />
 {/snippet}
 
 {#snippet end()}
@@ -224,8 +229,7 @@
     {/if}
     {#if talk.notKept}
       <p class="state">
-        {talk.notKept === "deleted" ? "Something that this was about was deleted" : "This is about a story with others"},
-        so the conversation is gone when this page closes.
+        {`${talk.notKept === "deleted" ? "Something that this was about was deleted" : "This is about a story with others"}, so the conversation is gone when this page closes.`}
       </p>
     {/if}
     {#if more}

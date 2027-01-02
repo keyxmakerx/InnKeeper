@@ -20,6 +20,7 @@ import { painted } from "../home/painted";
 import type { Screen } from "../shell/address";
 import { Handover } from "./handover.svelte";
 import { heldBy, type KeptTalk } from "./kept";
+import type { MapCard } from "./mapcard.svelte";
 import { DRAW_PLACE, onMap } from "./onmap.svelte";
 import { PretendAi } from "./pretendAi";
 import { notesOn } from "./notes";
@@ -757,7 +758,7 @@ const comes = async () =>
 const cards = () => talk.drafts.all.map((draft) => notesOn(draft, { asked: "", hasNamesake: false, hasOnlyOwn: talk.hasOnlyOwn }).map(({ id }) => id));
 /** Keeper draws something on the map of this story. */
 async function draw(story: SavedRoleplay): Promise<void> {
-  onMap.map = { story: story.id, canChange: true, unsure: false, tell: () => "", tellPlaces: () => "", propose: () => ({ shown: 1, problems: [] }) };
+  onMap.map = { of: story.id, canChange: true, unsure: false, tell: () => "", tellPlaces: () => "", written: () => [], undescribed: () => [], leavePlain: async () => false, propose: () => ({ shown: 1, problems: [] }) };
   await withYes("", ["INSIDE The inn\nKitchen | usual | stove\nEND"], () => talk.askMap(DRAW_PLACE));
   expect(talk.problem ?? "").toBe("");
 }
@@ -793,6 +794,75 @@ test("after Keeper drew on the person's own map the page comes, and the marks st
   await write({ draft: { ...quay, name: "The Mill" , cast: ["Ada Voss"] }, "draft#2": who("Ada Voss") }, "Make another scene at a mill with a miller");
   expect(talk.drafts.all.some(({ title }) => title === "The Mill")).toBe(true);
   expect(page.scenes.map(({ title }) => title)).toContain("The Mill");
+});
+
+const PLAN = "INSIDE The boathouse\nKitchen | usual | stove\nEND";
+/** A scene and its map in one wish, from another page than the map's. */
+async function writeWithMap(): Promise<MapCard> {
+  onMap.map = undefined;
+  await withYes("Make a scene on a quay with a ferrywoman and her brother, and a map of it", [ALL, "Here it is.", PLAN]);
+  await page.look();
+  page.follow(true);
+  if (!page.shown && page.scenes.length) page.open(page.scenes[0]!);
+  return talk.mapFor(talk.drafts.all.find(({ kind }) => kind === "scene")!)!;
+}
+async function reload(): Promise<void> {
+  await talk.keep();
+  page.close();
+  talk.close();
+  await open();
+  await page.look();
+}
+const ticks = ({ map }: MapCard) => map.draft!.lines.map(({ on }) => on);
+const mapNote = () => page.story!.scene.notes.find(({ id }) => id === "map")!.text;
+const mapsOf = (id: string) => store.list("map", id);
+
+test("a scene's map comes along after Keeper drew on the person's own map", async () => {
+  await draw(own());
+  const card = await writeWithMap();
+  expect(ticks(card)).toEqual([true]);
+  expect(mapNote()).toBe("Its map comes along.");
+  page.presses.onpersona((await saved<Piece>("persona"))[0]!.id);
+  await page.begin();
+  expect(begun).toHaveLength(1);
+  expect(await mapsOf(card.map.of)).not.toEqual([]);
+  expect(await mapsOf((await saved<SavedRoleplay>("chat")).find(({ name }) => name === "The Quay")!.id)).not.toEqual([]);
+});
+
+test.each([false, true])("nothing is ticked on a scene's map after one with names by others, after a reload: %s", async (isAfter) => {
+  const book = add("lorebook", { ...emptyBook("Marsh"), creator: "Somebody" });
+  const story = own({ books: [book] });
+  await draw(story);
+  // The names stay in the conversation when what brought them is taken out.
+  add("chat", { ...story, books: [] });
+  if (isAfter) await reload();
+  const card = await writeWithMap();
+  expect(ticks(card)).toEqual([false]);
+  await card.keep();
+  expect(card.map.isKept).toBe(false);
+});
+
+test("after a reload nobody knows whose names were on a map, so the page says that nothing is ticked", async () => {
+  await draw(own());
+  await reload();
+  expect(ticks(await writeWithMap())).toEqual([false]);
+  expect(mapNote()).toContain("Nothing on its map is ticked yet");
+});
+
+test("a map with nothing ticked says so, and is not lost when the story begins", async () => {
+  const card = await writeWithMap();
+  const { lines } = card.map.draft!;
+  card.map.drafting.lines = lines.map((one) => ({ ...one, on: false }));
+  expect(mapNote()).toContain("Nothing on its map is ticked yet");
+  await page.begin();
+  expect(page.story?.problem).toBeUndefined();
+  expect(begun).toHaveLength(1);
+  expect(await mapsOf(card.map.of)).toEqual([]);
+  expect(card.map.isKept).toBe(false);
+  // It waits on its card, and can still be kept for the scene.
+  card.map.drafting.lines = lines;
+  await card.keep();
+  expect(await mapsOf(card.map.of)).not.toEqual([]);
 });
 
 test.each<[string, () => SavedRoleplay | Promise<SavedRoleplay>]>([
@@ -844,7 +914,7 @@ test("what comes stays a surprise in the story, begins all the same, and Keeper 
   expect(lore.map(({ spoiler }) => spoiler)).toEqual([true, true]);
   expect(lore.map(({ plan }) => plan!.starts).flat()).toHaveLength(2);
   const bell = talk.drafts.all.find(({ title }) => title === "The bell")!;
-  ai.moves = [{ draft: { ref: bell.ref, sections: [{ title: "What happens", text: "The bell rings twice." }] } }, "Done."] as never;
+  ai.moves = [{ read: { ref: bell.ref } }, { draft: { ref: bell.ref, sections: [{ title: "What happens", text: "The bell rings twice." }] } }, "Done."] as never;
   await talk.send("Let the bell ring twice in that event");
   expect(ai.asked.flatMap(({ messages }) => messages).some(({ content }) => String(content).includes("No such ref"))).toBe(false);
   const changed = talk.drafts.all.flatMap(({ fields }) => fields).find(({ text }) => text === "The bell rings twice.");
@@ -869,7 +939,7 @@ test("a map that stops opening while it is looked at whose it is stays untold", 
   const story = own();
   let isUnsure = false;
   const tell = vi.fn(() => "The hidden mill");
-  onMap.map = { story: story.id, canChange: true, get unsure() { return isUnsure; }, tell, tellPlaces: tell, propose: () => ({ shown: 1, problems: [] }) };
+  onMap.map = { of: story.id, canChange: true, get unsure() { return isUnsure; }, tell, tellPlaces: tell, written: () => [], undescribed: () => [], leavePlain: async () => false, propose: () => ({ shown: 1, problems: [] }) };
   const list = store.list.bind(store);
   vi.spyOn(store, "list").mockImplementation((async (...wanted: Parameters<Store["list"]>) => {
     if (wanted[0] === "settings") isUnsure = true;

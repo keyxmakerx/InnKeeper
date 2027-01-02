@@ -37,6 +37,16 @@ export function eventsOf(
   }
 }
 
+/** How many events can still come or are happening. */
+export function plannedIn(story: Story): number {
+  const steps = story.branch.filter((one) => one.out_of_character === null).flatMap(({ events }) => events);
+  const isOver = ({ id, plan }: Piece) => {
+    const last = steps.findLast(({ event, change }) => event === id && change !== "missed");
+    return plan?.again === "never" && typeof last?.change === "object";
+  };
+  return eventsIn(story).filter((piece) => !isOver(piece)).length;
+}
+
 /** What day and time it is in the story, for planning. */
 export function todayIn(moment: Pick<Moment, "roleplay" | "branch"> | undefined): Today {
   if (moment?.roleplay.stamps === "off") return "off";
@@ -145,7 +155,7 @@ export function toldIn(moment: Parameters<typeof storyOf>[0]): Record<string, st
 }
 
 /** What is remembered of the secret of this event, and not of how the event ended. */
-const versionsOf = (event: string, memories: readonly ShownMemory[]) =>
+export const versionsOf = (event: string, memories: readonly ShownMemory[]) =>
   memories.flatMap(({ lasting, versions }) => (lasting ? versions : [])).filter((one) => !one.undone && one.wording.pieces.includes(event));
 
 /** Adds changes to a message that is there already. False if they came too late: the
@@ -198,13 +208,14 @@ export function whatHappened(story: Story, { events }: SavedMessage): string | u
 }
 
 /** Who is away and was called for by the last message. Asks no AI. `isNamed` is false
- * where only a word of what is written about them came up. */
-export function calledFor(story: Story): { id: string; isNamed: boolean }[] {
+ * where only a word of what is written about them came up, and `isSpokenTo` is true where
+ * the user spoke to them. */
+export function calledFor(story: Story): { id: string; isNamed: boolean; isSpokenTo: boolean }[] {
   const moment = story.moment(story.branch.at(-1)?.id ?? null);
   const elsewhere = new Set(moment?.roleplay.elsewhere.flatMap(({ people }) => people));
   try {
     const arrivals = moment ? arrivalsIn(storyOf(moment, 0)) : [];
-    return arrivals.filter(({ id }) => !elsewhere.has(id)).map(({ id, reason }) => ({ id, isNamed: reason === "named" }));
+    return arrivals.filter(({ id }) => !elsewhere.has(id)).map(({ id, reason }) => ({ id, isNamed: reason !== "lore", isSpokenTo: reason === "spoken_to" }));
   } catch {
     return [];
   }

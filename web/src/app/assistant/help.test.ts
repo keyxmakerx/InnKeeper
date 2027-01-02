@@ -28,9 +28,9 @@ test("a request holds the names of the topics and none of their texts", () => {
     expect(tokens(text), name).toBeLessThan(300);
   }
   // It goes out with every question, so think twice before you raise this.
-  // Raised four times: for the topic about connections, for the lines that show how somebody talks, for what makes somebody
+  // Raised three times: for the lines that show how somebody talks, for what makes somebody
   // whole, and for the sentence on what was made up.
-  expect(tokens(sent)).toBeLessThan(3_310);
+  expect(tokens(sent)).toBeLessThan(3_300);
 });
 
 test("a model without tools gets what fits the question and the page, and not more", () => {

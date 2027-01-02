@@ -8,7 +8,7 @@ import type { Plan } from "../../protocol/Plan";
 import { planned } from "../assistant/events";
 import { initSync } from "../../wasm/inn_wasm";
 import Events from "./Events.svelte";
-import { addEvents, calledFor, todayIn, whatHappened } from "./happens";
+import { addEvents, calledFor, plannedIn, todayIn, whatHappened } from "./happens";
 import { playInn } from "./testing";
 
 beforeAll(() => {
@@ -107,6 +107,7 @@ test("the page begins and ends an event by hand, and keeps a surprise", async ()
   const inn = await withEvent([], [], { spoiler: true });
   const target = document.createElement("div");
   document.body.append(target);
+  const before = plannedIn(inn.story);
   const page = mount(Events, { target, props: { playing: inn.playing } });
   const press = async (label: string) => {
     flushSync();
@@ -127,6 +128,8 @@ test("the page begins and ends an event by hand, and keeps a surprise", async ()
     await press("It ends");
     expect(target.textContent).toContain(`Over: ${OVER}`);
     expect(steps(inn).at(-1)).toEqual(["started", { ended: { outcome: THAW.outcome } }]);
+    // Only what can still come counts as planned.
+    expect(plannedIn(inn.story)).toBe(before - 1);
   } finally {
     await unmount(page);
     target.remove();
@@ -189,7 +192,7 @@ test("whoever is away and is named can be brought in", async () => {
   expect(calledFor(inn.story)).toEqual([]);
   inn.answers[0] = "Ask Osric.\n[Next: Sam]";
   await say(inn, "Who knows the way?");
-  expect(calledFor(inn.story)).toEqual([{ id, isNamed: true }]);
+  expect(calledFor(inn.story)).toEqual([{ id, isNamed: true, isSpokenTo: false }]);
   await inn.story.bring(id);
   expect(calledFor(inn.story)).toEqual([]);
 });
@@ -205,7 +208,7 @@ test("a word of somebody's lore is not their name", async () => {
   }));
   inn.answers[0] = "A chessboard stands in the corner.\n[Next: Sam]";
   await say(inn, "I look around.");
-  expect(calledFor(inn.story)).toEqual([{ id, isNamed: false }]);
+  expect(calledFor(inn.story)).toEqual([{ id, isNamed: false, isSpokenTo: false }]);
 });
 
 test("the two events that Keeper writes with a scene start one after the other, and nobody presses anything", async () => {

@@ -1054,6 +1054,7 @@ export class Playing {
     // The reply that is being written elsewhere comes after it.
     if (this.writing && !this.isThere(this.writing.id)) this.writing.after = id;
     await places.follow(sent, true);
+    await places.callIn(sent);
     // Words added while it was being saved stay.
     if (this[box].startsWith(typed)) this[box] = this[box].slice(typed.length);
     return true;

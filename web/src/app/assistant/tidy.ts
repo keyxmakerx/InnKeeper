@@ -7,6 +7,7 @@ import type { Reader } from "../../protocol/Reader";
 import { traitLines, wholeText } from "../characters/whole";
 import { isNamed } from "../../ui/suggest";
 import { type Field, openingsOf, pieceOf } from "./apply";
+import { isBeside } from "./beside";
 import { type Draft, NEW_KINDS, type NewKind, type Wanted } from "./drafts.svelte";
 import { isSecret } from "./words";
 
@@ -58,12 +59,16 @@ const isPlaceholder = (text: string) => PLACEHOLDERS.some((one) => one.test(text
 /** A name for now, as in “New Character”. */
 const isStandIn = (name: string) => /^\W*(new|unnamed) (character|persona|person|place|scene)\W*$/i.test(name);
 /** “Age: 52” under Age, or “Background (character): Born at sea.” The label is not part of the text. */
-const withoutLabel = (label: string, text: string) => {
+const withoutLabel = (label: string, written: string) => {
+  // Or as a heading over it, the way in which an AI reads a page.
+  const [head = "", ...below] = written.split("\n");
+  const text = below.length && /^\s*#/.test(head) && isSameTitle(titleIn(head).title, label) ? below.join("\n").trim() : written;
   const [first = "", ...more] = text.split(":");
   return more.length && isSameTitle(first.replace(/[*_#]|\s*\((everyone|character|narrator)\)\s*$/g, ""), label) ? more.join(":").replace(/^[*_]+/, "").trim() : text;
 };
 /** Lines that show how somebody talks have a place of their own. */
 const EXAMPLES = /^(example|sample)s?( (lines?|dialogues?|dialogs?|exchanges?))?$/;
+const PART = /^\W*(?:profile|about|appearance|personality|background|way of talking|secrets?|situation|description|what happens|members|rules?|plot)\W*$/i;
 const NAMED = /^\W*name\W*:[\s*_]*(.+?)[*_]*\s*(?:\n|$)/i;
 
 /** From the widest to the narrowest. Without one it is for the narrator, or in
@@ -102,7 +107,9 @@ const ageIn = (written: string): string => {
  * a secret never for everyone, and what belongs in a field of its own there.
  */
 export function tidy(wanted: Wanted): Wanted {
-  const { sections, ...rest } = wanted;
+  const { sections, ...given } = wanted;
+  // Some give the title of the part that they write as the name.
+  const rest = given.name && PART.test(given.name) && sections.some(({ title }) => isSameTitle(titleIn(title).title, given.name!)) ? { ...given, name: undefined } : given;
   const text = (one: string | undefined) => (one && !isPlaceholder(one.trim()) ? one : undefined);
   const fields = { name: text(rest.name), line: text(rest.line), age: text(rest.age) };
   let examples = text(rest.examples);
@@ -110,7 +117,7 @@ export function tidy(wanted: Wanted): Wanted {
   const kept: Titled[] = [];
   for (const one of sections) {
     const { title, reader = one.reader } = titleIn(one.title);
-    const field = plain(title);
+    const field = plain(title) === "in one line" ? "line" : plain(title);
     let words = withoutLabel(title, one.text);
     const isOpen = isForAll({ title, reader });
     const called = isOpen && NAMED.exec(words);
@@ -295,6 +302,9 @@ export function leftOver(draft: Draft, toAi = false): Left[] {
   ];
   const all = new Map<string, Left>();
   for (const field of fields) {
+    // What somebody puts on or does is no fact that their page would have to follow, and an AI
+    // that hears of it writes the page anew.
+    if (toAi && isBeside(field.what)) continue;
     const now = spelled(textOf(field));
     for (const [stem, word] of spelled(field.before)) {
       if (now.has(stem)) continue;
