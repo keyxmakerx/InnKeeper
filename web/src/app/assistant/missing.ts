@@ -5,8 +5,9 @@ import { wholeText } from "../characters/whole";
 import { isStated, textsOf } from "./ages";
 import type { Wanted } from "./drafts.svelte";
 
-/** What can be missing. Clothes are those in the Ledger of the open story, right now. */
-export type Part = EmptyPart | "clothes";
+/** What can be missing. Clothes are those in the Ledger of the open story, right now. `place` is
+ * the description of a place on the map, and then the id is how the map names it. */
+export type Part = EmptyPart | "clothes" | "place";
 export interface Gap {
   part: Part;
   /** What the section is called there, or would be. Empty for what is no section. */
@@ -65,7 +66,7 @@ export function gapsOf({ summary, age, sections, voice, left_empty: left = [] }:
     ...(voice && !voice.examples.trim() ? [{ part: "examples" as const, title: "" }] : []),
     ...(age === null ? [{ part: "age" as const, title: "" }] : []),
   ];
-  return all.filter(({ part }) => part === "clothes" || !left.includes(part));
+  return all.filter(({ part }) => !(left as readonly Part[]).includes(part));
 }
 
 export const isBare = ({ summary, sections, voice, age }: Piece): boolean =>
@@ -77,6 +78,7 @@ export const filledBy = ({ what, title }: { what: string; title: string }): Empt
 
 const NAMES: Partial<Record<Part, string>> = {
   clothes: "clothes in the Ledger",
+  place: "description",
   line: "line under the name",
   age: "age",
   examples: "example lines",
@@ -104,7 +106,24 @@ function lacksOf({ gaps, isBare }: Missing): string {
 
 /** For the AI, by the names that its tool has for them. */
 export const toFill = (gaps: readonly Gap[]): string =>
-  gaps.filter(({ part }) => part !== "clothes").map(({ part, title }) => (part === "line" || part === "age" || part === "examples" ? part : `section “${title}”`)).join(", ");
+  gaps.filter(({ part }) => part !== "clothes" && part !== "place").map(({ part, title }) => (part === "line" || part === "age" || part === "examples" ? part : `section “${title}”`)).join(", ");
+
+/** Of what the AI wrote about a place, its line and what everybody may read. `name` is that of
+ * a place that gets its page only now. */
+export function describing(wanted: Wanted, now: Piece, name?: string): Wanted {
+  const open = now.sections.flatMap((one) => (one.reader === "everyone" && !one.locked && !wholeText(one).trim() ? [one.title] : []));
+  const texts = wanted.sections.filter(({ text, reader }) => text.trim() && (!reader || reader === "everyone"));
+  return {
+    ...(name === undefined ? {} : { name }),
+    line: wanted.line,
+    // An empty section that stands there is filled before another one is added.
+    sections: texts.map((one) => {
+      const at = open.findIndex((title) => title === one.title);
+      const [title = one.title] = open.splice(Math.max(at, 0), 1);
+      return { ...one, title };
+    }),
+  };
+}
 
 export const NO_AGE = "No age stands there, and a guess would be wrong. Ask the person how old they are.";
 

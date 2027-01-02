@@ -3,6 +3,7 @@ import type { IconName } from "../../ui/icons";
 import { type Content, type Field, openingsOf, standing } from "./apply";
 import type { Draft, Wanted } from "./drafts.svelte";
 import type { Part } from "./missing";
+import type { OpenMap } from "./onmap.svelte";
 import { isSameTitle } from "./tidy";
 
 export interface More {
@@ -37,6 +38,8 @@ export interface Adds {
   isWho?: boolean;
   /** Only what is empty: which parts of whom. */
   only?: ReadonlyMap<string, readonly Part[]>;
+  /** On which the places among them lie. */
+  map?: OpenMap;
 }
 
 const has = ({ fields, decided }: Draft, what: string, title?: string): boolean =>

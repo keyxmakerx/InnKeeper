@@ -709,6 +709,7 @@ mod tests {
             ("/maps/0", "left_off"),
             ("/maps/0", "called"),
             ("/maps/0", "thought_of"),
+            ("/maps/0", "plain_left"),
             ("/maps/0", "suggested"),
             ("/maps/0", "brushes"),
             // It stays with whoever has it.

@@ -1,4 +1,5 @@
 import type { ChatMessage } from "../../protocol/ChatMessage";
+import type { MapPlace } from "../../protocol/MapPlace";
 import type { Conflict, Data, Item } from "../data";
 import type { Content, Field } from "./apply";
 import type { NewKind } from "./drafts.svelte";
@@ -53,6 +54,8 @@ export interface KeptDraft {
   madeUp?: string;
   /** The id of the scene that new lore goes with. The same. */
   forScene?: string;
+  /** What the map called a place that gets its page with this. The same. */
+  place?: MapPlace;
   /** What the person picked of our paintings: the number of a face for somebody new, or the word
    * of a place for a new scene. It becomes their picture once they are kept. The same. */
   painted?: string;

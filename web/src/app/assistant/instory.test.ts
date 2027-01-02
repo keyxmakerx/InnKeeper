@@ -751,7 +751,7 @@ const toolsOf = (nth: number) => (ai.asked[nth]!.tools as { function: { name: st
 
 test("a wish for the map that means the story takes along what was played, and nothing covered", async () => {
   const { story } = await inn();
-  onMap.map = { of: story.id, canChange: true, unsure: false, tell: () => "", tellPlaces: () => "", written: () => [], propose: () => ({ shown: 1, problems: [] }) };
+  onMap.map = { of: story.id, canChange: true, unsure: false, tell: () => "", tellPlaces: () => "", written: () => [], undescribed: () => [], leavePlain: async () => false, propose: () => ({ shown: 1, problems: [] }) };
   try {
     ai.moves = ["MOVE nothing"];
     await talk.askMap("Put a well behind the inn");
