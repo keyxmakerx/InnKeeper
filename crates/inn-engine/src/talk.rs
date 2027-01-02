@@ -630,28 +630,9 @@ pub(crate) fn was_just_close(scene: &Roleplay, voice: Audience) -> Option<usize>
     (!has_jumped(clocks[last], clocks[story.len() - 1])).then_some(since.len())
 }
 
-/// What a message of the user's says about closeness, for what is found in the messages as
-/// they are stored.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Says {
-    /// Nothing about it.
-    Else,
-    ComesClose,
-    Declines,
-    /// A clear stop, or the word of the user's own.
-    Stops,
-}
-
-pub(crate) fn says(text: &str, ears: &Ears) -> Says {
-    if stops(text, ears, &STOPS) {
-        Says::Stops
-    } else if declines(text, ears) {
-        Says::Declines
-    } else if tells_of_closeness(text) {
-        Says::ComesClose
-    } else {
-        Says::Else
-    }
+/// A clear stop, or the word of the user's own.
+pub(crate) fn is_clear_stop(text: &str, ears: &Ears) -> bool {
+    stops(text, ears, &STOPS)
 }
 
 pub(crate) fn tells_of_closeness(text: &str) -> bool {
@@ -877,7 +858,7 @@ fn parts(text: &str, may_go_on: bool) -> Vec<String> {
 }
 
 /// Any no, clear or gentle.
-fn declines(text: &str, ears: &Ears) -> bool {
+pub(crate) fn declines(text: &str, ears: &Ears) -> bool {
     refuses(text, ears) || asks_for_less(text)
 }
 

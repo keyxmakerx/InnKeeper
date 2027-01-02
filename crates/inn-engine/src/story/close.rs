@@ -18,7 +18,7 @@ use uuid::Uuid;
 use super::{Audience, Story};
 use crate::players::{plain_name, plain_speaker};
 use crate::random::Random;
-use crate::talk::{Ears, LASTS, Says, says, tells_of_closeness};
+use crate::talk::{Ears, LASTS, declines, is_clear_stop, tells_of_closeness};
 use crate::{Roleplay, private_debug};
 
 /// So many lines go along with one reply, with the theme.
@@ -330,8 +330,12 @@ impl Since {
             was_told_word: false,
             declined: None,
         };
+        // More quiet than this changes nothing. In a long story what the others said before
+        // is not read again for each reply.
+        let enough = LASTS + EITHER.end() + 1;
         let mut heard = 0;
         let mut newest_word = None;
+        let mut others: Vec<(usize, &str)> = Vec::new();
         for message in story.branch.iter().rev() {
             since.has_begun |= message.first_move;
             let text = message.text.expose();
@@ -342,24 +346,41 @@ impl Since {
             let is_heard = is_told && has_heard(message, voice);
             if matches!(message.from, Speaker::Persona(_)) {
                 since.was_told_word |= ears.hears_own_word(text);
-                match says(text, &ears) {
-                    Says::Stops => since.was_stopped = true,
-                    Says::Declines if is_told => {
-                        since.declined.get_or_insert(heard);
-                    }
-                    Says::ComesClose if is_heard => {
-                        since.came_close = Some(message.id);
-                        newest_word.get_or_insert(heard);
-                        break;
-                    }
-                    _ => {}
+                since.was_stopped |= is_clear_stop(text, &ears);
+                // After a stop only the word of their own can still change something.
+                if since.was_stopped && (since.was_told_word || scene.stop_word.is_none()) {
+                    break;
                 }
-            } else if is_heard && tells_of_closeness(text) {
-                newest_word.get_or_insert(heard);
+                // Whether it is a no takes longest to tell, so only where it can count.
+                let is_close = is_heard && tells_of_closeness(text);
+                let is_no = is_told
+                    && (is_close || heard < LASTS)
+                    && (is_clear_stop(text, &ears) || declines(text, &ears));
+                if is_no {
+                    since.declined.get_or_insert(heard);
+                } else if is_close {
+                    since.came_close = Some(message.id);
+                    newest_word.get_or_insert(heard);
+                    break;
+                } else if is_told && since.declined.is_none() {
+                    others.push((heard, text));
+                }
+            } else if is_heard
+                && newest_word.is_none()
+                && heard < enough
+                && tells_of_closeness(text)
+            {
+                newest_word = Some(heard);
             }
             heard += usize::from(is_heard);
         }
         since.quiet = newest_word.unwrap_or(heard);
+        // One before the newest no is not asked about, and a long quiet story has none that counts.
+        if !since.was_stopped && (since.came_close.is_some() || since.has_begun) {
+            let mut others = others.iter();
+            let no = others.find(|(_, text)| declines(text, &ears));
+            since.declined = no.map(|(ago, _)| *ago).or(since.declined);
+        }
         since
     }
 
