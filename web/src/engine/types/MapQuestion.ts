@@ -71,4 +71,9 @@ shared_ids?: { [key in string]: string },
  * Goes with them: the random number of the shared story. The own one still says
  * where places lie, so that nothing moves when the story is opened to others.
  */
-shared_seed?: number | null, };
+shared_seed?: number | null, 
+/**
+ * For a player in a shared story: everybody whom the players play or played, this
+ * one too. What they write opens nothing here either.
+ */
+players?: Array<string>, };

@@ -28,6 +28,25 @@ const bytes = (text: string) => new TextEncoder().encode(text.padEnd(200, "."));
 const text = (picture: Uint8Array) => new TextDecoder().decode(picture).replace(/\.+$/, "");
 const place = (name: string, more: Partial<Piece> = {}): Piece => ({ ...newPiece({ built_in: "place" }, []), name, ...more });
 
+/** What a player's map and records hold of places. */
+async function held(guest: Guest) {
+  await guest.shared.pull();
+  const { maps, places } = await asGuest(guest);
+  const lore = (await guest.store.list("lorebook"))[0];
+  const pieces = lore ? await guest.store.list<Piece>("lore", lore.id) : [];
+  const names = pieces.flatMap((one) => (one.state === "open" ? [one.content.name] : []));
+  return { places, maps, pieces: names.sort() };
+}
+
+/** They write this in their own browser. */
+async function says({ store }: Guest, text: string) {
+  const its = new Story(store as unknown as Data, store.id);
+  await its.open();
+  const message = its.message({ from: { persona: its.saved!.playing }, name: "", text });
+  await its.save([message], (now) => ({ ...now, newest: message.id }));
+  its.close();
+}
+
 /** The inn with places around it, and Tom at the table. Quill mine and all that is
  * called Quill is for the host alone. */
 async function openMapped() {
@@ -91,7 +110,8 @@ async function look(data: Data, story: string, others: ConstructorParameters<typ
     ...(somewhere && { somewhere }),
   }));
   const at = page.crowd.people.map(({ place }) => place && page.nameOf(place as MapPlace));
-  const seen = { page, places, at, people: people.sort((a, b) => a.name.localeCompare(b.name)) };
+  const maps = page.maps.atlas.maps.length;
+  const seen = { page, maps, places, at, people: people.sort((a, b) => a.name.localeCompare(b.name)) };
   page.close();
   return seen;
 }
@@ -271,6 +291,55 @@ test("somebody who comes in later gets no place from before, and the others keep
   await settle((now) => ({ ...now, map: { ...now.map, on: false } }));
   expect(await tom.store.list("lorebook")).toEqual([]);
   expect(JSON.stringify(tom.shared.all("ledger"))).not.toContain("Quill Mine");
+});
+
+test("each player's map is made from what their persona was told", async () => {
+  const { inn, tom, tell, meet, mine, marta } = await openMapped();
+  const inside = { id: crypto.randomUUID(), title: "Inside", text: "The crown lies here.", reader: "everyone" as const, locked: false, place: null };
+  const item = (await inn.data.get<Piece>(mine.id))!;
+  await inn.data.save({ id: mine.id, collection: "lore", parent: item.parent, content: { ...mine, sections: [inside] } });
+  const una = await inn.join("Una", "from here on");
+  await meet();
+  const host = inn.own.saved!.playing;
+  const [toms, unas] = ["Tom", "Una"].map((name) => inn.book.now.people.find((one) => one.name === name)!.persona!.id);
+  const all = [host, marta, toms!, unas!];
+  await tell("They come in.", "Toll House", all);
+  const before = await held(una);
+  await tell("Dark in here.", "Quill Mine", [host, toms!]);
+  await tell("Tom is back.", "Toll House", [host, toms!]);
+  await says(una, "Is there a Quill Mine?");
+  await meet();
+  expect(sent(una)).toContain("Quill Mine");
+  expect(await held(una)).toEqual(before);
+  expect((await asGuest(tom)).places).toHaveLength(2);
+
+  await tell("Marta speaks of the Quill Mine.", "Toll House", all);
+  const after = await held(una);
+  expect(after.places).toHaveLength(2);
+  expect(after.pieces).toEqual(["Quill Mine", "Toll House"]);
+});
+
+test("a room of a house that has no name for the players waits for those who were there", async () => {
+  const { inn, tom, tell, meet, mine, pass, marta } = await openMapped();
+  const plan = { id: crypto.randomUUID(), name: "Quill's plan", inside: `piece:${mine.id}` };
+  const spots = [{ place: `piece:${pass.id}`, at: [900, 900], floor: "00000000-0000-0000-0000-000000000000" }];
+  await inn.data.save({ id: plan.id, collection: "map", parent: inn.own.id, content: { ...plan, spots } });
+  const una = await inn.join("Una", "from here on");
+  await meet();
+  const host = inn.own.saved!.playing;
+  const [toms, unas] = ["Tom", "Una"].map((name) => inn.book.now.people.find((one) => one.name === name)!.persona!.id);
+  const all = [host, marta, toms!, unas!];
+  await tell("They come in.", "Toll House", all);
+  const before = await held(una);
+  await tell("Dark in here.", "High Cairn", [host, toms!]);
+  await tell("Tom is back.", "Toll House", [host, toms!]);
+  expect(await held(una)).toEqual(before);
+  expect(sent(una)).toContain("High Cairn");
+  expect(sent(una)).not.toContain("Quill");
+  expect(await held(tom)).toMatchObject({ maps: 2, pieces: ["High Cairn", "Toll House"] });
+
+  await tell("They all go there.", "High Cairn", all);
+  expect(await held(una)).toMatchObject({ maps: 2, pieces: ["High Cairn", "Toll House"] });
 });
 
 test("whoever comes in later sees the time, the place and themselves with the first message", async () => {

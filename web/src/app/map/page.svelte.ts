@@ -84,7 +84,7 @@ export interface MapOthers {
   asked: (
     messages: readonly SavedMessage[],
     people: readonly string[],
-  ) => Pick<MapQuestion, "shared_ids" | "shared_seed" | "told">;
+  ) => Pick<MapQuestion, "shared_ids" | "shared_seed" | "told" | "players">;
 }
 
 /** What a map needs of the story that it belongs to. A scene can stand in for one. */

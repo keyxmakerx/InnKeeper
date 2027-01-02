@@ -1,12 +1,14 @@
 import { personaToSend, takeMessage, viewMessage, viewStory, withNotes } from "../../engine";
-import { viewMap, viewMapSettings, viewPlace, viewWhereabouts } from "../../engine/map";
+import { mapsForPlayer, viewMap, viewMapSettings, viewPlace, viewWhereabouts } from "../../engine/map";
 import { openRoleplay } from "../../engine/saved";
 import type { Arrived } from "../../engine/types/Arrived";
+import type { PlayersMaps } from "../../engine/types/PlayersMaps";
 import type { Whereabouts } from "../../engine/types/Whereabouts";
 import type { Going } from "../../protocol/Going";
 import type { Piece } from "../../protocol/Piece";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
+import type { StoryMap } from "../../protocol/StoryMap";
 import { emptyBook } from "../characters/records";
 import { isDeleted, isPerson, speakerId } from "../chat/story.svelte";
 import { ApiError, type Change, type Data, type Draft, type Item } from "../data";
@@ -59,6 +61,8 @@ export class PlayerStore implements StoryStore {
   private items = new Map<string, Item>();
   /** What a message was made from, so that only what changed is made anew. */
   private made = new Map<string, { from: string; entry: Entry; message: SavedMessage }>();
+  /** The last answer of `heard`, and what it was made from. */
+  private ownMaps: { from: string; messages: readonly SavedMessage[]; its: PlayersMaps } | undefined;
   /** By the message that goes there. */
   private readonly ways = new Map<string, Going>();
   private readonly listeners = new Set<(changes: Change[]) => void>();
@@ -66,6 +70,8 @@ export class PlayerStore implements StoryStore {
   private people: readonly CastRecord[] = [];
   /** Where everybody is. Only while the host shows it to all. */
   told: readonly Whereabouts[] | undefined;
+  /** Everybody whom the players play or played. */
+  players: readonly string[] = [];
   private readonly album: Album;
 
   constructor(
@@ -88,6 +94,7 @@ export class PlayerStore implements StoryStore {
     for (const stop of this.stop) stop();
     this.items.clear();
     this.made.clear();
+    this.ownMaps = undefined;
     this.tell([]);
     this.listeners.clear();
   }
@@ -199,6 +206,7 @@ export class PlayerStore implements StoryStore {
 
     const next = new Map<string, Item>();
     const made: typeof this.made = new Map();
+    const players = new Set(theirs);
     const troubles: Trouble[] = [];
     const off = new Set(record.off);
     let after: string | null = null;
@@ -225,6 +233,8 @@ export class PlayerStore implements StoryStore {
         }
       }
       made.set(id, known);
+      // Also of whoever has left, and is no longer among the people.
+      if (author !== shared.host) players.add(speakerId(known.message.from));
       next.set(id, this.item("message", id, known.message, this.id));
       after = id;
       if (shared.isOdd(id)) troubles.push({ after, what: "odd", name: undefined });
@@ -236,15 +246,18 @@ export class PlayerStore implements StoryStore {
     const persona = this.persona(this.book.now.persona.picture);
     const { roleplay, pieces } = viewStory({ id: this.id, story: withPictureId(record.story), cast, playing: mine, persona, newest: after });
     const drawn = mapsFrom([...earlier, ...parts.map(({ content }) => content as object)]);
-    this.told = drawn.map.everyone ? drawn.where : undefined;
-    const books = drawn.places.length > 0 ? [...roleplay.books, PLACES.id] : roleplay.books;
+    this.players = [...players];
+    const where = drawn.map.everyone ? drawn.where : undefined;
+    const { maps, places, told } = this.heard(roleplay, once(drawn.maps), once(drawn.places), where, [...made.values()].map(({ message }) => message));
+    this.told = told;
+    const books = places.length > 0 ? [...roleplay.books, PLACES.id] : roleplay.books;
     next.set(this.id, this.item("chat", this.id, { ...roleplay, map: drawn.map, books }));
     for (const piece of pieces) next.set(piece.id, this.item("persona", piece.id, piece));
     // Whatever ids the host's browser gave them, they take the place of nothing else.
     const add = (item: Item) => next.has(item.id) || next.set(item.id, item);
-    for (const map of drawn.maps) add(this.item("map", map.id, map, this.id));
-    if (drawn.places.length > 0) add(this.item("lorebook", PLACES.id, PLACES));
-    for (const place of drawn.places) add(this.item("lore", place.id, place, PLACES.id));
+    for (const map of maps) add(this.item("map", map.id, map, this.id));
+    if (places.length > 0) add(this.item("lorebook", PLACES.id, PLACES));
+    for (const place of places) add(this.item("lore", place.id, place, PLACES.id));
 
     const before = this.items;
     this.items = next;
@@ -255,6 +268,33 @@ export class PlayerStore implements StoryStore {
       if (!isSame(before.get(id), next.get(id))) changes.push(changeOf(item));
     }
     this.tell(changes);
+  }
+
+  /** Of the maps and places, what this player's persona has been told of. The others may
+   * have been to more places that are hidden. */
+  private heard(roleplay: SavedRoleplay, maps: StoryMap[], pieces: Piece[], where: Whereabouts[] | undefined, messages: SavedMessage[]) {
+    const told = where ?? null;
+    const all = { maps, places: pieces, told: where };
+    // A place can also lie in something hidden that is not here itself.
+    if (!pieces.some(({ spoiler }) => spoiler) && maps.every(({ inside, within }) => inside === null && within.length === 0)) return all;
+    const question = {
+      told,
+      players: [...this.players],
+      story: this.id,
+      persona: roleplay.playing,
+      settings: roleplay.map,
+      maps,
+      people: this.people.map(({ cast: { id, name } }) => ({ id, name })),
+      pieces,
+      ledger: roleplay.ledger,
+    };
+    // It goes through the whole story, so only if something in it is different.
+    const from = JSON.stringify(question);
+    const before = this.ownMaps;
+    const isSameStory = before?.messages.length === messages.length && messages.every((one, at) => one === before.messages[at]);
+    const its = before?.from === from && isSameStory ? before.its : mapsForPlayer({ ...question, messages });
+    this.ownMaps = { from, messages, its };
+    return { maps: its.maps, places: pieces.filter(({ id }) => its.pieces.includes(id)), told: its.told ?? undefined };
   }
 
   private persona(picture: string | null) {
@@ -404,6 +444,8 @@ function storyFrom(given: unknown): StoryRecord {
   return { story: story as StoryRecord["story"], services: services.map(serviceFrom), wanted: wanted.map(serviceFrom), wants_explicit, off };
 }
 
+/** What somebody read before others came counts before what all of them get. */
+const once = <T extends { id: string }>(all: readonly T[]): T[] => all.filter(({ id }, at) => all.findIndex((one) => one.id === id) === at);
 const isSame = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b);
 const changeOf = ({ id, collection, parent }: Item): Change => ({ id, collection, parent });
 

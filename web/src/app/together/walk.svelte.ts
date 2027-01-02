@@ -75,7 +75,7 @@ export class PlayersMap implements MapOthers {
   private told = $state.raw<readonly Whereabouts[]>();
   private readonly stop: () => void;
 
-  constructor(store: PlayerStore) {
+  constructor(private readonly store: PlayerStore) {
     this.told = store.told;
     this.stop = store.subscribe(() => (this.told = store.told));
   }
@@ -84,7 +84,7 @@ export class PlayersMap implements MapOthers {
     this.stop();
   }
 
-  asked(): Pick<MapQuestion, "told"> {
-    return { told: this.told ? [...this.told] : null };
+  asked(): Pick<MapQuestion, "told" | "players"> {
+    return { told: this.told ? [...this.told] : null, players: [...this.store.players] };
   }
 }

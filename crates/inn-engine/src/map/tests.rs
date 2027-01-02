@@ -75,6 +75,7 @@ fn question() -> MapQuestion {
         hidden: false,
         shared_ids: HashMap::new(),
         shared_seed: None,
+        players: Vec::new(),
         people: vec![
             person(TOM, "Tom"),
             person(MARA, "Mara Venn"),

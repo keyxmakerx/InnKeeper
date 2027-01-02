@@ -33,11 +33,15 @@ impl MapQuestion {
 
     /// What the browser of this persona's player asks, from what it got.
     fn of_player(&self, persona: Uuid, personas: &[Uuid]) -> MapQuestion {
+        self.as_player(persona, &everything(self, personas))
+    }
+
+    fn as_player(&self, persona: Uuid, sent: &MapSent) -> MapQuestion {
         let SharedMaps {
             settings,
             maps,
             places,
-        } = self.to_players(personas);
+        } = self.shared(sent, SHARED);
         let maps = maps.into_iter().map(|map| view_map(map).unwrap());
         let places = places.iter().map(|one| view_place(&one.place).unwrap());
         let mut question = MapQuestion {
@@ -49,6 +53,8 @@ impl MapQuestion {
             memories: Vec::new(),
             shared_ids: HashMap::new(),
             shared_seed: None,
+            players: sent.players.iter().copied().map(new).collect(),
+            told: (self.settings.everyone).then(|| self.whereabouts(sent)),
             ..self.clone()
         };
         for person in &mut question.people {
@@ -56,6 +62,9 @@ impl MapQuestion {
         }
         for message in &mut question.messages {
             message.id = new(message.id);
+            if let Speaker::Persona(id) = &mut message.from {
+                *id = new(*id);
+            }
             if let Present::Known(ids) = &mut message.present {
                 ids.iter_mut().for_each(|id| *id = new(*id));
             }
@@ -64,7 +73,16 @@ impl MapQuestion {
                 change.whose = new(change.whose);
             }
         }
-        question
+        if question.players.is_empty() {
+            return question;
+        }
+        let PlayersMaps { maps, pieces, told } = question.for_player();
+        question.pieces.retain(|one| pieces.contains(&one.id));
+        MapQuestion {
+            maps,
+            told,
+            ..question
+        }
     }
 }
 
@@ -419,6 +437,177 @@ fn what_a_player_writes_opens_nothing_that_lies_inside_a_hidden_place() {
     tom.from = Speaker::Persona(TOM);
     let (given, _) = after_tom(&host);
     assert_eq!(names(&given), ["Harbour", "Market", "The Inn"]);
+}
+
+/// The map of Ilse's player. Tom is played by another one.
+fn ilses(host: &MapQuestion) -> MapView {
+    let host = host.clone().hosted();
+    let sent = MapSent {
+        players: vec![TOM, ILSE],
+        ..everything(&host, &[TOM, ILSE])
+    };
+    host.as_player(ILSE, &sent).view()
+}
+
+fn says(host: &mut MapQuestion, who: Uuid, stamp: &str, text: &str) {
+    let message = host.say(stamp, &[TOM, ILSE], text);
+    message.from = Speaker::Persona(who);
+}
+
+#[test]
+fn a_players_own_map_is_made_from_what_their_persona_was_told() {
+    for (at_inn, everyone) in [(false, false), (true, false), (false, true), (true, true)] {
+        let mut host = full();
+        host.settings.everyone = everyone;
+        if at_inn {
+            // All of the inn is hidden, and its market too.
+            for piece in &mut host.pieces {
+                piece.spoiler = piece.id == id(INN);
+            }
+            host.maps[1].within = vec![MapWithin {
+                place: on(MARKET),
+                inside: loose("common room"),
+            }];
+        }
+        host.say("Harbour", &[TOM, ILSE, MARA], "Rain.");
+        let (mut with, mut without) = (host.clone(), host);
+        let places: &[&str] = match at_inn {
+            true => &["The Inn", "Market", "The QUILL Den", "Common room"],
+            false => &["The QUILL Den"],
+        };
+        for place in places {
+            with.say(place, &[TOM, MARA], "Dark.");
+            // Nobody is there who plays.
+            without.say(place, &[DUKE, MARA], "Dark.");
+        }
+        for host in [&mut with, &mut without] {
+            host.say("Harbour", &[TOM], "Tom is back.");
+        }
+        assert!(ilses(&with) == ilses(&without));
+        for name in [
+            "The QUILL Den",
+            "QUILL mill",
+            "Den",
+            "Inn",
+            "Common room",
+            "Market",
+        ] {
+            for (stamp, goes) in [("", false), ("", true), (name, false)] {
+                let after = |host: &MapQuestion| {
+                    let mut host = host.clone();
+                    says(&mut host, ILSE, stamp, &format!("I go to the {name}."));
+                    if goes {
+                        heads(host.messages.last_mut().unwrap(), TOM, Some(name), false);
+                    }
+                    says(&mut host, TOM, "", "Me too.");
+                    serde_json::to_string(&ilses(&host)).unwrap()
+                };
+                assert_eq!(after(&with), after(&without), "{name}, {stamp}, {goes}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_players_own_map_has_no_room_of_a_hidden_house_before_they_are_told() {
+    for (nesting, visited) in [
+        ("spot", "The Inn"),
+        ("spot", "Market"),
+        ("spot", "Common room"),
+        ("within", "The Inn"),
+        ("within", "Market"),
+        ("within", "Common room"),
+        // An ordinary place between has no name for them either.
+        ("between", "Market"),
+        ("between", "Common room"),
+    ] {
+        let mut host = full();
+        for piece in &mut host.pieces {
+            piece.spoiler = piece.id == id(INN);
+        }
+        match nesting {
+            "spot" => host.maps[1]
+                .spots
+                .push(spot(on(MARKET), 3_000, Uuid::nil())),
+            _ => {
+                host.maps[1].within = vec![MapWithin {
+                    place: on(MARKET),
+                    inside: loose("common room"),
+                }];
+            }
+        }
+        if nesting == "between" {
+            let mut lane = StoryMap::new(id(502), "QUILL lane".to_owned().into());
+            lane.inside = Some(loose("lane"));
+            lane.spots = host.maps[1].spots.drain(..).collect();
+            lane.within = host.maps[1].within.drain(..).collect();
+            host.maps[1].spots = vec![spot(loose("lane"), 500, Uuid::nil())];
+            lane.spots
+                .iter_mut()
+                .for_each(|one| one.floor = Uuid::nil());
+            host.maps.push(lane);
+        }
+        host.say("Harbour", &[TOM, ILSE, MARA], "Rain.");
+        let (mut with, mut without) = (host.clone(), host);
+        with.say(visited, &[TOM, MARA], "Dark.");
+        with.say("", &[TOM, MARA], "They speak of the market.");
+        // Nobody is there who plays.
+        without.say(visited, &[DUKE, MARA], "Dark.");
+        without.say("", &[DUKE, MARA], "They speak of the market.");
+        for host in [&mut with, &mut without] {
+            host.say("Harbour", &[TOM, ILSE], "Back.");
+        }
+        assert_ne!(
+            text(&after_tom(&with).0),
+            text(&after_tom(&without).0),
+            "{nesting}, {visited}"
+        );
+        let same = |with: &MapQuestion, without: &MapQuestion, what: &str| {
+            let [with, without] =
+                [with, without].map(|one| serde_json::to_string(&ilses(one)).unwrap());
+            assert_eq!(with, without, "{nesting}, {visited}, {what}");
+        };
+        same(&with, &without, "");
+        let words = ["the market", "the common room", "the inn", "the lane"];
+        // The lane is on the map only where it lies between.
+        let count = if nesting == "between" { 4 } else { 3 };
+        for word in &words[..count] {
+            for stamp in ["", word] {
+                let after = |host: &MapQuestion| {
+                    let mut host = host.clone();
+                    says(&mut host, ILSE, stamp, &format!("I go to {word}."));
+                    host
+                };
+                same(&after(&with), &after(&without), word);
+            }
+        }
+        // Once the story goes there with her, she has it.
+        with.say("Market", &[TOM, ILSE], "Warm.");
+        let market = MapPlace::Piece(new(id(MARKET)));
+        let known = |one: &ShownPlace| one.id == market && one.known == MapKnown::Visited;
+        assert!(ilses(&with).places.iter().any(known));
+    }
+}
+
+#[test]
+fn a_hidden_place_comes_to_a_players_map_when_their_persona_is_told() {
+    let mut host = full();
+    host.say("Harbour", &[TOM, ILSE], "Rain.");
+    host.say("The QUILL Den", &[TOM, MARA], "Dark.");
+    host.say("Harbour", &[TOM, MARA], "They speak of the QUILL Den.");
+    let den = |host: &MapQuestion| {
+        let places = ilses(host).places.into_iter();
+        let mut places = places.filter(|one| one.id == MapPlace::Piece(new(id(DEN))));
+        places.next().map(|one| (one.known, one.sections.len()))
+    };
+    says(&mut host, TOM, "", "I was in the QUILL Den.");
+    assert_eq!(den(&host), None);
+    host.say("Harbour", &[TOM, ILSE], "Mara nods at the QUILL Den.");
+    assert_eq!(den(&host), Some((MapKnown::Named, 0)));
+    says(&mut host, ILSE, "The QUILL Den", "I go to the QUILL Den.");
+    assert_eq!(den(&host), Some((MapKnown::Named, 0)));
+    host.say("", &[TOM, ILSE], "Dark.");
+    assert_eq!(den(&host), Some((MapKnown::Visited, 1)));
 }
 
 #[test]

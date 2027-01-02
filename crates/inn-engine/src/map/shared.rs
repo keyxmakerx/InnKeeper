@@ -2,9 +2,10 @@
 //! browser, and what a player's browser makes of it.
 //!
 //! It holds what the personas together know, worked out from the messages that the
-//! players have. Each player's browser then asks [`MapQuestion::view`] what their own
-//! persona knows, as the host's does. So a player's device can hold what another
-//! persona has seen, like the covered messages, and never what only the host knows.
+//! players have. Each player's browser then takes [`MapQuestion::for_player`] of it, and
+//! asks [`MapQuestion::view`] what their own persona knows, as the host's does. So a
+//! player's device can hold what another persona has seen, like the covered messages, and
+//! never what only the host knows.
 //!
 //! A hidden place opens for them when the story goes there, which means that the host, a
 //! character or the narrator has written a message in it. What the players write
@@ -15,13 +16,14 @@
 //! ids are new, and what has no new id stays behind.
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::hash::Hash;
 
 use inn_protocol::{
-    LedgerChange, LedgerNotes, LedgerSettings, LedgerValue, MapCalled, MapFloor, MapMade, MapMix,
-    MapOwnThing, MapShape, MapSown, MapSpot, MapStairs, MapTheme, MapThing, MapThingKind, MapUsual,
-    MapWay, MapWithin, MessageStamp, Private, STORY_LIMITS, Stamp, StoryPart, StoryProblem,
-    TogetherMaps, TogetherPlace, check_shared_map, seen,
+    LedgerChange, LedgerNotes, LedgerSettings, LedgerValue, MAP_LIMITS, MapCalled, MapFloor,
+    MapMade, MapMix, MapOwnThing, MapShape, MapSown, MapSpot, MapStairs, MapTheme, MapThing,
+    MapThingKind, MapUsual, MapWay, MapWithin, MessageStamp, Private, STORY_LIMITS, Stamp,
+    StoryPart, StoryProblem, TogetherMaps, TogetherPlace, check_shared_map, seen,
 };
 
 use super::house::{is_laid_out, laid_out};
@@ -47,7 +49,17 @@ pub struct SharedPlace {
     pub place: TogetherPlace,
 }
 
-private_debug!(SharedMaps, SharedPlace);
+/// What of it one persona has been told of.
+#[derive(Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export, export_to = "../engine/types/")]
+pub struct PlayersMaps {
+    pub maps: Vec<StoryMap>,
+    /// Those that stay.
+    pub pieces: Vec<Uuid>,
+    pub told: Option<Vec<Whereabouts>>,
+}
+
+private_debug!(SharedMaps, SharedPlace, PlayersMaps);
 
 /// Every id in these maps that needs a new one. Not of the first map, which gets the
 /// one that belongs to the shared story, nor of markers, which stay.
@@ -130,7 +142,77 @@ fn without(map: &mut StoryMap, places: &HashSet<&MapPlace>) {
     map.markers.retain(|one| !theirs(&one.belongs));
 }
 
+/// Each place that is named somewhere on this map.
+fn named_on(map: &mut StoryMap) -> Vec<&mut MapPlace> {
+    let belongs = (map.shapes.iter_mut().map(|one| &mut one.belongs))
+        .chain(map.things.iter_mut().map(|one| &mut one.belongs))
+        .chain(map.stairs.iter_mut().map(|one| &mut one.belongs))
+        .chain(map.sown.iter_mut().map(|one| &mut one.belongs))
+        .chain(map.markers.iter_mut().map(|one| &mut one.belongs));
+    let within = map.within.iter_mut();
+    let ways = map.ways.iter_mut();
+    (map.inside.iter_mut())
+        .chain(map.spots.iter_mut().map(|one| &mut one.place))
+        .chain(within.flat_map(|one| [&mut one.place, &mut one.inside]))
+        .chain(map.left_off.iter_mut())
+        .chain(ways.flat_map(|way| [&mut way.from, &mut way.to]))
+        .chain(belongs.flatten())
+        .chain(map.called.iter_mut().map(|one| &mut one.place))
+        .chain(map.thought_of.iter_mut())
+        .chain(map.suggested.iter_mut())
+        .chain(map.plain_left.iter_mut())
+        .collect()
+}
+
 impl MapQuestion {
+    /// The maps and places that came from the host, as far as this persona has been told
+    /// of them. The others may have been to more places that are hidden. Those pieces are
+    /// left out, and one that is only words gets an id on the maps that no words lead to.
+    /// Ask with the whole story, and take all that is shown from the answer.
+    pub fn for_player(&self) -> PlayersMaps {
+        let ledger = self.open_ledger();
+        let sources = self.sources();
+        let chart = Chart::new(&ledger, &sources, LedgerReader::Character(self.persona));
+        let places = &chart.places;
+        let is_told = |place: &MapPlace| {
+            let found = places.position(place).map(|at| &places.found[at]);
+            found.is_some_and(|found| found.known >= MapKnown::Named)
+                || places.rooms(true).any(|room| room == place)
+        };
+        let is_secret = |place: &MapPlace| places.is_shut(place) && !is_told(place);
+
+        let pieces = self.pieces.iter().map(|piece| piece.id);
+        let pieces = pieces.filter(|id| !is_secret(&MapPlace::Piece(*id)));
+        let pieces = pieces.collect();
+        let mut maps = self.maps.clone();
+        let mut secret: BTreeMap<String, MapPlace> = BTreeMap::new();
+        for place in maps.iter_mut().flat_map(named_on) {
+            if matches!(place, MapPlace::Loose(_)) && is_secret(place) {
+                secret.insert(place.clone().into(), place.clone());
+            }
+        }
+        let first = first_map(self.story).as_u128();
+        let secret: HashMap<MapPlace, MapPlace> = (1..)
+            .zip(secret.into_values())
+            .map(|(number, place)| {
+                let id = Uuid::from_u128(first ^ (number << 64));
+                (place, MapPlace::Piece(id))
+            })
+            .collect();
+        let hide = |place: &mut MapPlace| {
+            if let Some(other) = secret.get(place) {
+                *place = other.clone();
+            }
+        };
+        maps.iter_mut().flat_map(named_on).for_each(hide);
+        let mut told = self.told.clone();
+        for one in told.iter_mut().flatten() {
+            one.at.iter_mut().for_each(hide);
+            one.to.iter_mut().for_each(|to| hide(&mut to.place));
+        }
+        PlayersMaps { maps, pieces, told }
+    }
+
     /// The story as the players have it, without any secret line: one can name a place
     /// that nobody has spoken of.
     pub(super) fn sent_ledger(&self, sent: &MapSent) -> Ledger {
@@ -231,12 +313,13 @@ impl MapQuestion {
         let maps = settled.iter().filter_map(|map| known.map(map, story));
         // With all spots written out, one that was full can have become too large.
         let maps = maps.filter(|map| check_shared_map(map).is_ok());
+        let maps = known.in_hidden_ones(maps.collect(), story);
         SharedMaps {
             settings: TogetherMaps {
                 seed: self.shared_seed.unwrap_or_default(),
                 everyone: self.settings.everyone,
             },
-            maps: maps.collect(),
+            maps,
             places: self
                 .pieces
                 .iter()
@@ -490,6 +573,51 @@ impl<'a> Known<'a> {
             })
         });
         once(spelled, |one| one.place.clone())
+    }
+
+    /// Says of each place that lies in something hidden that it does, as the host's own map
+    /// has it. If the hidden one or a place between has no name for the players, their maps
+    /// do not show it: then it lies in a place that is not there.
+    fn in_hidden_ones(&self, mut maps: Vec<StoryMap>, story: Uuid) -> Vec<StoryMap> {
+        let first = first_map(story);
+        let own = Nested::new(self.question.story, &self.question.maps);
+        let theirs = Nested::new(story, &maps);
+        let pieces = self.question.pieces.iter();
+        let hidden = pieces.filter(|piece| piece.spoiler);
+        let hidden: HashSet<MapPlace> = hidden.map(|piece| MapPlace::Piece(piece.id)).collect();
+        let sent: HashSet<&MapPlace> = hidden
+            .iter()
+            .filter_map(|one| self.places.get(one))
+            .collect();
+        let is_hidden = |place: &MapPlace| sent.contains(place) || theirs.is_nowhere(place);
+        let mut all: Vec<MapWithin> = Vec::new();
+        for (place, new) in &self.places {
+            let around = own.around(place).skip(1).find(|one| hidden.contains(*one));
+            let Some(around) = around else { continue };
+            // One that is told to lie in another says the rest there.
+            if !theirs.within.contains_key(new) && !theirs.around(new).skip(1).any(is_hidden) {
+                let nowhere = MapPlace::Piece(first);
+                all.push(MapWithin {
+                    place: new.clone(),
+                    inside: self.place(around).unwrap_or(nowhere),
+                });
+            }
+        }
+        all.sort_by_cached_key(|one| {
+            [&one.place, &one.inside].map(|one| String::from(one.clone()))
+        });
+        for one in once(all.into_iter(), |one| one.place.clone()) {
+            let on = theirs.map_of(Some(&one.place));
+            let at = maps.iter().position(|map| map.id == on);
+            let at = at.unwrap_or_else(|| {
+                maps.insert(0, StoryMap::new(first, Private::default()));
+                0
+            });
+            if maps[at].within.len() < MAP_LIMITS.within as usize {
+                maps[at].within.push(one);
+            }
+        }
+        maps
     }
 
     /// None if none of them knows anything on it.
