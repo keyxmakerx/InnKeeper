@@ -86,6 +86,57 @@ const ALONE = [
  * knows something, and no secret that somebody keeps. */
 export const isForNarrator = (words: string): boolean => ALONE.some((one) => one.test(words));
 
+/** What somebody knows nothing of is told all the same by saying so. “She does not know who did
+ * it” tells nothing. */
+const UNAWARE =
+  /\b(?:(?:does|do|did)(?: not|n['’]t) (?:yet |even |actually )?(?:know|realise|realize|suspect)(?: yet)?|(?:is|are|was|were) unaware|ha(?:s|ve|d) no idea) (?:that \S+ \S|(?:he|she|they|his|her|their|\p{Lu}\p{L}*)\b[^.,;!?]*\b(?:is|are|was|were|has|had|did)\b)/u;
+/** Whether words about somebody say what they themselves don't know. Only if it is clear that
+ * they are meant: on a father's page “she” is somebody else. */
+export const tellsTheUnaware = (text: string, names: readonly string[]): boolean => withoutTheUnaware(text, names) !== text;
+
+/** The same words without the sentences that say so. */
+export function withoutTheUnaware(text: string, names: readonly string[]): string {
+  const own = new Set(names.flatMap((one) => one.match(/\p{L}+/gu) ?? []));
+  const namesOthers = (words: string) => (words.match(/\p{Lu}\p{L}+/gu) ?? []).some((one) => !own.has(one) && !/^(?:She|He|They|His|Her|Their|The|An?|It|In|At|On|When|But|And|Now|Once|This|That)$/.test(one));
+  let before = "";
+  const tells = (sentence: string) => {
+    const at = UNAWARE.exec(sentence)?.index;
+    const [subject = ""] = sentence.match(/^\W*\p{L}+/u) ?? [];
+    const who = subject.replace(/\W/gu, "");
+    const isOwn = own.has(who) || (/^(?:She|He|They)$/.test(who) && !namesOthers(before));
+    before += sentence;
+    if (at === undefined || !isOwn) return false;
+    const between = sentence.slice(subject.length, at);
+    return !/\b(?:he|she|they|who|neither|nobody|none|both)\b/u.test(between) && !namesOthers(between);
+  };
+  // Each with the space before it, so that the others stay as they are. What goes on about
+  // it goes too: “He has never told her.”
+  const sentences = text.split(/(?<=[.!?])(?=\s)|(?=\n)/);
+  let told = "";
+  const kept = sentences.filter((one) => {
+    if (tells(one)) told = one;
+    else if (!goesOnAbout(told, one, own)) told = "";
+    return !told;
+  });
+  return kept.length === sentences.length ? text : kept.join("").trim();
+}
+
+/** Whether a sentence speaks of the others in the one before it, or of the whole of it. */
+function goesOnAbout(told: string, sentence: string, own: ReadonlySet<string>): boolean {
+  const [first = ""] = sentence.match(/\p{L}+/u) ?? [];
+  if (!told || own.has(first)) return false;
+  if (/^(?:That|This|It|Nobody|Everybody|Everyone|Only)$/.test(first)) return true;
+  if (/^(?:He|She|They|His|Her|Their)$/.test(first)) {
+    const kinds = [/\b(?:he|his|him)\b/i, /\b(?:she|hers?)\b/i, /\b(?:they|their|them)\b/i];
+    const isOf = (words: string) => kinds.findIndex((kind) => kind.test(words));
+    const [subject = ""] = told.match(/\p{L}+/u) ?? [];
+    // Behind a name, “her father” says who is meant.
+    const [owns = ""] = told.match(/\b(?:his|her|their)\b/) ?? [];
+    return isOf(first) !== isOf(own.has(subject) ? owns : subject);
+  }
+  return new RegExp(`(?<!\\p{L})${first}(?!\\p{L})`, "u").test(told) && /^\p{Lu}/u.test(first);
+}
+
 /** The app knows a home by one word alone. */
 const HOME = /^(?:(?:their |her |his )?home|house|residence|lives (?:here|there|in|at))$/iu;
 
