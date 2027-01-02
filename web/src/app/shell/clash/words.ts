@@ -106,6 +106,19 @@ const FIELDS: Record<string, string> = {
   limits: "What must not happen",
   wishes: "Secret wishes",
   look_back: "How far back it looks",
+  close: "When it gets close",
+  word: "Your own word that ends it",
+  first_move: "Who may make the first move",
+  pace: "How fast it goes",
+  detail: "How it’s told",
+  leads: "Who leads",
+  dark: "How dark it may get",
+  checks_in: "They check in now and then",
+  calm_after: "A calm moment afterwards",
+  every_time: "Every time",
+  may_begin: "May make the first move",
+  yes: "Your answer",
+  themes: "Themes",
   hidden: "Kept from the AI",
   models: "Models",
   enabled: "In use",
@@ -161,7 +174,7 @@ export const fieldName = (name: string) =>
   FIELDS[name] ?? (name.startsWith("text+") ? FIELDS.text! : human(name));
 
 /** Fields that hold one word out of a few, which the program chose. */
-const CHOICES = new Set(["accent", "wordiness", "style", "order", "place", "stamps", "runs", "icon", "built_in", "length", "again", "reader", "also_rule", "shows"]);
+const CHOICES = new Set(["accent", "wordiness", "style", "order", "place", "stamps", "runs", "icon", "built_in", "length", "again", "reader", "also_rule", "shows", "first_move", "pace", "detail", "afterwards", "leads", "dark", "when", "how"]);
 
 /** The name of another record, if it is here and opens. */
 export type Names = (id: string) => string | undefined;
@@ -185,6 +198,7 @@ export function titleOf(collection: Collection, content: unknown): string {
     if (content.about === "taste") return "Your taste";
     if (content.about === "not_again") return "Words you’re tired of";
     if (content.about === "levels") return "What you want in stories of a level";
+    if (content.about === "close") return "What you want when it gets close";
     if (content.about === "trash") return "What lies in the trash can";
     if (content.about === "name") return "The name of a device or passkey";
     return THINGS.settings;

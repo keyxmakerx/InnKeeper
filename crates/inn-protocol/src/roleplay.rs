@@ -14,8 +14,8 @@ use uuid::Uuid;
 use crate::story::{Meter, count, turns, unique, within};
 use crate::{
     EventChange, Importance, LedgerNotes, LedgerSettings, LibraryLevel, MapSettings, Narrator,
-    Private, STORY_LIMITS, SceneOpening, Section, ServiceRef, Stamp, StoryPart, StoryProblem,
-    Tuning, Turns, Usage,
+    Private, STORY_LIMITS, SceneOpening, Section, ServiceRef, Stamp, StoryClose, StoryPart,
+    StoryProblem, Tuning, Turns, Usage,
 };
 
 mod together;
@@ -211,6 +211,10 @@ pub struct SavedRoleplay {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(as = "Option<Vec<Uuid>>", optional)]
     pub clothes_left: Vec<Uuid>,
+    /// What differs here from the user's menus for close moments. It is never shared.
+    #[serde(default, skip_serializing_if = "StoryClose::is_empty")]
+    #[ts(as = "Option<StoryClose>", optional)]
+    pub close: StoryClose,
     /// The colours of the page, set by hand. None takes them from the story's picture.
     /// Only for whoever plays, and never shared.
     #[serde(default)]
@@ -599,6 +603,11 @@ pub struct SavedMessage {
     /// What became of hints here. Never shown beside the message.
     #[serde(default)]
     pub hints: Vec<HintNote>,
+    /// Whoever wrote it was allowed to make the first move in it. What became of that is
+    /// read from the messages after it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub first_move: bool,
     /// What it changed on the characters' pages.
     #[serde(default)]
     pub ledger: LedgerNotes,
@@ -836,6 +845,7 @@ impl SavedRoleplay {
         let part = StoryPart::Ledger;
         count(part, self.clothes_left.len(), ROLEPLAY_LIMITS.clothes_left)?;
         unique(part, self.clothes_left.iter())?;
+        self.close.check(&mut meter)?;
 
         let voices = [&self.voice, &self.narrator_voice, &self.outside_voice];
         let groups = self.groups.iter().map(|group| &group.voice);
@@ -891,7 +901,8 @@ impl SavedMessage {
     }
 
     /// Deletes what it says and leaves its place in the tree. What events and hints
-    /// did here stays, because later messages build on it.
+    /// did here stays, because later messages build on it. So does `first_move`: without
+    /// it the next one could come at once, as if nobody had begun here.
     pub fn empty(&mut self) {
         self.name = Private::default();
         self.text = Private::default();

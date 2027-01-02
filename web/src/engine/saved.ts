@@ -2,6 +2,7 @@
  * Roleplays and messages on their way to and from the encrypted store. Load the
  * WebAssembly module first. Nothing here stores anything itself.
  */
+import type { CloseMenus } from "../protocol/CloseMenus";
 import type { Preset } from "../protocol/Preset";
 import type { SavedMessage } from "../protocol/SavedMessage";
 import type { SavedRoleplay } from "../protocol/SavedRoleplay";
@@ -56,6 +57,12 @@ export const openMap = (saved: string) => JSON.parse(run(() => core.openMap(save
 
 /** The text to encrypt. Throws if something is too long or there is too much of it. */
 export const saveMap = (map: StoryMap) => run(() => core.saveMap(JSON.stringify(map)));
+
+/** What the user set for close moments. Fills in what an older record leaves out. */
+export const openClose = (saved: string) => JSON.parse(run(() => core.openClose(saved))) as CloseMenus;
+
+/** The text to encrypt. Throws if something is too long or there is too much of it. */
+export const saveClose = (menus: CloseMenus) => run(() => core.saveClose(JSON.stringify(menus)));
 
 /** Throws if a number is out of its range. For the user's own settings of a model. */
 export const checkSettings = (settings: Tuning) =>

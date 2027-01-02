@@ -22,6 +22,7 @@ import { withOtherStarts, withStarts } from "../../chat/starts";
 import { acceptLore } from "../../memory/accept";
 import type { ShownMemory } from "../../../engine/types/ShownMemory";
 import { memoriesOf } from "../../memory/stored";
+import { closeWithout } from "../../close/close.svelte";
 import { Agreements, type Describe } from "../../together/agreed.svelte";
 import { type Content, Editing, type Entries, type Held } from "../editing.svelte";
 import { isFromOthers, isStoryFromOthers } from "../outside";
@@ -799,6 +800,7 @@ export class StoryPage extends Editing {
         stage: one.stage.filter((piece) => piece !== id),
       })),
       adjusted: story.adjusted.filter(({ piece }) => piece !== id),
+      ...closeWithout(story, id),
     });
   }
 

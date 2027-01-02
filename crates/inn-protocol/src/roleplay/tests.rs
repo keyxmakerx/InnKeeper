@@ -103,6 +103,7 @@ fn roleplay() -> SavedRoleplay {
         traits: None,
         moods: None,
         clothes_left: Vec::new(),
+        close: Default::default(),
         colours: None,
         may_split: true,
         narrator: Narrator {
@@ -204,6 +205,7 @@ fn message() -> SavedMessage {
             hint: id(96),
             what: HintStep::Given,
         }],
+        first_move: false,
         ledger: LedgerNotes {
             read: Some(2),
             changes: vec![LedgerChange {
@@ -519,4 +521,34 @@ fn nobody_is_twice_among_those_whose_clothes_are_not_asked_about() {
             ..
         })
     ));
+}
+
+#[test]
+fn close_moments_are_named_only_where_something_is_set() {
+    let mut story = roleplay();
+    let json = serde_json::to_value(&story).unwrap();
+    assert!(json.get("close").is_none());
+    assert_eq!(
+        serde_json::from_value::<SavedRoleplay>(json).unwrap(),
+        story
+    );
+    let one = crate::ClosePerson {
+        piece: Uuid::from_u128(1),
+        may_begin: Some(true),
+        text: Private::default(),
+    };
+    story.close.people = vec![one.clone()];
+    assert_eq!(story.check(), Ok(()));
+    let json = serde_json::to_value(&story).unwrap();
+    assert_eq!(
+        serde_json::from_value::<SavedRoleplay>(json).unwrap(),
+        story
+    );
+    story.close.people.push(one);
+    assert_eq!(
+        story.check(),
+        Err(StoryProblem::Repeated {
+            part: StoryPart::Close
+        })
+    );
 }

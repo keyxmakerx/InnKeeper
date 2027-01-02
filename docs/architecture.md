@@ -1438,6 +1438,26 @@ share or a published item. Each text has at most 2,000 letters **[default]**.
 - It goes only with the requests that write in the story, to services that the user has
   allowed for it. One that does not open counts as empty.
 
+### When it gets close
+
+The menus "NSFW" and "Edge" hold what the user wants in close moments between adults:
+who may begin, how fast it goes, a word of their own that ends it, fields and themes in
+their own words (`close.rs` in `inn-protocol`, `web/src/app/close/`).
+
+- **Three places.** Both menus are one encrypted `settings` record, `about: "close"`. It is
+  not part of the one for the levels, because an older page would drop what it does not
+  know there. What differs in one story is `SavedRoleplay.close`. A message says with
+  `first_move` that whoever wrote it was allowed to begin in it. The last two are only
+  written where something is set, so other stories still open in older versions.
+- **It never leaves.** Not in a share, a published item, a scene made of a story, or a story
+  with others. `share.rs` and `together.rs` name both fields and drop them.
+- **Nothing chosen means what stands above it**: the story, then the menu of its level, for
+  Edge then NSFW, then what the app does by itself.
+- **Only the person says who may begin.** Somebody who is taken out of a story loses that,
+  and of two devices or two people who are made one, the "no" counts.
+- **A record that does not open** is never taken for an empty one or written over. The word
+  of the user's own is then not known, and a page has to say so.
+
 ### What the user enjoys
 
 "Your taste" in the settings is a list of what the user enjoys in stories and what they

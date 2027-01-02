@@ -166,6 +166,8 @@ pub enum StoryPart {
     /// The secret wishes of a persona, their hints, and what became of those.
     Wishes,
     Own,
+    /// What the user set for close moments.
+    Close,
 }
 
 /// Why a story cannot be saved or published. Never quotes it.

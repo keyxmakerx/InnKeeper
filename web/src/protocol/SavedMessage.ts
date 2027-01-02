@@ -77,6 +77,11 @@ events: Array<EventChange>,
  */
 hints: Array<HintNote>, 
 /**
+ * Whoever wrote it was allowed to make the first move in it. What became of that is
+ * read from the messages after it.
+ */
+first_move?: boolean, 
+/**
  * What it changed on the characters' pages.
  */
 ledger: LedgerNotes, 
