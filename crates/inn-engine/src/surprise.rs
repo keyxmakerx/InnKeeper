@@ -136,6 +136,7 @@ mod tests {
     const ROOM: Room = Room {
         context: 8_000,
         reply: 500,
+        looks_back: 0,
     };
 
     fn read(answer: &str) -> Vec<(String, String)> {

@@ -14,6 +14,7 @@ const LETTER: u128 = 400;
 const ROOM: Room = Room {
     context: 8_000,
     reply: 500,
+    looks_back: 0,
 };
 
 fn wren() -> Audience {

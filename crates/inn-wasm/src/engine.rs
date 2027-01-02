@@ -490,6 +490,12 @@ pub fn message_reader(scene: &str) -> Answer {
     write(&read::<Roleplay>(scene)?.message_reader())
 }
 
+/// Whether the user's words sound as if they go somewhere, which may be nearby.
+#[wasm_bindgen(js_name = goesSomewhere)]
+pub fn goes_somewhere(text: &str) -> bool {
+    inn_engine::goes_somewhere(text, 1).is_some()
+}
+
 #[wasm_bindgen(js_name = typedOutOfCharacter)]
 pub fn typed_out_of_character(text: &str) -> Option<String> {
     inn_engine::typed_out_of_character(text)

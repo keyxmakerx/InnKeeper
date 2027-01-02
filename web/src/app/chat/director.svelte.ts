@@ -69,6 +69,8 @@ export interface Look {
   /** Whether this is a moment for the hint that is due. Undefined if it was not asked, or
    * did not say. */
   readonly isMoment: boolean | undefined;
+  /** Whether it was asked if the user has gone somewhere. */
+  readonly isLeaving: boolean;
 }
 
 /** The same for the same pieces, in any order. */
@@ -76,6 +78,8 @@ const listOf = ({ pieces }: LoreQuestion) => [...pieces].sort().join();
 
 /** Whether a question is about what to remember. */
 const isMark = (means: Means) => "mark" in means;
+/** Whether it is whether the user has gone somewhere. */
+const isGone = (means: Means) => "gone" in means;
 
 /** Some of its questions, with what their answers mean. */
 function only(question: DirectorQuestion, isMeant: (means: Means) => boolean): DirectorQuestion {
@@ -138,6 +142,12 @@ export class StoryDirector {
     return model !== undefined && !this.options.deciders().includes(model);
   }
 
+  /** Whether it can say that the user has gone somewhere. Only models that write were
+   * tried for that. */
+  get seesLeaving(): boolean {
+    return this.writes && !this.asking && !this.closed;
+  }
+
   /** The chosen model, while its service has not been allowed to read the story. */
   get asking(): Choice | undefined {
     const { saved } = this.options.story;
@@ -164,7 +174,11 @@ export class StoryDirector {
     const { roleplay } = moment;
     if (this.closed || !model || this.asking || message.out_of_character) return undefined;
     const scene = sceneOf(moment, "narrator", seed);
-    const question = askTheDirector(scene, turns, stretch, said, roleplay.director);
+    const all = askTheDirector(scene, turns, stretch, said, roleplay.director);
+    // Others at the table would have to come along, or not, without a word of theirs.
+    const isLeaving = this.seesLeaving && !this.options.isShared() && (all?.means.some(isGone) ?? false);
+    const some = all && !isLeaving ? only(all, (one) => !isGone(one)) : all;
+    const question = some?.questions.length ? some : null;
     // Room for the one about lore is kept.
     const room = MOST_ASKED - (question?.questions.length ?? 0) - 1;
     const watched = watchFor(storyOf(moment, 0), room);
@@ -174,7 +188,7 @@ export class StoryDirector {
     const hints = mayAsk ? askAboutHints(storyOf(moment, 0), isDue && !isTooSoon) : null;
     const state = question?.state ?? watched?.state ?? hints?.state;
     const isMoment = isTooSoon ? false : undefined;
-    if (state === undefined) return isTooSoon ? { found: null, isMoment } : undefined;
+    if (state === undefined) return isTooSoon ? { found: null, isMoment, isLeaving } : undefined;
 
     this.looking?.abort();
     const began = Date.now();
@@ -182,7 +196,7 @@ export class StoryDirector {
     this.choosing?.abort();
     const looking = (this.looking = new AbortController());
     const signal = AbortSignal.any([looking.signal, AbortSignal.timeout(LATEST_MS)]);
-    const look: { found: Look["found"]; isMoment: Look["isMoment"] } = { found: undefined, isMoment };
+    const look: { found: Look["found"]; isMoment: Look["isMoment"]; isLeaving: boolean } = { found: undefined, isMoment, isLeaving };
     // What an event waits for can be a secret, and the choice of lore could tell of it.
     const lore = watched || hints ? null : this.alsoLore(moment);
     const watching = watched?.questions ?? hints?.questions ?? [];

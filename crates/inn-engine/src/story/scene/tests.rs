@@ -15,6 +15,7 @@ use crate::{
 const ROOM: Room = Room {
     context: 8_000,
     reply: 500,
+    looks_back: 0,
 };
 
 /// One section for each reader, with a word that tells whose it is.
@@ -820,6 +821,21 @@ fn an_event_is_there_only_while_it_runs() {
         with(|storm| storm.sections[0].text = "a".repeat(201).into()),
         None
     );
+    // Then it is told by its name, from what stands in the background.
+    let called = |change: fn(&mut Piece), voice| {
+        let mut story = story.clone();
+        change(&mut story.books[0].pieces[0]);
+        scene_for(&story, voice).unwrap().event_called
+    };
+    let long: fn(&mut Piece) = |storm| storm.sections[0].text = "a".repeat(201).into();
+    assert_eq!(called(long, Audience::Narrator).as_deref(), Some("Storm"));
+    assert_eq!(called(long, wren()), None);
+    assert_eq!(called(|_| {}, Audience::Narrator), None);
+    let hidden: fn(&mut Piece) = |storm| {
+        storm.sections[0].text = "a".repeat(201).into();
+        storm.sections[0].reader = Reader::Narrator;
+    };
+    assert_eq!(called(hidden, Audience::Narrator), None);
     assert_eq!(
         with(|storm| storm.sections[0].text = "Rain.\nWind.".to_owned().into()),
         None

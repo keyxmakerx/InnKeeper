@@ -1,4 +1,6 @@
-use inn_protocol::{Again, DayPart, EventStep, Outcome, Plan, SavedRoleplay, Speaker, TimeOfDay};
+use inn_protocol::{
+    Again, DayPart, EventStep, NarratorStyle, Outcome, Plan, SavedRoleplay, Speaker, TimeOfDay,
+};
 use serde_json::json;
 
 use super::super::StoryBook;
@@ -485,4 +487,29 @@ fn a_group_goes_by_its_own_time() {
     assert_eq!(what_events_do(&now, &[]), []);
     now.branch.push(heard(103, "Day 3", &[9]));
     assert_eq!(store(&mut now, &[]), [(id(STORM), STARTED)]);
+}
+
+#[test]
+fn an_event_is_not_over_before_the_narrator_has_told_it() {
+    let played = |narrated_at: Option<u128>, style: NarratorStyle| {
+        let mut storm = event(STORM, "Storm", vec![words("thunder")]);
+        storm.plan.as_mut().unwrap().lasts = Some(2);
+        let mut now = story(vec![storm], &["Thunder!"]);
+        now.roleplay.narrator.style = style;
+        assert_eq!(store(&mut now, &[]), [(id(STORM), EventStep::Started)]);
+        (201..230).find(|n| {
+            let mut next = said(*n, "Go on.");
+            if narrated_at != Some(*n) {
+                next.from = Speaker::Persona(id(9));
+            }
+            now.branch.push(next);
+            !store(&mut now, &[]).is_empty()
+        })
+    };
+    assert_eq!(played(Some(201), NarratorStyle::default()), Some(202));
+    // Once it is told, what was planned counts again.
+    assert_eq!(played(Some(205), NarratorStyle::default()), Some(205));
+    assert_eq!(played(None, NarratorStyle::default()), Some(214));
+    // Where nobody narrates, nobody would ever tell it.
+    assert_eq!(played(None, NarratorStyle::None), Some(202));
 }

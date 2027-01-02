@@ -100,6 +100,9 @@ pub struct Accepts {
     /// It stops doing that when it is told so, see [`ChatParams::no_thoughts`](crate::ChatParams::no_thoughts).
     #[serde(default)]
     pub can_skip_thinking: bool,
+    /// Its replies were tried with little thinking: as good or better, and soon there.
+    #[serde(default)]
+    pub low_for_replies: bool,
 }
 
 /// Whether one model uses one setting.

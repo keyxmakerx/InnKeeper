@@ -58,7 +58,7 @@
         The {SCRIBE} is switched off in this story, so nothing is written down of what no longer fits.
       {/if}
     {:else}
-      Enough for most stories. More forgets less, but in a long story each reply costs about half as many tokens again. Less saves tokens, but characters forget small things sooner.
+      Enough for most stories. When you ask somebody about something from long ago, an AI that can read much gets more of the old story, only for that reply. More does so for every reply, but in a long story each reply costs about half as many tokens again. Less saves tokens, but characters forget small things sooner.
     {/if}
     {#each small as { name, reads } (name)}
       {name} reads {tokens(reads)} tokens at most here, so for it {reads <= LESS_IN_MIND ? "this" : "More"} changes nothing.

@@ -146,21 +146,34 @@ test("a model that thinks by itself gets room for it and no note", async () => {
   expect(JSON.stringify([...inn.store.items.values()])).not.toContain("MARKER");
 });
 
+const FLASH = "phala/deepseek-v4.1-flash-1214-uncensored";
+const GLM = "phala/glm-5.3-uncensored";
+const QWEN = "phala/qwen4-35b-a3b-uncensored";
 test.each([
-  ["phala/deepseek-v4.1-flash-1214-uncensored", false, true, 1_500],
-  ["phala/deepseek-v4.1-flash-1214-uncensored", true, undefined, 5_500],
-  ["phala/glm-5.3-uncensored", false, undefined, 5_500],
-  ["phala/glm-5.3-uncensored", true, undefined, 5_500],
-])("%s is told not to think only if it can stop and nobody asked for it: %s", async (name, think_first, no, room) => {
+  // With few thoughts, and room for them, people remember more.
+  [FLASH, "character", false, null, undefined, "low", 5_500],
+  [FLASH, "character", false, "high", undefined, "high", 9_500],
+  [FLASH, "character", true, null, undefined, undefined, 5_500],
+  [FLASH, "everyone", false, null, undefined, "low", 5_500],
+  [FLASH, "narrator", false, null, true, undefined, 1_500],
+  [QWEN, "character", false, null, true, undefined, 1_500],
+  [GLM, "character", false, null, undefined, "low", 5_500],
+  [GLM, "character", false, "medium", undefined, "medium", 5_500],
+  [GLM, "character", true, null, undefined, undefined, 5_500],
+  [GLM, "narrator", false, null, undefined, undefined, 5_500],
+] as const)("%s as %s: thoughts wanted %s, set to %s", async (name, voice, think_first, set, no, effort, room) => {
   const inn = await thinking(["\"Evening.\"\n[Next: Sam]"]);
   const at = { kind: "openai_compatible", base_url: "https://api.redpill.ai/v1", key: null, no_retention: true };
   const own = { ...at, id: `redpill-${models}`, model: name };
   Object.assign(inn.model.target, { own });
   Object.assign(inn.model, { context_tokens: 100_000 });
-  await inn.story.save([], (now) => ({ ...now, think_first }));
+  if (set) await inn.story.save([], (now) => ({ ...now, voice: { ...now.voice, settings: { ...now.voice.settings, reasoning_effort: set } } }));
+  const style = voice === "everyone" ? "voices_everyone" as const : { beside_cast: { speaks: "first_each_round" as const } };
+  await inn.story.save([], (now) => ({ ...now, think_first, narrator: { ...now.narrator, style: voice === "character" ? now.narrator.style : style } }));
   await say(inn);
   expect(inn.asked.some(asksForThoughts)).toBe(false);
   expect(inn.params[0]!.no_thoughts || undefined).toBe(no);
+  expect(inn.params[0]!.reasoning_effort ?? undefined).toBe(effort);
   expect(inn.params[0]!.max_tokens).toBe(room);
 });
 

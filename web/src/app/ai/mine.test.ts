@@ -268,7 +268,7 @@ test("a job goes to what the user picked, then to what the admin begins with", a
     purpose,
     context_tokens: null,
     explicit_allowed: true,
-    accepts: { settings: [], tools: true, tools_note: null, low_saves: false, thinks_first: false, can_skip_thinking: false },
+    accepts: { settings: [], tools: true, tools_note: null, low_saves: false, thinks_first: false, can_skip_thinking: false, low_for_replies: false },
     starts_as,
   });
   const theirs = (model: string) => ({ service: { global: S2 }, model });
@@ -343,7 +343,7 @@ const offered = (starts_as: OfferedModel["starts_as"]): OfferedModel => ({
   purpose: "chat",
   context_tokens: null,
   explicit_allowed: true,
-  accepts: { settings: [], tools: true, tools_note: null, low_saves: false, thinks_first: false, can_skip_thinking: false },
+  accepts: { settings: [], tools: true, tools_note: null, low_saves: false, thinks_first: false, can_skip_thinking: false, low_for_replies: false },
   starts_as,
 });
 const S3 = "3f0c2f0e-8f5b-4c0e-9a51-0d6c3f0b7a13";

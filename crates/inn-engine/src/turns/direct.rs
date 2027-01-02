@@ -17,6 +17,7 @@ use uuid::Uuid;
 
 use super::ask::{RESTS, WAITS, one_line};
 use super::{Choice, NextTurn, Over, REST_COUNTS_FROM, Said, Stretch, named_in, next_turn};
+use crate::prompt::outside_quotes;
 use crate::text::estimate_tokens;
 use crate::{Left, Line, Member, Roleplay, Speaker, private_debug};
 
@@ -47,6 +48,8 @@ const SURE_OF_THE_END: f32 = 0.5;
 /// In our trials this found 10 of 14 messages worth remembering, and marked 6 of
 /// 44 for nothing.
 const SURE_OF_A_MARK: f32 = 0.7;
+/// Whoever is taken away for nothing loses the scene.
+const SURE_OF_LEAVING: f32 = 0.5;
 
 /// What it can say that a scene needs. The first means that no nudge is needed.
 const NEEDS: [(&str, &str, Option<Nudge>); 7] = [
@@ -120,6 +123,22 @@ const MARKS: [(&str, MemoryMark); 8] = [
     ),
 ];
 
+/// Whether the played character has gone away with the user's own message. In our trials
+/// with two models that write, of 36 messages these found all 16 in which somebody goes,
+/// and none of the 20 that only speak of it. Change them only with new ones.
+const STILL_HERE: (&str, &str) = (
+    "still here",
+    "or only talks, thinks, remembers or asks about going somewhere, or moves about in the same place",
+);
+const GONE_TOGETHER: (&str, &str) = (
+    "somewhere else, together with the others",
+    "they go there with {user}",
+);
+const GONE_ALONE: (&str, &str) = (
+    "somewhere else, without the others",
+    "{user} has left, and nothing says that they come along",
+);
+
 /// One request to a model that only chooses.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
@@ -142,6 +161,17 @@ pub enum Means {
     Ended(String),
     Nudge(Vec<Option<Nudge>>),
     Mark(MemoryMark),
+    /// Whether the user has gone somewhere, for each option.
+    Gone(Vec<Option<Gone>>),
+}
+
+/// How the played character has left the place with the user's own message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../engine/types/")]
+pub enum Gone {
+    Together,
+    Alone,
 }
 
 /// What it said. Whatever is None, it did not say.
@@ -155,6 +185,8 @@ pub struct Direction {
     pub nudge: Option<Nudge>,
     /// For the newest message.
     pub mark: Option<MemoryMark>,
+    /// With the newest message, if that is the user's.
+    pub gone: Option<Gone>,
 }
 
 private_debug!(DirectorQuestion, Means, Direction);
@@ -216,6 +248,10 @@ pub fn ask_the_director(
                 Means::Nudge(needs.map(|(_, _, nudge)| *nudge).collect()),
             );
         }
+    }
+    if stretch.replies == 0 && last.from == Speaker::User && tells(&last.text) {
+        let (question, answer) = has_gone(&scene.persona.name, &people);
+        add(question, answer);
     }
     if director.marks {
         for (ask, mark) in MARKS {
@@ -282,6 +318,11 @@ pub fn read_the_director(question: &DirectorQuestion, answers: &[Option<Vec<f32>
                     nudge.filter(|_| *likely > enough)
                 });
             }
+            Means::Gone(options) => {
+                let sure = options.iter().zip(answer);
+                let mut sure = sure.filter(|(_, likely)| **likely > SURE_OF_LEAVING);
+                direction.gone = sure.next().and_then(|(gone, _)| *gone);
+            }
             Means::Mark(reason) => {
                 let surest = mark.map_or(SURE_OF_A_MARK, |(likely, _)| likely);
                 // The first of two that are as likely stays.
@@ -303,6 +344,37 @@ pub fn read_the_director(question: &DirectorQuestion, answers: &[Option<Vec<f32>
         .map(|(_, reason)| reason)
         .or(ended.map(|_| MemoryMark::Rest));
     direction
+}
+
+/// Whether the user tells of something, and does not only speak.
+fn tells(text: &str) -> bool {
+    outside_quotes(text).chars().any(char::is_alphabetic)
+}
+
+fn has_gone(user: &str, people: &[Person<'_>]) -> (Question, Means) {
+    let user = start_of(&one_line(user), LONGEST_NAME);
+    let has_others = people
+        .iter()
+        .any(|person| matches!(person.who, Who::Member(_)));
+    let all: &[((&str, &str), Option<Gone>)] = if has_others {
+        &[
+            (STILL_HERE, None),
+            (GONE_TOGETHER, Some(Gone::Together)),
+            (GONE_ALONE, Some(Gone::Alone)),
+        ]
+    } else {
+        &[
+            (STILL_HERE, None),
+            (("somewhere else", "{user} has left"), Some(Gone::Alone)),
+        ]
+    };
+    let options = all.iter().map(|((name, about), _)| AnswerOption {
+        name: (*name).to_owned().into(),
+        about: Some(about.replace("{user}", &user).into()),
+    });
+    let ask = format!("Where is {user} at the end of the last message?");
+    let means = all.iter().map(|(_, gone)| *gone).collect();
+    (choose(&ask, options.collect()), Means::Gone(means))
 }
 
 struct WhoIsNext {
@@ -751,6 +823,40 @@ mod tests {
         scene.branch[3].text = "How cold is it?".into();
         scene.branch[3].present = Present::Known(vec![Uuid::from_u128(2)]);
         marks_only(&scene, Turns::default());
+    }
+
+    #[test]
+    fn asks_whether_the_user_has_gone_only_where_they_tell_something() {
+        let mut scene = three();
+        let gone = |scene: &Roleplay, stretch| {
+            let question = ask(scene, stretch, None)?;
+            let means = question.means.iter();
+            let at = means
+                .clone()
+                .position(|one| matches!(one, Means::Gone(_)))?;
+            Some((question.questions[at].options.len(), question))
+        };
+        assert!(gone(&scene, talking(1)).is_none());
+        scene
+            .branch
+            .push(line(Speaker::User, "\"I walk to the mill every day.\""));
+        assert!(gone(&scene, Stretch::default()).is_none());
+        scene.branch[3].text = "\"Back soon.\" I walk to the mill.".into();
+        assert!(gone(&scene, talking(1)).is_none());
+        let (options, question) = gone(&scene, Stretch::default()).unwrap();
+        assert_eq!(options, 3);
+        let read = |sure: &str| {
+            let answers = answers(&question, &[("Where is Sam", sure)]);
+            read_the_director(&question, &answers).gone
+        };
+        assert_eq!(read(STILL_HERE.0), None);
+        assert_eq!(read(GONE_TOGETHER.0), Some(Gone::Together));
+        assert_eq!(read(GONE_ALONE.0), Some(Gone::Alone));
+        assert!(!format!("{:?}", question.questions).contains("{user}"));
+
+        // Alone there is nobody who could come along.
+        scene.cast.clear();
+        assert_eq!(gone(&scene, Stretch::default()).unwrap().0, 2);
     }
 
     #[test]

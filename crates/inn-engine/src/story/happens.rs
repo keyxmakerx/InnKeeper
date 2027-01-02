@@ -16,7 +16,7 @@ use super::Audience;
 use super::apart::{as_seen, on_stage};
 use super::clock::{Clock, StoryTime, clocks};
 use super::events::{EventTurn, Moment, Reached, advance_events, event_states, may_start};
-use super::scene::{Story, scene_for};
+use super::scene::{Story, scene_for, untold};
 use crate::lore::calls_in;
 use crate::macros::without_notes;
 use crate::memory::text::one_line;
@@ -100,6 +100,7 @@ pub fn what_events_do(story: &Story, found: &[Reached]) -> Vec<EventChange> {
         found,
         seed: story.roleplay.seed,
         present: &on_stage(&story.roleplay).collect::<Vec<_>>(),
+        untold: &untold(whole),
     };
     // Only looked at where something is due, because it takes the whole scene.
     let moment = || {

@@ -313,7 +313,7 @@ test("the scene director is asked if it is calm only when the narrator is next",
     let calm = 0;
     for (let at = 0; at < 14; at++) {
       const before = inn.directing.length;
-      await say(inn, `Marta, how are you ${at}?`);
+      await say(inn, `What a day, number ${at}.`);
       if (!inn.directing.slice(before).some(({ asks }) => asks.some((one) => /calm/i.test(one)))) continue;
       calm++;
       expect(inn.story.branch.at(-1)!.from).toBe("narrator");

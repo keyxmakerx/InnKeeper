@@ -311,6 +311,70 @@ fn words(text: &str) -> usize {
         .count()
 }
 
+/// The words with which the user says that they go somewhere, if there are any: "i go up on
+/// the wall with aldric". In their own telling only, not in quotation marks, and English
+/// only. It may be within the same place, so whoever reads it still has to judge.
+pub fn goes_somewhere(text: &str, longest: usize) -> Option<String> {
+    const GOES: [&str; 20] = [
+        "go", "walk", "head", "run", "climb", "ride", "step", "leave", "follow", "return", "hurry",
+        "drive", "enter", "sneak", "move", "march", "wander", "cross", "swim", "sail",
+    ];
+    /// "I go quiet", "I run a hand over it", "I leave it there".
+    const NOT: [&str; 14] = [
+        "on", "ahead", "quiet", "red", "pale", "silent", "still", "a", "my", "it", "that", "them",
+        "him", "her",
+    ];
+    const BETWEEN: [&str; 7] = [
+        "just", "then", "slowly", "quickly", "quietly", "both", "all",
+    ];
+    let told = outside_quotes(text).replace('*', " ");
+    let clause = told.split(['.', '!', '?', ';', '\n']).find(|clause| {
+        let lower = clause.to_lowercase();
+        let words: Vec<&str> = lower
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|word| !word.is_empty() && !BETWEEN.contains(word))
+            .collect();
+        words.iter().enumerate().any(|(at, word)| {
+            let is_own = at > 0 && matches!(words[at - 1], "i" | "we")
+                // "I get up and go outside", but not "how does this go".
+                || at > 1 && words[at - 1] == "and" && words[..at].iter().any(|w| matches!(*w, "i" | "we"));
+            is_own && GOES.contains(word) && words.get(at + 1).is_none_or(|next| !NOT.contains(next))
+                // "Should I go", "when we go", "do I leave".
+                && !words[..at - 1].iter().any(|word| {
+                    matches!(*word, "if" | "when" | "should" | "can" | "do" | "did" | "could" | "before" | "where" | "how")
+                })
+        })
+    })?;
+    Some(clause.trim().chars().take(longest).collect())
+}
+
+/// "Tell me how you got here", and not "tell me when you're ready". English only.
+pub(crate) fn wants_it_told(text: &str) -> bool {
+    const ASKED: [&str; 14] = [
+        "tell me about",
+        "tell me how",
+        "tell me why",
+        "tell me more",
+        "tell me everything",
+        "tell me the story",
+        "tell me a story",
+        "tell me what happened",
+        "tell us about",
+        "tell us how",
+        "the whole story",
+        "explain",
+        "what happened",
+        "your story",
+    ];
+    let text = text.to_lowercase();
+    ASKED.iter().any(|asked| find_word(&text, asked).is_some())
+}
+
+/// Whether somebody other than the user says something in it. `*She nods.* Sure.` does.
+fn has_speech(text: &str) -> bool {
+    text.contains(QUOTES) || (text.contains('*') && said_and_told(text, true).0 > 0)
+}
+
 /// Words said and words told.
 fn said_and_told(text: &str, uses_quotes: bool) -> (usize, usize) {
     let all = words(text);
@@ -659,11 +723,7 @@ pub(crate) fn is_talk(scene: &Roleplay) -> bool {
     }
     // Something has happened in which nobody spoke.
     let mut others = story.iter().rev().filter(|line| line.from != Speaker::User);
-    if story.len() > 2
-        && others
-            .next()
-            .is_some_and(|line| !line.text.contains(QUOTES))
-    {
+    if story.len() > 2 && others.next().is_some_and(|line| !has_speech(&line.text)) {
         return false;
     }
     let marks: usize = (story.iter().rev().take(LOOK_BACK))
@@ -678,10 +738,108 @@ pub(crate) fn is_talk(scene: &Roleplay) -> bool {
     marks + usize::from(is_shouted) < ENOUGH
 }
 
+/// Whether the user has just said something out loud, also in the middle of something else,
+/// where [`is_talk`] sees no talk. Of 136 replies to something said in three long stories
+/// [`is_talk`] found 85 and this 31 more. Those had been the longest of all.
+pub(crate) fn is_said(scene: &Roleplay) -> bool {
+    let story: Vec<&Line> = scene.story().map(|(_, line)| line).collect();
+    if scene.event_waits || story.len() < 2 {
+        return false;
+    }
+    let Some(at) = (story.iter()).rposition(|line| line.from == Speaker::User) else {
+        return false;
+    };
+    // What the narrator has told since then is what the next one answers to.
+    if at > 0 && has_come_in(story[at], story[at - 1])
+        || (story[at..].iter()).any(|line| line.from == Speaker::Narrator)
+    {
+        return false;
+    }
+    let text = &story[at].text;
+    let uses_quotes = (story.iter().rev())
+        .filter(|line| line.from == Speaker::User)
+        .take(LOOK_BACK)
+        .any(|line| line.text.contains(QUOTES));
+    let (said, told) = said_and_told(text, uses_quotes);
+    let marks: usize = (story.iter().rev().take(LOOK_BACK))
+        .map(|line| {
+            let is_users = line.from == Speaker::User;
+            marks_of_a_moment(&line.text, is_users && told == 0)
+        })
+        .sum();
+    said > 0 && !(said <= SHOUT && text.contains('!')) && marks < ENOUGH
+}
+
 #[cfg(test)]
 mod tender_tests {
     use super::*;
     use crate::testing::{line, scene};
+
+    #[test]
+    fn what_is_said_in_the_middle_of_something_is_found() {
+        let after = |story: &[(Speaker, &str)]| {
+            let mut scene = scene(&["Ilse"]);
+            scene.branch = story.iter().map(|(from, text)| line(*from, text)).collect();
+            (is_talk(&scene), is_said(&scene))
+        };
+        let ilse = Speaker::Character(uuid::Uuid::from_u128(1));
+        let user = Speaker::User;
+        let before = [(user, "I carry the boxes up."), (ilse, "She follows him.")];
+        let then = |more: &[(Speaker, &'static str)]| after(&[&before[..], more].concat());
+        assert_eq!(
+            then(&[(user, "\"Where do you want them?\"")]),
+            (false, true)
+        );
+        let walks = "I walk down to the shop on my own and go in. \"Hi. My case?\"";
+        assert_eq!(then(&[(user, walks)]), (false, true));
+        for more in [
+            &[(user, "I put the last one down.")][..],
+            &[(user, "\"Now!\"")],
+            &[(user, "I draw the knife. \"Where is it? The blood?\"")],
+            // That is what she answers to.
+            &[
+                (user, "\"Where do you want them?\""),
+                (Speaker::Narrator, "The lights go out."),
+            ],
+        ] {
+            assert_eq!(then(more), (false, false), "{more:?}");
+        }
+        let mut waits = scene(&["Ilse"]);
+        waits.branch = vec![line(ilse, "\"Yes?\""), line(user, "\"The key, please.\"")];
+        assert!(is_said(&waits));
+        waits.event_waits = true;
+        assert!(!is_said(&waits));
+    }
+
+    #[test]
+    fn going_somewhere_is_read_from_the_users_own_words() {
+        let going = |text: &str| goes_somewhere(text, 100);
+        for (text, words) in [
+            (
+                "ok. i go up on the wall with aldric. so how long",
+                "i go up on the wall with aldric",
+            ),
+            (
+                "we go upstairs and i look at the room",
+                "we go upstairs and i look at the room",
+            ),
+            ("*I get up and walk out.* Bye.", "I get up and walk out"),
+            ("\"See you.\" I leave.", "I leave"),
+        ] {
+            assert_eq!(going(text).as_deref(), Some(words), "{text}");
+        }
+        for text in [
+            "\"I go to the mill every day.\"",
+            "should i go up on the wall",
+            "i go quiet",
+            "I run a hand over the table.",
+            "i leave it on the table",
+            "i sit down. how does this go",
+            "when we go to the mill ill show you",
+        ] {
+            assert_eq!(going(text), None, "{text}");
+        }
+    }
 
     #[test]
     fn closeness_is_told_from_talk_and_from_a_fight() {
