@@ -628,11 +628,18 @@ mod tests {
         let share = json!({ "story": { "body": { "scene": scene }, "kinds": [], "books": [] },
             "explicit": false, "adults_in_messages": false, "pictures": [], "play": null });
         let share: crate::Share = serde_json::from_value(share).unwrap();
-        assert_eq!(share.check(), Err(unused));
+        // A link takes it along with its scene, and a check of the link looks at it, too.
+        assert!(share.check().is_ok());
+        let mut named = share;
+        let PublicBody::Scene(scene) = &mut named.story.body else {
+            panic!("a scene");
+        };
+        scene.map.as_mut().unwrap().name = "Marsh".to_owned().into();
+        assert_eq!(named.check(), Err(unused));
     }
 
     #[test]
-    fn maps_cannot_come_with_a_link() {
+    fn a_map_alone_cannot_come_with_a_link() {
         let share = json!({ "story": { "body": { "map": maps() }, "kinds": [], "books": [] },
             "explicit": false, "adults_in_messages": false, "pictures": [], "play": null });
         let share: crate::Share = serde_json::from_value(share).unwrap();

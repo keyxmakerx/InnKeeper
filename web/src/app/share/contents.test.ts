@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { beforeAll, expect, test } from "vitest";
+import type { PublicMaps } from "../../protocol/PublicMaps";
 import type { PublicStory } from "../../protocol/PublicStory";
 import type { Share } from "../../protocol/Share";
 import { loadVault } from "../data/testing";
@@ -11,7 +12,7 @@ beforeAll(loadVault);
 
 /** Fields that hold a fixed word, which the page shows in its own words or not at all. */
 const FIXED = new Set([
-  ..."accent icon reader built_in place style speaks order wordiness also_rule from importance again".split(" "),
+  ..."accent icon reader built_in place style speaks order wordiness also_rule from importance again distance look ground".split(" "),
 ]);
 
 /** Puts another word into every text of a share, and returns them. */
@@ -24,14 +25,19 @@ function mark(share: Share): string[] {
     for (const [key, inside] of Object.entries(value)) {
       const at = value as Record<string, unknown>;
       // A stamp has a place of its own, in words.
-      const fixed = FIXED.has(key) && !(key === "place" && "time" in value);
+      const fixed = FIXED.has(key) && !(key === "place" && "time" in value) && !(key === "from" && "forms" in value);
       if (key === "tags" || key === "any" || key === "also") at[key] = [next()];
       else if (typeof inside === "string" && !fixed) at[key] = next();
       else visit(inside);
     }
   };
   visit(share);
-  return words;
+  // The scene has a name, a line and tags of its own, and the check refuses others.
+  const { body } = share.story;
+  const map = typeof body === "object" && "scene" in body ? body.scene.map : undefined;
+  if (map) Object.assign(map, { name: "", summary: "", tags: [] });
+  const all = JSON.stringify(share);
+  return words.filter((word) => all.includes(word));
 }
 
 async function filled(): Promise<Share> {
@@ -56,6 +62,21 @@ async function filled(): Promise<Share> {
   const event = story.books.flatMap(({ pieces }) => pieces).find(({ plan }) => plan)!;
   event.plan!.starts = [{ words: { ...event.usage.words } }, { reached: { point: "", watched: true } }];
   event.plan!.outcomes = [{ id: 1, point: "", watched: true, fact: "", unnoticed: false }];
+  const floor = { floor: 0, belongs: null, form: "", colour: "", theme: "" };
+  const map = { distance: "near", look: "drawn", theme: { from: "", name: "", colours: [], forms: [] }, floors: [{ name: "" }], stairs: [], within: [], ways: [], things: [], sown: [] } as const;
+  const shape = { ...floor, ground: "water", points: [[1, 1], [900, 1], [900, 900]], mask: null, line: false, width: 0, height: 0, name: "" } as const;
+  scene.map = structuredClone({
+    name: "",
+    summary: "",
+    picture: null,
+    tags: [],
+    places: [{ named: "" }, { named: "" }],
+    maps: [
+      { ...map, name: "", inside: null, spots: [{ place: 0, at: [1, 1], floor: 0 }], shapes: [shape] },
+      { ...map, name: "", inside: 0, spots: [{ place: 1, at: [1, 1], floor: 0 }], shapes: [] },
+    ],
+    own: [{ name: "", made: { drawn: { form: { form: "", colours: [], size: 100, tall: 100 } } } }],
+  }) as unknown as PublicMaps;
   return {
     explicit: false,
     adults_in_messages: false,

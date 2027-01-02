@@ -16,6 +16,7 @@ import type { Accent } from "../../ui/theme";
 import { readerNames } from "../../ui/readers";
 import { builtInLook } from "../characters/story/values";
 import { wholeText } from "../characters/whole";
+import { partsOf } from "../library/lines";
 
 export interface Part {
   title: string;
@@ -29,6 +30,8 @@ export interface Group {
   kind?: { label: string; icon: Icon; accent: Accent };
   /** Comes along, and is not used until somebody turns it on. */
   off?: boolean;
+  /** Drawn, beside its words. */
+  map?: true;
   /** Numbers of pictures. */
   pictures: number[];
   parts: Part[];
@@ -153,6 +156,19 @@ export function contentsOf(share: Share): { groups: Group[]; messages: Line[] } 
         ...part("Your own instructions, at the end", play?.closing ?? "", readerNames.everyone),
       ],
     });
+    if (scene.map) {
+      const maps = partsOf(share.story).filter(({ group }) => group === "map");
+      groups.push({
+        title: "The map",
+        map: true,
+        pictures: [],
+        // The numbers of it stand in the drawing.
+        parts: maps.flatMap(({ title, lines }, at) => [
+          ...(at ? part("A map inside it", title) : []),
+          ...lines.flatMap(({ label, text, drawing }) => (drawing ? [] : part(label, text))),
+        ]),
+      });
+    }
     for (const { piece: one, group } of scene.cast) {
       cast.set(one.number, one.name);
       const name = scene.groups.find(({ number }) => number === group)?.name ?? "";

@@ -1,14 +1,18 @@
 import { checkShare, copyShare, EngineError, openKeptShare } from "../../engine";
-import { saveMessage, saveRoleplay } from "../../engine/saved";
+import { takeMaps } from "../../engine/map";
+import { saveMap, saveMessage, saveRoleplay } from "../../engine/saved";
 import type { CopiedPicture } from "../../engine/types/CopiedPicture";
 import type { KeptShare } from "../../protocol/KeptShare";
 import type { Kind } from "../../protocol/Kind";
 import type { Piece } from "../../protocol/Piece";
 import type { Share } from "../../protocol/Share";
 import type { ShareStatement } from "../../protocol/ShareStatement";
+import type { StoryMap } from "../../protocol/StoryMap";
 import { NotAPicture, redraw } from "../characters/pictures.svelte";
 import { type NewRecord, recordsOf } from "../characters/records";
 import { ApiError, type Data } from "../data";
+import { mapsOf } from "../library/lines";
+import { mapWith } from "../map/pictured";
 import { cleanPicture } from "../../wasm/inn_wasm";
 import { fromBase64, openShare, shareFinder, toBase64, VaultError } from "../vault";
 import type { ShareApi } from "./api";
@@ -149,22 +153,54 @@ export async function keep(
       pictures = [...pictures, { number: story.body.scene.picture, record: play.story.id }];
     }
   }
+  // The map lies below the story, and once more below its scene, so that another story
+  // which begins from that one has it too.
+  const { subject, numbers } = item;
+  const scene = typeof subject === "object" && "scene" in subject ? subject.scene[0].id : undefined;
+  const shared = mapsOf(share.story);
+  const taken = [play?.story.id, scene].flatMap((below) => {
+    if (!shared || !below) return [];
+    const into = { story: below, maps: [], begun: false, loose: [], same: [], suggested: [] };
+    return [{ below, ...takeMaps(shared, numbers, into) }];
+  });
+  const mapPictures = taken.flatMap(({ pictures }) => pictures);
+  const onMap = new Map<string, string | null>(mapPictures.map(({ id }) => [id, null]));
+  /** The maps as records, with the pictures that are saved so far. */
+  const mapRecords = (which: (map: StoryMap) => boolean = () => true): NewRecord[] =>
+    taken.flatMap(({ below, maps }) =>
+      maps.filter(which).map((one) => ({
+        id: one.id,
+        collection: "map",
+        parent: below,
+        content: JSON.parse(saveMap(mapWith(one, onMap))) as unknown,
+      })),
+    );
   // Saved without pictures first: the server takes one only for a record it has.
   const bare = records.map((one) => ({ ...one, content: withPictures(one.content, item.pictures, new Map()) }));
-  await data.saveAll(bare);
+  await data.saveAll([...bare, ...mapRecords()]);
   await save(data, id, { ...(await read(data, id)), taken: true });
 
   const saved = new Map<string, Map<number, string>>();
-  let lost = 0;
+  /** Numbers of pictures. One can belong to the story and to its scene. */
+  const lost = new Set<number>();
   for (const { number, record } of pictures) {
     try {
       const picture = await data.savePicture(record, await pictureOf(share, number));
       saved.set(record, (saved.get(record) ?? new Map<number, string>()).set(number, picture));
     } catch {
       if (data.problem === "closed") throw new ApiError("closed");
-      lost++;
+      lost.add(number);
     }
   }
+  for (const { id, number, record } of mapPictures) {
+    try {
+      onMap.set(id, await data.savePicture(record, await pictureOf(share, number)));
+    } catch {
+      if (data.problem === "closed") throw new ApiError("closed");
+      lost.add(number);
+    }
+  }
+  const drawn = new Set(mapPictures.map(({ record }) => record));
   const done = records.flatMap((one) => {
     const its = saved.get(one.id);
     if (!its) return [];
@@ -173,8 +209,9 @@ export async function keep(
     const [first] = its.values();
     return [{ ...one, content: one.collection === "chat" ? { ...(content as object), picture: first } : content }];
   });
+  done.push(...mapRecords(({ id }) => drawn.has(id)));
   if (done.length) await data.saveAll(done);
-  return { story: play?.story.id, lost };
+  return { story: play?.story.id, lost: lost.size };
 }
 
 /** Puts the saved pictures of one record in place of the ones it was copied

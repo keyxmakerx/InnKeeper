@@ -18,13 +18,13 @@
   import { toast } from "../../ui/toasts.svelte.ts";
   import WayBack from "../../ui/WayBack.svelte";
   import Drafted from "../characters/Drafted.svelte";
-  import { type Marked, marked } from "../characters/drafted";
   import { Pictures } from "../characters/pictures.svelte";
   import Shown from "../characters/Shown.svelte";
   import { saveAge } from "../chat/change";
   import { isCovered } from "../chat/groups";
   import { thingsWaiting } from "../chat/waiting";
   import { ApiError } from "../data";
+  import PickMap from "../library/PickMap.svelte";
   import { address, type Shareable } from "../shell/address";
   import type { Inside } from "../shell/screens";
   import { type SealedShare, shareLink } from "../vault";
@@ -32,8 +32,9 @@
   import { around, contentsOf, placeAt } from "./contents";
   import Contents from "./Contents.svelte";
   import { dayText } from "./days";
-  import { type Chosen, gather, type Gathered, pack, peopleIn, put, sealAgain, someoneIsGone, writtenAs } from "./gather";
+  import { type Chosen, gather, type Gathered, pack, peopleIn, put, sealAgain, someoneIsGone, toRead, writtenAs } from "./gather";
   import Made from "./Made.svelte";
+  import { SharedMap } from "./map.svelte";
   import { SharePictures } from "./pictures.svelte";
   import { why } from "./words";
 
@@ -53,6 +54,9 @@
   let books = $state<string[]>([]);
   let messages = $state(false);
   let withoutName = $state(true);
+  // svelte-ignore state_referenced_locally
+  const map = what === "story" ? new SharedMap(data, id) : undefined;
+  onDestroy(() => map?.close());
   /** The note and the instructions. */
   let notes = $state(false);
   let sexual = $state<"no" | "yes" | "">("");
@@ -64,10 +68,13 @@
 
   const story = $derived(all && typeof all.what === "object" && "story" in all.what ? all.what.story : undefined);
   const me = $derived(all?.personas.find(({ piece }) => piece.id === story?.playing)?.piece.name);
+  /** The story has a map, which goes along or stays. */
+  const hasMap = $derived(!!story?.map.on);
   const offered = $derived(all && all.what !== "lorebook" ? all.books : []);
   const chosen = $derived<Chosen>({
     books,
     messages,
+    map: map?.own,
     without_my_name: withoutName,
     note: notes,
     instructions: notes,
@@ -116,6 +123,10 @@
     if (what === "lorebook") its.push({ text: lore(all.pieces), on: true });
     for (const { book, pieces } of offered) {
       its.push({ text: `${book.name || "A lorebook"}, ${lore(pieces)}`, on: books.includes(book.id) });
+    }
+    if (hasMap) {
+      const places = map?.own?.pick.places.length;
+      its.push({ text: places ? `The map, ${count(places, "place", "places")}` : "The map", on: !!map?.own });
     }
     if (story) {
       its.push({ text: count(story.openings.length, "way to begin", "ways to begin"), on: true });
@@ -264,16 +275,7 @@
   /** Written by the assistant after it read private things, and not read over yet. */
   const unread = $derived.by(() => {
     if (!all) return [];
-    const its = [...all.pieces, ...all.cast].map(
-      ({ piece, ...place }): Marked => ({ ...place, content: piece, ...(what === "story" && { story: id }) }),
-    );
-    if (story) its.push({ collection: "chat", parent: null, content: story });
-    for (const { book, pieces } of all.books) {
-      if (what !== "lorebook" && !books.includes(book.id)) continue;
-      its.push({ collection: "lorebook", parent: null, content: book });
-      for (const content of pieces) its.push({ collection: "lore", parent: book.id, content });
-    }
-    return marked(its);
+    return toRead(all, chosen, what === "story" ? id : undefined);
   });
 
   // The link
@@ -406,6 +408,15 @@
                   bind:checked={notes}
                 />
               {/if}
+              {#if map && hasMap}
+                <Switch
+                  label="The map"
+                  hint="What you pick of its places and how they lie. Not who is where, and not who lives where."
+                  bind:checked={() => map.on, (on) => void map.put(on)}
+                />
+                {#if map.opening}<p role="status">Opening the map…</p>{/if}
+                {#if map.problem}<Notice look="problem">{map.problem}</Notice>{/if}
+              {/if}
               {#if me}
                 <Switch
                   label="Without the name you play"
@@ -415,6 +426,11 @@
               {/if}
             </div>
           </Panel>
+          {#if map?.on && map.offer && map.pick}
+            <Panel title="Its map" icon="map" line="You see it drawn in the next step.">
+              <PickMap offer={map.offer} bind:pick={() => map.pick!, (pick) => (map.pick = pick)} secret={map.secret} along="story" />
+            </Panel>
+          {/if}
         </div>
         {@render parcel()}
         <div class="main">
@@ -458,7 +474,7 @@
           </Notice>
           {#if problem}<Notice look="problem">{problem}</Notice>{/if}
           <div class="row">
-            <Button look="main" {busy} onclick={lookOver}>Look it over</Button>
+            <Button look="main" busy={busy || !!map?.opening} onclick={lookOver}>Look it over</Button>
             <Button href={back}>Cancel</Button>
           </div>
         </div>
@@ -506,6 +522,11 @@
             <Notice title="{thingsWaiting(all.waiting)} {all.waiting === 1 ? 'stays' : 'stay'} with you">
               What you wished for in this story, and secrets that would come out, until they have.
             </Notice>
+          {/if}
+          {#if hasMap && !map?.own}
+            <Notice title="The map stays with you">What you placed and drew on it is not in the copy.</Notice>
+          {:else if map?.offer?.maps.some(({ pictures }) => pictures.length)}
+            <Notice title="The picture under the map stays with you">The copy has the drawn map.</Notice>
           {/if}
           <Drafted {data} {unread} onread={packAgain} />
           <p>Whoever uses the link first gets the copy, and can pass on what they got.</p>
@@ -589,6 +610,7 @@
     width: 100%;
     margin-top: 12px;
   }
+  .what,
   .main,
   .last {
     display: grid;

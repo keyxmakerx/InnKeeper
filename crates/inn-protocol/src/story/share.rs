@@ -190,9 +190,8 @@ impl Share {
     pub fn check(&self) -> Result<ShareStatement, StoryProblem> {
         self.story.check(self.explicit, self.pictures.len())?;
         self.check_pictures()?;
-        // Maps go into the library, by themselves or with a scene. No screen would show
-        // these before they are taken.
-        if self.story.maps().is_some() {
+        // A map comes only with its story. By itself it goes into the library.
+        if let PublicBody::Map(_) = &self.story.body {
             let part = StoryPart::Map;
             return Err(StoryProblem::Unused { part });
         }
