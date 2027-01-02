@@ -37,6 +37,8 @@
   import AloudNote from "../aloud/AloudNote.svelte";
   import VoicesPage from "../aloud/VoicesPage.svelte";
   import { NAME } from "../assistant/name";
+  import { asks } from "../close/asks.svelte";
+  import { OwnClose } from "../close/close.svelte";
   import { whatHappened } from "./happens";
   import { opener } from "../assistant/opener.svelte";
   import type { Data } from "../data";
@@ -80,7 +82,7 @@
   import { OwnLevels } from "../levels/levels.svelte";
   import { Taste } from "../taste/taste.svelte";
   import { Tired } from "../tired/tired.svelte";
-  import { isNew, openWith, WORTH } from "../worth/seen.svelte";
+  import { isNew, openWith, seen, WORTH } from "../worth/seen.svelte";
   import { whyEnded } from "./turns";
   import { inWords } from "./waits";
   import { askedNarrator, askedOther } from "./asked.svelte";
@@ -127,6 +129,7 @@
   const pictures = untrack(() => new Pictures(data));
   const taste = untrack(() => new Taste(data));
   const levels = untrack(() => new OwnLevels(data));
+  const close = untrack(() => new OwnClose(data));
   const tired = untrack(() => new Tired(data));
   const playing = untrack(
     () =>
@@ -140,7 +143,7 @@
         tuningOf: (model) => models.tuningOf(model),
         // From when it was opened to others, also before the first one is in it.
         isShared: () => others !== undefined,
-        ...(!others && { taste, levels }),
+        ...(!others && { taste, levels, close }),
         tired,
         waits: (group) => others?.waits(group) ?? false,
         speed: () => pace.speed,
@@ -152,6 +155,13 @@
   const unsure = $derived(openWith(story, (story.saved?.elsewhere.length ?? 0) > 0));
   /** Only in a story that is the user's alone. */
   const noticed = $derived(others ? null : taste.waiting);
+  /** A theme of "Ask me first" that would fit now. */
+  const theme = $derived(others ? undefined : asks.of(story.id));
+  $effect(() => {
+    if (others || story.state !== "open" || playing.writing || !close.ready) return;
+    void [story.branch, story.saved, close.menus];
+    untrack(() => asks.look(story.id, playing.momentHere));
+  });
   /** Would remember and note things, and has not been allowed to read this story. */
   const scribe = $derived(memory.asking ?? ledger.asking);
   /** Why nothing is remembered or noted at the moment. */
@@ -184,6 +194,7 @@
     aloud.close();
     taste.close();
     levels.close();
+    close.close();
     tired.close();
     models.close();
     playing.close();
@@ -919,6 +930,12 @@
     </Notice>
   {/if}
   <SyncNotice {data} {problem} />
+  {#if close.problem && !others}
+    <Notice look="warning" title="Your NSFW and Edge menus don’t open">
+      Nothing in them counts right now, and your own word doesn’t end a scene. “Stop” still does.
+      <a href={address.nsfw}>Look at it</a>
+    </Notice>
+  {/if}
   {#if story.damaged.length > 0}
     <Notice look="warning" title="Something does not open any more">
       {story.damaged.join(", ")}. No AI is told about it.
@@ -1053,7 +1070,7 @@
       <Room
         title={saved.name}
         {back}
-        dot={isNew(noticed, unsure) ? WORTH : undefined}
+        dot={isNew(noticed, unsure) || (theme && theme.at > seen.at) ? WORTH : undefined}
         src={scene}
         company={wide.current ? undefined : company}
         stamp={saved.stamps === "shown" && story.stamp ? place : undefined}
@@ -1155,7 +1172,7 @@
   <DeleteMessage {playing} bind:message={deleting} />
   <Dialog title="Turns and settings" side bind:open={settings}>
     {#if saved}
-      {#if noticed || unsure.length > 0}
+      {#if noticed || unsure.length > 0 || theme}
         <div><Button icon="star" href={address.worth(story.id)}>Worth a look</Button></div>
       {/if}
       <!-- Where one goes from here, before all that is set. -->

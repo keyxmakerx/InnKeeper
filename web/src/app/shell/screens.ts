@@ -13,6 +13,8 @@ import Collection from "../characters/collection/Collection.svelte";
 import TrashPage from "../characters/trash/TrashPage.svelte";
 import Somebody from "../characters/somebody/Somebody.svelte";
 import Likes from "../characters/likes/Likes.svelte";
+import HerePage from "../close/HerePage.svelte";
+import MenuPage from "../close/MenuPage.svelte";
 import LevelsPage from "../levels/LevelsPage.svelte";
 import TastePage from "../taste/TastePage.svelte";
 import TiredPage from "../tired/TiredPage.svelte";
@@ -82,6 +84,10 @@ interface Screens {
   tired?: Component<Inside>;
   /** What the user wants in all their stories of a level. */
   levels?: Component<Inside>;
+  /** How it goes when people get close, in all stories of a level. */
+  close?: Component<Inside & { level: "nsfw" | "edge" }>;
+  /** What differs of that in one story. */
+  closeHere?: Component<Inside & { story: string }>;
   /** What waits for a yes or no. */
   worth?: Component<Inside & { story?: string }>;
   /** Shares one thing with one person. */
@@ -116,6 +122,8 @@ export const screens: Screens = {
   taste: TastePage,
   tired: TiredPage,
   levels: LevelsPage,
+  close: MenuPage,
+  closeHere: HerePage,
   worth: WorthPage,
   collection: Collection,
   trash: TrashPage,

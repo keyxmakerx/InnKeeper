@@ -1,9 +1,9 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
   import { estimateTokens } from "../../engine";
-  import type { LibraryLevel } from "../../protocol/LibraryLevel";
   import Notice from "../../ui/Notice.svelte";
   import Panel from "../../ui/Panel.svelte";
+  import Row from "../../ui/Row.svelte";
   import TextArea from "../../ui/TextArea.svelte";
   import WayBack from "../../ui/WayBack.svelte";
   import { levels as names, says } from "../characters/Level.svelte";
@@ -20,8 +20,8 @@
   // It is saved after a moment, and at once when this page goes.
   askBeforeLeaving(() => own.isWaiting, true);
 
-  const levels: LibraryLevel[] = ["sfw", "nsfw", "edge"];
-  const cost = (text: string) => text.trim() && ` About ${estimateTokens(text)} tokens with each reply.`;
+  const sfw = $derived(own.notes.sfw);
+  const cost = $derived(sfw.trim() && ` About ${estimateTokens(sfw)} tokens with each reply.`);
 </script>
 
 {#if own.ready}
@@ -39,14 +39,22 @@
       <Notice look="problem">The last change could not be saved. It is gone when you leave.</Notice>
     {/if}
 
-    {#each levels as level (level)}
+    <Panel title={names.sfw} line={says.sfw}>
+      <TextArea
+        label="In all your {names.sfw} stories"
+        hint="Every AI that writes in your {names.sfw} stories reads this.{cost}"
+        maxlength={LONGEST_LEVEL}
+        onchange={() => void own.flush()}
+        bind:value={() => sfw, (text) => own.write("sfw", text)}
+      />
+    </Panel>
+    {#each ["nsfw", "edge"] as const as level (level)}
       <Panel title={names[level]} line={says[level]}>
-        <TextArea
-          label="In all your {names[level]} stories"
-          hint="Every AI that writes in your {names[level]} stories reads this.{cost(own.notes[level])}"
-          maxlength={LONGEST_LEVEL}
-          onchange={() => void own.flush()}
-          bind:value={() => own.notes[level], (text) => own.write(level, text)}
+        <Row
+          icon={level === "nsfw" ? "moon" : "flame"}
+          title="Your {names[level]} menu"
+          line={own.notes[level].trim() || "How it goes when people get close, and what you want in all these stories"}
+          href={address[level]}
         />
       </Panel>
     {/each}

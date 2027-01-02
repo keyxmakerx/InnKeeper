@@ -101,6 +101,8 @@ export class OwnClose {
   ready = $state(false);
   /** Nothing of the menus counts, and the user's own word is not known. */
   problem: CloseProblem | undefined = $state();
+  /** Some settings are locked since the user started fresh. They don't say what they are. */
+  hasLocked = $state(false);
   unsaved = $state(false);
   /** What was changed here and is not saved yet, in its order. */
   private waiting: readonly Change[] = $state.raw([]);
@@ -174,7 +176,9 @@ export class OwnClose {
   private async look(): Promise<void> {
     const mine = ++this.looks;
     const now = await found(this.data).catch((): CloseProblem => "unread");
+    const all = await this.data.list("settings").catch(() => []);
     if (mine !== this.looks) return this.looking;
+    this.hasLocked = all.some(({ state }) => state === "locked");
     this.problem = typeof now === "string" ? now : undefined;
     const stored = typeof now === "string" ? emptyMenus() : now;
     this.menus = this.waiting.reduce((menus, change) => change(menus), stored);

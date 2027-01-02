@@ -924,3 +924,52 @@ fn a_no_counts_wherever_the_user_says_it() {
         }
     }
 }
+
+#[test]
+fn the_word_of_their_own_is_known_however_it_is_typed() {
+    let hears = |word: &str, text: &str| {
+        Ears::new(std::iter::empty(), Some(word), true).hears_own_word(text)
+    };
+    for (word, text) in [
+        ("Lantern.", "Lantern"),
+        ("“Lantern!”", "*I sit up.* lantern."),
+        ("red light", "Red-light."),
+        ("Red-light", "red light"),
+        ("red light", "\"Red... light.\""),
+        ("don’t touch", "Don't touch."),
+        ("Café", "cafe"),
+        ("Café", "Cafe\u{301}!"),
+        ("Cafe\u{301}", "CAFÉ"),
+        ("Işık", "ışık"),
+        ("ışık", "IŞIK"),
+        ("İstanbul", "istanbul"),
+        ("Größe", "GRÖSSE"),
+        ("Фонарь", "ФОНАРЬ"),
+        ("رجاء", "رجاءً"),
+        ("หยุด", "หยุดนะ"),
+        ("やめて", "もうやめて!"),
+        ("멈춰", "이제 멈춰!"),
+        ("रुको", "अब रुको।"),
+        ("❤\u{fe0f}", "ok ❤"),
+        ("🛑", "Ok🛑🛑"),
+        ("...", "Hm..."),
+        ("Lantern", "Lan\u{200b}tern"),
+        ("بس", "بس\u{200c}کن"),
+        ("łódź", "Lodz"),
+        ("rød", "ROD"),
+        ("đèn", "den"),
+    ] {
+        assert!(hears(word, text), "{word} in {text}");
+    }
+    for (word, text) in [
+        ("Lantern", "Lanterns"),
+        ("red light", "The light is red."),
+        ("red light", "red lights"),
+        ("रुको", "रुका"),
+        ("🛑", "Stay."),
+        ("\u{200b}", "Anything."),
+        (" ", "Any thing."),
+    ] {
+        assert!(!hears(word, text), "{word} in {text}");
+    }
+}

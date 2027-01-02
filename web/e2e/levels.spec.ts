@@ -20,6 +20,9 @@ test("what is written for a level stays, and the server cannot read it", async (
   await expect(page.getByRole("listitem").filter({ hasText: "Only in stories with a level." })).toContainText("“As I write”, none of these counts");
   await box(page, "SFW").fill("Slow and cosy, with dry humour.");
   await expect(page.getByRole("main")).toContainText(/About \d+ tokens with each reply/);
+  await expectAccessible(page);
+  // The other two are on the pages of their own.
+  await page.getByRole("link", { name: "Your Edge menu" }).click();
   await box(page, "Edge").fill("x".repeat(2_100));
   await expect(box(page, "Edge")).toHaveValue("x".repeat(2_000));
   await box(page, "Edge").fill("Old houses that whisper.");
@@ -30,11 +33,11 @@ test("what is written for a level stays, and the server cannot read it", async (
   // Without a pause: it is saved as the page goes.
   await page.getByRole("link", { name: "Settings" }).last().click();
   await page.getByRole("link", { name: "SFW, NSFW and Edge" }).click();
-  await expect(box(page, "Edge")).toHaveValue("Old houses that whisper.");
+  await expect(page.getByRole("link", { name: "Your Edge menu" })).toContainText("Old houses that whisper.");
 
   await page.reload();
   await expect(box(page, "SFW")).toHaveValue("Slow and cosy, with dry humour.");
+  await page.getByRole("link", { name: "Your NSFW menu" }).click();
   await expect(box(page, "NSFW")).toHaveValue("");
-  await expect(box(page, "Edge")).toHaveValue("Old houses that whisper.");
   expect(sent.join()).not.toMatch(/dry humour|that whisper/);
 });
