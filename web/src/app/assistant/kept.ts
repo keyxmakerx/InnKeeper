@@ -4,6 +4,7 @@ import type { Conflict, Data, Item } from "../data";
 import type { Content, Field } from "./apply";
 import type { NewKind } from "./drafts.svelte";
 import type { Apart, Joins, ReadBy } from "./joining";
+import { isTakenOut } from "./closely";
 import { isEmptied } from "./ownwords";
 import type { ThingKind } from "./things";
 
@@ -84,6 +85,9 @@ export interface KeptDesk {
   theirMap?: false;
   /** What the person said no to. */
   refused: readonly string[];
+  /** The fields and themes of their menus for close scenes that it holds something of. Only
+   * there if it does. */
+  menus?: readonly string[];
   /** What they typed, and did not press. */
   typed: readonly string[];
 }
@@ -124,12 +128,12 @@ export async function forgetKept(data: Records, but?: string): Promise<void> {
   for (const { id } of await readKept(data)) if (id !== but) await data.remove(id);
 }
 
-type Holds = { desk: Pick<KeptDesk, "sources" | "refs">; drafts: readonly Pick<KeptDraft, "id" | "collection" | "exists" | "home" | "goes" | "joined" | "only" | "fields" | "decided">[] };
+type Holds = { desk: Pick<KeptDesk, "sources" | "refs" | "menus">; drafts: readonly Pick<KeptDraft, "id" | "collection" | "exists" | "home" | "goes" | "joined" | "only" | "fields" | "decided">[] };
 
 /** All that has to be there, or what was deleted would live on in the conversation. */
 export const heldBy = ({ desk, drafts }: Holds): string[] => {
-  // A text for a level has no record of its own, see `levelsHeldBy`.
-  const levels = new Set([...desk.sources, ...drafts].flatMap(({ id, collection }) => (collection === "level" ? [id] : [])));
+  // A text for a level has no record of its own, see `levelsHeldBy`. A menu neither.
+  const levels = new Set([...desk.sources, ...drafts].flatMap(({ id, collection }) => (collection === "level" || collection === "close" ? [id] : [])));
   const all = [
     ...desk.sources.map(({ id }) => id),
     ...desk.refs.map(([, id]) => id),
@@ -151,6 +155,8 @@ export async function isGone(data: Looks, talk: Pick<KeptTalk, "desk" | "drafts"
   const those = heldBy(talk).filter((one) => !ids || ids.has(one));
   const items = await Promise.all(those.map((one) => data.get(one)));
   if (items.some((one) => !one)) return true;
+  const { menus = [] } = talk.desk;
+  if (menus.length && (!ids || ids.has(await data.idFor("close"))) && (await isTakenOut(data, menus))) return true;
   const levels = levelsHeldBy(talk.desk.sources, talk.drafts);
   // On a new device the texts for the levels can still be on their way.
   if (!levels.length || (ids && !ids.has(await data.idFor("levels")))) return false;
@@ -171,7 +177,7 @@ export function watchKept(data: Looks & Pick<Data, "subscribe" | "problem">, isO
   return data.subscribe((changes) => {
     if (data.problem === "closed" || isOpen()) return;
     const ids = new Set(changes.map(({ id }) => id));
-    // Among the settings stand the texts for the levels.
+    // Among the settings stand the texts for the levels and the menus.
     if (ids.size) void dropIfGone(data, ids).catch(() => undefined);
   });
 }

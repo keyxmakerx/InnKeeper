@@ -51,6 +51,7 @@ import { inBrackets, isNobody } from "./words";
 import { type Apart, type Joins, type ReadBy, withoutPerson, withPerson } from "./joining";
 import { doIt, isFixed, isSameKept, undoIt } from "./correct";
 import { type Level, openLevelById } from "./ownwords";
+import { changeMenu, type CloseThing, openMenuById } from "./closely";
 import { saveLevel } from "../levels/levels.svelte";
 import type { Thing, ThingKind } from "./things";
 import { isSameTitle, meantFor, usualSections } from "./tidy";
@@ -379,7 +380,7 @@ export class Drafts {
     const drafts = await Promise.all(
       all.flatMap(known).map(async (one) => {
         const item = one.start ? undefined : await this.data.get(one.id);
-        const level = one.collection === "level" ? await openLevelById(this.data, one.id) : undefined;
+        const level = one.collection === "level" ? await openLevelById(this.data, one.id) : one.collection === "close" ? await openMenuById(this.data, one.id) : undefined;
         const start = one.start ?? level ?? (item?.state === "open" ? opened(one.collection, item.content) : undefined);
         return start ? [Draft.from(one, start)] : [];
       }),
@@ -1083,7 +1084,11 @@ export class Drafts {
           return;
         }
         if (draft.only) await this.changeIn(draft.only.id, draft.id, next);
-        else {
+        else if (draft.collection === "close") {
+          // Where it does not open, it says so and is not written over.
+          await this.read(draft);
+          await changeMenu(this.data, draft.id, (one) => next(one) as CloseThing);
+        } else {
           const change = async () => this.write(draft, next(await this.read(draft)));
           // Or a reply that is saved in between would be lost.
           await (draft.collection === "chat" ? inTurnFor(this.data, draft.id, change) : change());
@@ -1277,8 +1282,8 @@ export class Drafts {
 
   private async read(draft: Draft): Promise<Content> {
     if (!draft.exists) return draft.start;
-    if (draft.collection === "level") {
-      const now = await openLevelById(this.data, draft.id);
+    if (draft.collection === "level" || draft.collection === "close") {
+      const now = await (draft.collection === "level" ? openLevelById : openMenuById)(this.data, draft.id);
       if (!now) throw new NotApplied("gone");
       return now;
     }
@@ -1289,6 +1294,8 @@ export class Drafts {
 
   private async write(draft: Draft, content: Content): Promise<void> {
     const { id, collection } = draft;
+    // That one is changed where it is stored, see `save`.
+    if (collection === "close") throw new NotApplied("does_not_fit");
     if (collection === "level") {
       const { level, text } = content as Level;
       return saveLevel(this.data, level, text);
@@ -1450,7 +1457,7 @@ const known = (one: KeptDraft): KeptDraft[] => {
   if (!fields.length && !decided.length && (one.fields.length || one.decided.length)) return [];
   return [{ ...one, fields, decided }];
 };
-const COLLECTIONS: readonly string[] = ["character", "persona", "lore", "lorebook", "scene", "chat", "level"] satisfies ThingKind[];
+const COLLECTIONS: readonly string[] = ["character", "persona", "lore", "lorebook", "scene", "chat", "level", "close"] satisfies ThingKind[];
 
 const WRITTEN: readonly Field["what"][] = ["name", "nicknames", "line", "age", "section", "examples", "opening", "trait", "tie", ...BESIDE];
 
@@ -1579,6 +1586,8 @@ const isSamePlace = (one: Field, two: Omit<Field, "id" | "before">): boolean =>
     ? isSameKept(one.kept, two.kept)
     : one.voicing || two.voicing
       ? one.voicing?.who === two.voicing?.who
+    : one.what === "close" || two.what === "close"
+      ? one.what === two.what && one.target === two.target
     : one.what === two.what &&
       ((one.target !== undefined && one.target === two.target) ||
         (one.what === "tie" && one.to && two.to ? one.to === two.to : (one.what === "section" ? isSameTitle : isSame)(one.title, two.title)));
@@ -1598,6 +1607,7 @@ const LABELS: Record<Field["what"], string> = {
   voice: "Voice",
   level: "Text",
   note: "Author’s note",
+  close: "When it gets close",
   nicknames: "Nicknames",
   memory: "Remembered",
   outfit: "Outfit",
@@ -1625,6 +1635,8 @@ const REASONS: Record<string, string> = {
   no_message: "The story has no message yet that could hold it.",
   too_many_nicknames: "There is room for 8 nicknames of up to 60 letters each.",
   text_too_long: "It holds at most 2,000 letters.",
+  too_long: "That is too long for this place. Make it shorter.",
+  too_many: "There is no room for another. Take one off first.",
   has_age: "Somebody gave an age in the meantime, and it stays.",
   not_a_number: "The age has to be a number.",
   does_not_fit: "That does not fit here.",

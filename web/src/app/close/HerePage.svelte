@@ -25,7 +25,7 @@
   import type { Inside } from "../shell/screens";
   import { describe } from "../together/services";
   import Ask from "./Ask.svelte";
-  import { choicesAt, choicesIn, type ClosingLevel, inWords, levelName, questions, type Question } from "./choices";
+  import { askKeeperTo, choicesAt, choicesIn, type ClosingLevel, inWords, levelName, questions, type Question } from "./choices";
   import { CLOSE_LIMITS, closeOf, closePart, NO_CHOICES, OwnClose, withAnswer, withPersonClose } from "./close.svelte";
   import DoesNotOpen from "./DoesNotOpen.svelte";
 
@@ -159,7 +159,7 @@
       </p>
       {#if !isYoung}
         <div class="keeper">
-          <Button icon="quill" onclick={() => askKeeper({ words: "In this story, when it gets close: " })}>Work on it with {NAME}</Button>
+          <Button icon="quill" onclick={() => askKeeper({ words: askKeeperTo.story })}>Work on it with {NAME}</Button>
           <SavedNote waiting={page.waiting()} />
         </div>
       {/if}

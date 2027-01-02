@@ -12,6 +12,7 @@
   import HowItShows from "../characters/HowItShows.svelte";
   import Shown from "../characters/Shown.svelte";
   import { STARTS_WITH } from "./apply";
+  import { CLOSE_NAMES, hintOf } from "./closely";
   import { type Draft as Drafted, labelOf } from "./drafts.svelte";
   import { STARTS_AFTER } from "./events";
   import { NAME } from "./name";
@@ -71,7 +72,9 @@
 
   const fields = $derived(
     draft.fields.map((one): DraftField => {
-      const { id, reader, known, before, text, state, voicing, off, what, aging, own } = one;
+      const { id, reader, known, before, text, state, voicing, off, what, aging, own, close, was } = one;
+      const hint = close && !off ? hintOf(close, talk.nameOfThing) : "";
+      const until = was && !off ? hintOf(was, talk.nameOfThing) : "";
       return {
         id,
         name: what === "tie" && (one.to || one.waitsFor) ? labelOf({ what, title: talk.drafts.all.find(({ id }) => id === (one.to ?? one.waitsFor))?.title || one.title }) : labelOf(one),
@@ -81,8 +84,9 @@
         ...(known ? { known } : {}),
         ...(what === "tie" && !one.to && !one.waitsFor && one.title !== WHOEVER_PLAYS ? { hint: "They have no page, so only the name stands there" } : {}),
         ...(aging?.isGuess && !own ? { hint: "Nothing says how old they are, this is a guess" } : {}),
+        ...(hint ? { hint: until && until !== hint ? `${hint}. Until now: ${until}` : hint } : {}),
         ...(state ? { state } : {}),
-        ...(voicing || off || what === "moods" ? { fixed: true } : {}),
+        ...(voicing || off || close?.part === "choice" || what === "moods" ? { fixed: true } : {}),
         ...(looked.has(id) ? { look: true } : {}),
         ...((isCareful && risky.has(id)) || needsLook(draft, one) ? { alone: true } : {}),
       };
@@ -254,8 +258,14 @@
         It costs about {estimateTokens(text)} tokens with each reply.
       </p>
     {/each}
-    {#if draft.collection === "level" && draft.told.size}
+    {#if (draft.collection === "level" || draft.collection === "close") && draft.told.size}
       <p class="only">{NAME} knew of other things of yours when it wrote this. Read it for anything that not every AI may know.</p>
+    {/if}
+    {#if undecided.some(({ close }) => close)}
+      <p class="only">
+        {"closeTo" in draft.start ? `Counts in all your ${CLOSE_NAMES[draft.start.closeTo]} stories that you play alone` : "Counts only in this story"}, and is sent only while a scene is close.
+        Who may make the first move is yours to set, so {NAME} leaves that to you.
+      </p>
     {/if}
     {#if coming.length}
       <p class="only">In it once you keep them: <Shown text={coming.join(", ")} />.</p>

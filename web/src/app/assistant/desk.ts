@@ -12,6 +12,7 @@ import { sameService } from "../ai";
 import { traitLines } from "../characters/whole";
 import { LibraryError } from "../library/api";
 import { fold, hasAll, hasAny, wordsIn } from "../search/words";
+import type { CloseChoices } from "../../protocol/CloseChoices";
 import { LONGEST_LEVEL } from "../levels/levels.svelte";
 import { address, type Screen } from "../shell/address";
 import { type Field, pieceOf, standing } from "./apply";
@@ -23,6 +24,7 @@ import { collectionOf, sectionFor, isThrownAway, labelOf, type Draft, type Draft
 import { isTopic, TOPICS } from "./help";
 import { playedWith } from "./played";
 import { fewest, isAboutTies, isForNarrator, tellsTheUnaware, withoutTheUnaware, isTooYoung, tieIn, tieOf, tieText, tiesForAi, tiesIn } from "./tied";
+import { hadOthers } from "../chat/groups";
 import { bondOf, sortByWord, suggested, WHOEVER_PLAYS } from "../characters/ties";
 import type { Reader } from "../../protocol/Reader";
 import { type Circle, circleOf, isPlace, type Member, type Place, type Told, toldOf } from "./circle";
@@ -45,6 +47,9 @@ import { NARRATOR } from "../aloud/script";
 import { GROWN, isStated, isWrittenYoung, soundsYoung, textsOf, youngElsewhere } from "./ages";
 import type { Voicings } from "./voicing.svelte";
 import { givenAway, givenAwayBy, leftOver, isForAll, isSameTitle, sayYou, tellSecrets, tidy, usualSections } from "./tidy";
+import { asksClose, type AsksClose, ASKS_NO_CLOSE, type Choice, CHOICE_NAMES, choicesOf, type CloseAs, CLOSE_LEVELS, closeAs, type CloseLevel, closeStanding, goesOnClose, isStillClose, isTheirTheme, picksClose, saysFirstMove, saysWhoLeads, tellsOfYoung, USES, WHENS, wantsAsking, withButtons, withClosePart } from "./closely";
+import { questions } from "../close/choices";
+import { CLOSE_LIMITS, closeOf } from "../close/close.svelte";
 import { ASKS_NOTHING, asksFor, type AsksFor, goesOn, picks, LEVEL_NAMES, LEVELS, LONGEST_NOTE } from "./ownwords";
 import { traitIn } from "./traits";
 import { besideForAi, besideIn, dressedIn, isAboutBeside, WEARS, wantsOutfit } from "./beside";
@@ -492,6 +497,51 @@ export const TELLS_TOOL: ToolDefinition = tool(
   ["of"],
 );
 
+/** Only once the person's own words ask for it, with what they asked about, so that it leaves
+ * room with a small model. None of it is a level, who makes the first move, or the word that
+ * ends it: those are for the person alone. */
+export function closeTool({ levels, story }: AsksClose): ToolDefinition {
+  const isAny = !levels.length && !story;
+  const hasMenu = isAny || levels.length > 0;
+  const hasEdge = isAny || story || levels.includes("edge");
+  return tool(
+    "close_menu",
+    "The person's menus for when a scene gets close: for all NSFW stories (nsfw), all Edge stories (edge), or one story (story). With only `of` you get what stands there. Then call it again with only what changes, and they see drafts. Short, only what they said, and never suggest a theme. The level and who makes the first move they set themselves on that page: say so.",
+    {
+      of: { type: "string", enum: isAny ? [...CLOSE_LEVELS, "story"] : [...levels, ...(story ? ["story"] : [])] },
+      ...(story ? { ref: { type: "string", description: "Which story. Without it the open one." } } : {}),
+      ...Object.fromEntries(choicesOf(hasEdge ? "edge" : "nsfw").map((one) => [one, { type: "string", enum: [...Object.keys(questions[one].options), "usual"] }])),
+      ...(hasMenu
+        ? {
+            fields: {
+              type: "array",
+              description: "Their own, such as “When nervous”. Not for story.",
+              items: {
+                type: "object",
+                properties: {
+                  name: TEXT,
+                  text: { type: "string", description: `One sentence, at most ${CLOSE_LIMITS.field} letters.` },
+                  when: { type: "string", enum: Object.keys(WHENS) },
+                  who: { type: "string", description: "One character, or everybody." },
+                  every_time: { type: "boolean", description: "Else it takes turns, which is better." },
+                  remove: { type: "boolean" },
+                },
+                required: ["name"],
+              },
+            },
+          }
+        : {}),
+      ...(hasMenu && hasEdge
+        ? { themes: { type: "array", items: { type: "object", properties: { text: TEXT, how: { type: "string", enum: Object.keys(USES), description: "ask_first if they want to be asked." }, remove: { type: "boolean" } }, required: ["text"] } } }
+        : {}),
+      ...(isAny || story
+        ? { people: { type: "array", description: "Only for story: what somebody is like when close.", items: { type: "object", properties: { who: TEXT, text: TEXT, remove: { type: "boolean" } }, required: ["who"] } } }
+        : {}),
+    },
+    ["of"],
+  );
+}
+
 /** The draft tool has this only once the person's own words give a nickname. */
 const withNicknames = (one: ToolDefinition): ToolDefinition => {
   if (one.name !== "draft") return one;
@@ -547,6 +597,8 @@ const NOT_WRITTEN = "Not written yet";
 const NOT_ALL_FITS = "Not all of it fits what stands there now, and the rest is on the card. To know why, read it with this ref.";
 
 /** Models tell the person that a draft is ready if this does not say that it is not. */
+const ONLY_CLOSE = "The person's menus for close scenes are read and written only with close_menu, once they ask about them.";
+const NOT_THERE = "Nothing of this counts in that story. Its page “When it gets close” tells the person why. Say that, and no guess of yours.";
 const ONLY_OWN_WORDS = "The person's text for a level is read and written only with own_words, once they ask about it.";
 const EXAMPLES = "Example lines";
 const LINE_OF = "In one line";
@@ -748,6 +800,9 @@ export class Desk {
   private wish = "";
   /** Which of their texts for every AI the person asks about. */
   private asksOf: AsksFor = ASKS_NOTHING;
+  private asksClose: AsksClose = ASKS_NO_CLOSE;
+  /** Whether the menus got a draft, or were refused one, since the person wrote. Only reading is neither. */
+  hasDraftedClose = false;
   /** Those that the AI was told as they are, or wrote. */
   private readonly heard = new Map<string, string>();
   private clearing: Clearing | undefined;
@@ -898,6 +953,7 @@ export class Desk {
       texts: this.texts,
       published: this.published,
       maps: [...this.maps],
+      ...(this.menus.length ? { menus: this.menus } : {}),
       ...(this.maps.size && !this.hasTheirMap ? { theirMap: false } : {}),
       refused: [...this.refused],
       typed: [...this.messages.slice(0, -typed.length || undefined).flatMap(noesIn), ...typed],
@@ -927,6 +983,7 @@ export class Desk {
     this.hasTheirMap ||= kept.maps.length > 0 && kept.theirMap !== false;
     for (const id of kept.maps) await this.lookAtMap(id);
     for (const id of kept.refused) this.refused.add(id);
+    for (const id of kept.menus ?? []) this.toldMenus.add(id);
     this.messages.push(...kept.typed);
     this.published = kept.published;
     this.back = kept.inside;
@@ -938,6 +995,15 @@ export class Desk {
     return levelsHeldBy([...this.sources.values()], this.options.drafts.all).filter((id) => !gone.has(id));
   }
   private readonly emptied = new Set<string>();
+
+  /** The fields and themes of their menus that this conversation holds something of. */
+  get menus(): string[] {
+    const kept = this.options.drafts.all.flatMap(({ fields }) =>
+      fields.flatMap(({ close, target, state }) => ((close?.part === "field" || close?.part === "theme") && target && state === "kept" ? [target] : [])),
+    );
+    return [...new Set([...this.toldMenus, ...kept])];
+  }
+  private readonly toldMenus = new Set<string>();
 
   /** Those that this conversation holds something of. */
   knownOf(ids: readonly string[]): string[] {
@@ -995,6 +1061,9 @@ export class Desk {
     this.wish = isNewWish ? own : this.clears ? `${this.wish}\n${own}` : "";
     const asks = asksFor(own, isNew);
     this.asksOf = asks.any ? asks : words.length <= SHORT_ANSWER ? goesOn(this.asksOf, own) : ASKS_NOTHING;
+    const close = asksClose(withButtons(words, own), isNew);
+    this.hasDraftedClose = false;
+    this.asksClose = close.any ? close : words.length <= SHORT_ANSWER || isStillClose(this.asksClose, own, isNew) ? goesOnClose(this.asksClose, own) : ASKS_NO_CLOSE;
     // The card belongs to what they wrote before.
     this.clearing?.close();
     this.clearing = undefined;
@@ -1012,6 +1081,7 @@ export class Desk {
   press(answer: string): void {
     this.saysKeep = takesBack(answer);
     this.asksOf = picks(this.asksOf, answer);
+    this.asksClose = picksClose(this.asksClose, answer);
   }
 
   /** What to tell the AI of the open page. No names. */
@@ -1438,6 +1508,8 @@ export class Desk {
         return this.ages(wanted, service);
       case "own_words":
         return this.ownWords(wanted, service);
+      case "close_menu":
+        return this.closeMenu(wanted, service);
       case "explain":
         return isTopic(wanted.topic) ? { text: TOPICS[wanted.topic] } : problem("No such topic.");
       default:
@@ -1477,6 +1549,7 @@ export class Desk {
       ...(this.options.voicings.source ? [VOICE_TOOL] : []),
       ...(this.mayLackAges ? [AGE_TOOL] : []),
       ...(this.asksOf.any ? [TELLS_TOOL] : []),
+      ...(this.asksClose.any ? [closeTool(this.asksClose)] : []),
     ].map((one) => (this.speaksOfTies || (one.name === "draft" && (this.isTying || (this.makesNew && wantsSeveral(this.words)))) ? withTies(one) : one));
   }
 
@@ -1929,6 +2002,7 @@ export class Desk {
     }
     const draft = this.options.drafts.byRef(String(wanted.ref));
     if (draft?.collection === "level") return problem(ONLY_OWN_WORDS);
+    if (draft?.collection === "close") return problem(ONLY_CLOSE);
     if (draft && !draft.exists) return this.written(draft);
     const id = draft?.id ?? (typeof wanted.ref === "string" ? this.refs.get(wanted.ref) : undefined);
     if (!id) return problem("No such ref. Search first.");
@@ -2144,6 +2218,7 @@ export class Desk {
     const id = this.refs.get(ref);
     let draft = drafts.byRef(ref);
     if (draft?.collection === "level") return notDrafted(ONLY_OWN_WORDS);
+    if (draft?.collection === "close") return notDrafted(ONLY_CLOSE);
     let thing = id ? things.get(id) : undefined;
     // Large models guess the ref of what they write next, and it is that of something else.
     if (this.isOtherThing(wanted, draft?.collection ?? thing?.collection, draft)) {
@@ -2976,6 +3051,235 @@ export class Desk {
     };
   }
 
+  // The menus for close scenes
+
+  /** Tells one, or drafts changes to it. Only what the person's own words are about. */
+  private closeMenu(wanted: Record<string, unknown>, service: ServiceRef): Promise<object> | object {
+    const { any, story, levels } = this.asksClose;
+    if (!any) return problem("The person did not ask about that.");
+    const level = levels.find((one) => one === wanted.of);
+    if (level) return this.ownMenu(level, wanted, service);
+    if (story && wanted.of === "story") return this.closeInStory(wanted, service);
+    const meant = [...levels, ...(story ? ["story"] : [])];
+    if (meant.length === 1) return problem(`The person means of: ${meant[0]}. Call it again with that.`);
+    return problem("The person did not say that they mean this one. Ask which: all NSFW stories, all Edge stories, or only this story.");
+  }
+
+  private async ownMenu(level: CloseLevel, wanted: Record<string, unknown>, service: ServiceRef): Promise<object> {
+    const { things } = this.options;
+    await things.ready();
+    const asked = await things.menu(level);
+    if (!asked) return problem("That menu does not open on this device now. Go on without it.");
+    if (!this.mayGoTo(asked, service) && !(await this.askFor([asked], service, false, true))) return NOT_READ;
+    // It may have changed while the question was open.
+    const thing = await things.menu(level);
+    if (!thing) return problem("That menu does not open on this device now. Go on without it.");
+    const { menu } = thing.content;
+    const nameFor = (id: string) => {
+      const who = things.get(id);
+      return who && isPerson(who) && !this.isSpoiler(who) && this.mayGoTo(who, service) ? who.name : "somebody you don't know of";
+    };
+    const now = {
+      ...this.choicesNow(menu.choices, choicesOf(level)),
+      fields: menu.fields.map(({ name, text, when, who, every_time }) => ({ name, text, when, who: who === null ? "everybody" : nameFor(who), every_time })),
+      ...(level === "edge" ? { themes: menu.themes.map(({ text, how }) => ({ text, how })) } : {}),
+    };
+    if (menu.fields.length + menu.themes.length || choicesOf(level).some((one) => menu.choices[one] !== null)) this.take(thing);
+    for (const { id } of [...menu.fields, ...menu.themes]) this.toldMenus.add(id);
+
+    const problems: string[] = [];
+    const parts: ClosePart[] = this.choiceParts(thing, wanted, choicesOf(level), problems);
+    const pending = this.options.drafts.all.find(({ id }) => id === thing.id)?.fields.filter(({ state }) => !state) ?? [];
+    for (const one of listIn(wanted.fields)) {
+      const name = textIn(one.name)?.trim() ?? "";
+      const says = `“${inBrackets(name)}”`;
+      if (!name) continue;
+      const there = menu.fields.find((it) => isSame(it.name, name));
+      const waiting = pending.find(({ close, title }) => close?.part === "field" && isSame(title, name));
+      const target = there?.id ?? waiting?.target ?? crypto.randomUUID();
+      const was = closeAs(thing.content, target);
+      if (one.remove === true) {
+        if (there) parts.push({ title: there.name, target, close: was!, was: was!, before: there.text, text: "Taken off", off: true });
+        else problems.push(`There is no field ${says}.`);
+        continue;
+      }
+      const old = was ?? waiting?.close;
+      const known = old?.part === "field" ? old : undefined;
+      const text = textIn(one.text)?.trim() || there?.text || waiting?.text || "";
+      if (!text) {
+        problems.push(`${says} has no text.`);
+        continue;
+      }
+      const said = textIn(one.who)?.trim();
+      let who = known?.who ?? null;
+      if (said && isSame(said, "everybody")) who = null;
+      else if (said && !(known?.who && isSame(nameFor(known.who), said))) {
+        const id = this.refs.get(said) ?? this.called(said);
+        const somebody = id === undefined ? undefined : things.get(id);
+        // Somebody hidden gets the same answer as nobody.
+        if (somebody?.collection !== "character" || this.isSpoiler(somebody) || !this.mayGoTo(somebody, service) || (somebody.content.age ?? 0) < GROWN) {
+          problems.push(`For ${says} you know of no character “${inBrackets(said)}” whose page gives an age of ${GROWN} or over. Search for them first, or leave it for everybody.`);
+          continue;
+        }
+        who = somebody.id;
+      }
+      const when = Object.keys(WHENS).find((it) => it === one.when) as keyof typeof WHENS | undefined;
+      const close: CloseAs = { part: "field", name: there?.name ?? name, when: when ?? known?.when ?? "any", who, every_time: typeof one.every_time === "boolean" ? one.every_time : (known?.every_time ?? false) };
+      parts.push({ title: close.name, target, close, ...(was ? { was } : {}), before: there?.text ?? "", text });
+    }
+    const themes = listIn(wanted.themes);
+    if (themes.length && level !== "edge") problems.push("Themes stand only in the menu for Edge.");
+    else for (const one of themes) {
+      const text = textIn(one.text)?.trim() ?? "";
+      if (!text) continue;
+      const there = menu.themes.find((it) => isSame(it.text, text));
+      const waiting = pending.find((it) => it.close?.part === "theme" && isSame(it.text, text));
+      const target = there?.id ?? waiting?.target ?? crypto.randomUUID();
+      const was = closeAs(thing.content, target);
+      if (one.remove === true) {
+        if (there) parts.push({ title: "Theme", target, close: was!, was: was!, before: there.text, text: "Taken off", off: true });
+        else problems.push(`There is no theme “${inBrackets(text)}”.`);
+        continue;
+      }
+      if (!there && !isTheirTheme(text, this.messages)) {
+        problems.push(`The person did not name the theme “${inBrackets(text)}”. Take only their own words, and suggest none.`);
+        continue;
+      }
+      const old = was ?? waiting?.close;
+      const how = (Object.keys(USES) as (keyof typeof USES)[]).find((it) => it === one.how) ?? (old?.part === "theme" ? old.how : "ask_first");
+      // Of several, only the AI can tell which one they meant.
+      const asksFirst = themes.length === 1 && wantsAsking(text, this.messages);
+      parts.push({ title: "Theme", target, close: { part: "theme", how: asksFirst ? "ask_first" : how }, ...(was ? { was } : {}), before: there?.text ?? "", text: there?.text ?? text });
+    }
+    if (listIn(wanted.people).length) problems.push("What one of them is like when close stands on the page of a story (of: story).");
+    return this.tellOrDraftClose(thing, `close ${level}`, now, parts, problems, service, menu.fields.length + menu.themes.length > 0);
+  }
+
+  private async closeInStory(wanted: Record<string, unknown>, service: ServiceRef): Promise<object> {
+    const { things } = this.options;
+    await things.ready();
+    const ref = textIn(wanted.ref)?.trim();
+    const storyOf = (id: string | undefined) => {
+      const one = things.get(id ?? "");
+      return one?.collection === "chat" ? one : undefined;
+    };
+    const asked = storyOf(ref ? (this.refs.get(ref) ?? this.called(ref)) : this.placeOn(this.screen)?.id);
+    if (!asked) return problem("Only a story has this, and no scene. Ask the person to open the story, or for which one it is.");
+    const those = await this.whomToAsk(asked, undefined, service);
+    if (those.length && !(await this.askFor(those, service, false))) return NOT_READ;
+    // It may have changed while the question was open.
+    await things.ready();
+    const thing = storyOf(asked.id);
+    if (!thing || !this.mayGoTo(thing, service)) return problem("It is not there any more.");
+    const { level } = thing.content;
+    const here = await things.inStory(thing.content);
+    // The same answer whatever it is, or it would tell of somebody hidden.
+    const isGrownUp = !!here && peopleIn(thing).every((id) => (here.piece(id)?.age ?? 0) >= GROWN);
+    if ((level !== "nsfw" && level !== "edge") || this.isPlayedByOthers(thing.id) || hadOthers(thing.content) || !isGrownUp) return problem(NOT_THERE);
+    this.take(thing);
+
+    const close = closeOf(thing.content);
+    const known = (await this.peopleOn(thing)).filter(({ thing: one }) => one.id !== thing.content.playing);
+    const now = {
+      ...this.choicesNow(close.choices, choicesOf(level)),
+      people: known.flatMap(({ thing: { id, name } }) => close.people.flatMap(({ piece, text }) => (piece === id && text ? [{ who: name, text }] : []))),
+      note: "Whatever is not set here follows their menu.",
+    };
+    const problems: string[] = [];
+    const parts: ClosePart[] = this.choiceParts(thing, wanted, choicesOf(level), problems);
+    for (const one of listIn(wanted.people)) {
+      const who = textIn(one.who)?.trim() ?? "";
+      // “Vera” is Vera Holt, as long as only one of them is called so.
+      const called = known.filter(({ thing: it }) => it.name.split(/\s+/u).some((part) => isSame(part, who)));
+      const somebody = (known.find(({ thing: it }) => it.id === this.refs.get(who) || isSame(it.name, who)) ?? (called.length === 1 ? called[0] : undefined))?.thing;
+      if (!somebody) {
+        problems.push(`There is no character “${inBrackets(who)}” in this story.`);
+        continue;
+      }
+      const before = closeStanding(thing.content, { target: somebody.id, close: { part: "person" } }) ?? "";
+      const text = textIn(one.text)?.trim() ?? "";
+      const place = { title: somebody.name, target: somebody.id, close: { part: "person" } as const, before };
+      if (one.remove === true ? before : text && text !== before) parts.push(one.remove === true ? { ...place, text: "Taken off", off: true } : { ...place, text });
+      else problems.push(`Nothing changes for ${inBrackets(who)}.`);
+    }
+    if (listIn(wanted.fields).length || listIn(wanted.themes).length) problems.push("Fields and themes stand in the menus (of: nsfw or edge) and not in one story.");
+    return this.tellOrDraftClose(thing, `close ${thing.id}`, now, parts, problems, service, now.people.length > 0);
+  }
+
+  /** Never who makes the first move. */
+  private choicesNow(choices: CloseChoices, those: readonly (Choice)[]): { choices: object } {
+    return { choices: Object.fromEntries(those.map((one) => [one, String(choices[one] ?? "usual")])) };
+  }
+
+  /** In what they wrote last, and in what a “yes” answers. */
+  private get saidFirstMove(): boolean {
+    return this.messages.slice(-2).some(saysFirstMove);
+  }
+  private get saidWhoLeads(): boolean {
+    return this.messages.slice(-2).some(saysWhoLeads);
+  }
+
+  private choiceParts(thing: Thing & { collection: "chat" | "close" }, wanted: Record<string, unknown>, those: readonly (Choice)[], problems: string[]): ClosePart[] {
+    return CHOICE_NAMES.flatMap((one): ClosePart[] => {
+      const said = typeof wanted[one] === "boolean" ? String(wanted[one]) : textIn(wanted[one])?.trim();
+      if (!said) return [];
+      const { title, options } = questions[one];
+      if (one === "leads" && this.saidFirstMove && !this.saidWhoLeads) return [];
+      if (!those.includes(one)) {
+        problems.push(`“${title}” is only for Edge.`);
+        return [];
+      }
+      const text = said === "usual" ? "" : Object.hasOwn(options, said) ? options[said] : undefined;
+      const place = { title, target: one, close: { part: "choice" } as const };
+      const before = closeStanding(thing.content, place) ?? "";
+      if (text === undefined) problems.push(`“${title}” can be ${Object.keys(options).join(", ")} or usual.`);
+      if (text === undefined || text === before) return [];
+      return [text ? { ...place, before, text } : { ...place, before, text: "As usual", off: true }];
+    });
+  }
+
+  /** `hasAny` only of what `now` tells. */
+  private tellOrDraftClose(thing: Thing & { collection: "chat" | "close" }, key: string, now: object, wanted: readonly ClosePart[], problems: string[], service: ServiceRef, hasAny: boolean): object {
+    const { drafts, showDraft } = this.options;
+    const stands = JSON.stringify(now);
+    const isKnown = this.heard.get(key) === stands;
+    this.heard.set(key, stands);
+    if (!wanted.length && !problems.length) return { ...now, next: "Nothing is drafted by this. If they want a change, call it again now with only what changes.", theirs: "The person sets the level, who may make the first move, and a word of their own that ends it at once. You are not told of these." };
+    this.hasDraftedClose = true;
+    if (!isKnown && hasAny) return { ...notDrafted("This stands there now. Call it again with only what changes."), ...now };
+    let next = thing.content as Parameters<typeof withClosePart>[0];
+    const parts = wanted.filter((one) => {
+      const { title, text, off, before, close, was } = one;
+      if (!off && text === before && JSON.stringify(close) === JSON.stringify(was)) return false;
+      if (!off && close.part !== "choice" && tellsOfYoung(`${title} ${text}`)) {
+        problems.push(`“${inBrackets(title)}” speaks of somebody young, so it stays out.`);
+        return false;
+      }
+      const then = withClosePart(next, one, off ? "" : text);
+      if (typeof then === "string") {
+        problems.push(then === "too_long" ? `“${inBrackets(title)}” is too long: a field holds ${CLOSE_LIMITS.field} letters, its name ${CLOSE_LIMITS.field_name}, a theme ${CLOSE_LIMITS.theme}, and what one of them is like ${CLOSE_LIMITS.person}.` : `There is no room for “${inBrackets(title)}”: ${CLOSE_LIMITS.fields} fields and ${CLOSE_LIMITS.themes} themes fit.`);
+        return false;
+      }
+      next = then;
+      return true;
+    });
+    if (!parts.length) return notDrafted(problems.join(" ") || "That stands there already.");
+    const draft = drafts.beginFor(thing);
+    problems.push(...drafts.correct(draft, parts.map((one) => ({ ...one, what: "close" }))));
+    for (const id of this.sources.keys()) if (id !== draft.id) draft.told.add(id);
+    draft.marked ||= draft.collection === "chat" && draft.told.size > 0;
+    this.holdFor(draft);
+    draft.readBy = toldOn(this.options.things, draft);
+    this.wrote.push({ thing: draft.id, service });
+    showDraft(draft);
+    return {
+      draft: draft.ref,
+      note: "The person sees each part and decides. Nothing is saved yet. Who may make the first move is theirs to set on that page.",
+      ...(this.saidFirstMove ? { first_move: "It is NOT set, and you cannot set it. Say so, and that they choose it themselves on that page." } : {}),
+      ...(problems.length ? { problems } : {}),
+    };
+  }
+
   /** The people of the open story whom the AI was told of. */
   private toldIn({ content }: Thing & { collection: "chat" }): string[] {
     return peopleOf(content).filter((id) => this.sources.has(id));
@@ -3222,7 +3526,6 @@ export class Desk {
     };
   }
 
-  /** What it wanted to write anew without its text, and left at that. */
   /** Takes out what says that only the narrator may know it, where somebody else reads it too.
    * The AI is asked once for each draft to write that anew. */
   private quietly(draft: Draft, now: Thing["content"], wanted: Wanted, ties: readonly DraftedTie[]): { wanted: Wanted; held: readonly DraftedTie[]; problem: string } {
@@ -3281,6 +3584,7 @@ export class Desk {
     return lackingIn(draft).filter((part) => !out.some((one) => isSameTitle(one, part) || (part === LINE && one === LINE_OF) || (part === "example lines" && one === EXAMPLES)));
   }
 
+  /** What it wanted to write anew without its text, and left at that. */
   get leftBlind(): string {
     return [...this.blindOn]
       .flatMap(([id, parts]) => {
@@ -3670,6 +3974,12 @@ function namesIn(cast: unknown): unknown[] {
     return text.replace(/\s*(?:\(.*|\s[-–—]\s.*|:\s.*|,\s.*)$/su, "").trim() || [];
   });
 }
+
+/** One part of a draft for close scenes. */
+type ClosePart = Pick<Field, "title" | "before" | "text" | "off"> & { target: string; close: CloseAs; was?: CloseAs };
+
+const listIn = (value: unknown): Record<string, unknown>[] =>
+  Array.isArray(value) ? value.filter((one): one is Record<string, unknown> => typeof one === "object" && one !== null) : [];
 
 /** Somebody's name, and nothing that is meant as a ref or an id. */
 function nameIn(value: unknown): string | undefined {

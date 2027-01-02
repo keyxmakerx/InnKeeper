@@ -142,6 +142,9 @@ export function howMany(words: string): number {
 /** What an AI writes that means to show a draft, and may have shown none. Only its own words. */
 const SAYS_DRAFT =
   /\bI(?:['’](?:ve|ll|m)| have| will| am)?(?: \p{L}+)? (?:draft(?:ed|ing)?|wr(?:ite|iting|itten|ote)|ma(?:de|ke|king)|creat(?:e|ed|ing)|updat(?:e|ed|ing)|add(?:ed|ing)?|chang(?:e|ed|ing)|rewr(?:ite|iting|itten|ote))\b|\b(?:the|your|an?|this|these|new|updated) (?:drafts?|cards?)\b|(?<!\b(?:nothing|nobody|none) )\b(?:is|are|stands?) (?:now |all |also |both )?drafted\b|\bdrafts? (?:is|are|stands?)\b|\bon (?:the|your) screen\b/iu;
+/** It says that a draft is there already, whatever it asks behind that. */
+const CLAIMS_DRAFT = /\bI(?:['’]ve| have)(?: \p{L}+)? (?:drafted|(?:put|made|set|written|prepared)(?: up| together)? (?:an?|the|both|two|your) (?:\p{L}+ )?drafts?)\b/iu;
+export const claimsDraft = (text: string): boolean => CLAIMS_DRAFT.test(text.replace(NOT, " "));
 export const saysDraft = (text: string): boolean => SAYS_DRAFT.test(text.replace(NOT, " "));
 
 /** For the line in square brackets before the person's words. A name or a line can be
