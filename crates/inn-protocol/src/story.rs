@@ -176,6 +176,10 @@ pub enum EmptyPart {
     Background,
     WayOfTalking,
     Examples,
+    /// A tie to somebody.
+    Ties,
+    /// A tie to where they live.
+    Home,
 }
 
 /// Something that a player would like to happen without having asked for it.

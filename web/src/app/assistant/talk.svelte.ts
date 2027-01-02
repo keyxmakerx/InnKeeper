@@ -104,6 +104,7 @@ const FILL = "Fill in what is missing.";
 const FILL_NOW = "\n[Under each page above stands what is missing there. Draft each page with its ref, and only those parts, all in one call for each. They fit what stands there and contradict none of it. Give an age only if the page says one, or ask for it in one sentence. Ask nothing else.]";
 const DRESS_NOW = "\n[What somebody wears now goes into the Ledger with the correct tool: for each piece one line, such as wears red coat, and now says its state, such as worn. Name the usual four or five pieces, as their page and the story have them. What they took off is no longer theirs to wear. Do that for all of them in one call, and look nothing up.]";
 const WHO_NOW = "\n[That is who {{user}} is. Draft the opening again with the ref so that it fits, and for a scene its Situation too. Change nothing else, and ask nothing.]";
+const TIE_NOW = "\n[Ties to people: one or two for each. First to somebody under “Who is there”, by ref, if both pages allow that they know each other, or else family or a friend by a name of their own. Where they live: one tie that says lives here, to one of the places above by ref if it fits, or else to a short name such as Rope Lane. Both as they were before the story, nothing secret, nothing that a page rules out.]";
 /** More of them would cost more than the change. */
 const MOST_WRITTEN = 2;
 /** Tools after which nothing of a draft shows. */
@@ -870,7 +871,7 @@ export class Talk {
     const how = () => {
       if (this.goesOn) return `\n${REST_ONLY}\n${finishWith(desk.gaps, false, desk.asked, "")}`;
       if (desk.awaitsDraft) return `${DRAFT_FIRST}${/\b(?:my|me|I)\b/.test(words.replace(FOR_ME, "")) ? WHO_I_AM : ""}`;
-      if (desk.adds) return desk.adds.isWho ? WHO_NOW : desk.adds.only ? `${desk.isPlacing ? "" : FILL_NOW}${desk.isDressing ? DRESS_NOW : ""}${desk.isPlacing ? PLACE_NOW : ""}` : ADD_NOW;
+      if (desk.adds) return desk.adds.isWho ? WHO_NOW : desk.adds.only ? `${desk.isPlacing ? "" : FILL_NOW}${desk.isTying ? TIE_NOW : ""}${desk.isDressing ? DRESS_NOW : ""}${desk.isPlacing ? PLACE_NOW : ""}` : ADD_NOW;
       return isChange ? CHANGE_NOW : "";
     };
     const asked: ChatMessage = {

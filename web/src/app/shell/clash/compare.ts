@@ -72,7 +72,7 @@ function within(few: unknown, all: unknown): boolean {
 const UNSEEN = new Set(["seed", "seen", "written", "made"]);
 /** What the person wants to stay empty. A device that has none of it has no such field, and
  * nobody is asked about it. With so many at most, or the story would not open any more. */
-const LEFT_EMPTY: Readonly<Record<string, number>> = { left_empty: 8, clothes_left: 100, plain_left: 600 };
+const LEFT_EMPTY: Readonly<Record<string, number>> = { left_empty: 10, clothes_left: 100, plain_left: 600 };
 /** The same, of a story's own version of a piece. Deeper inside, the words mean more. */
 const UNSEEN_OF_OWN = new Set(["change", "turn", "original"]);
 

@@ -3,6 +3,7 @@ import type { Piece } from "../../protocol/Piece";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Scene } from "../../protocol/Scene";
+import type { Tie } from "../../protocol/Tie";
 import type { ServiceRef } from "../../protocol/ServiceRef";
 import type { ToolCall } from "../../protocol/ToolCall";
 import type { ToolDefinition } from "../../protocol/ToolDefinition";
@@ -10,7 +11,7 @@ import { importances } from "../../ui/importance";
 import { sameService } from "../ai";
 import { traitLines } from "../characters/whole";
 import { LibraryError } from "../library/api";
-import { fold, hasAll, wordsIn } from "../search/words";
+import { fold, hasAll, hasAny, wordsIn } from "../search/words";
 import { LONGEST_LEVEL } from "../levels/levels.svelte";
 import { address, type Screen } from "../shell/address";
 import { type Field, pieceOf, standing } from "./apply";
@@ -21,7 +22,7 @@ import { pageOf } from "./sights.svelte";
 import { collectionOf, isThrownAway, labelOf, type Draft, type DraftedTie, type Drafts, isNewKind, isSame, NEW_KINDS, type NewKind, type Wanted } from "./drafts.svelte";
 import { isTopic, TOPICS } from "./help";
 import { playedWith } from "./played";
-import { fewest, isAboutTies, isTooYoung, tieOf, tieText, tiesForAi, tiesIn } from "./tied";
+import { fewest, isAboutTies, isTooYoung, tieIn, tieOf, tieText, tiesForAi, tiesIn } from "./tied";
 import { bondOf, sortByWord, suggested, WHOEVER_PLAYS } from "../characters/ties";
 import type { Reader } from "../../protocol/Reader";
 import { type Circle, circleOf, isPlace, type Member, type Place, type Told, toldOf } from "./circle";
@@ -43,13 +44,14 @@ import type { Home } from "../characters/homes";
 import { NARRATOR } from "../aloud/script";
 import { GROWN, isStated, isWrittenYoung, soundsYoung, textsOf, youngElsewhere } from "./ages";
 import type { Voicings } from "./voicing.svelte";
-import { givenAway, leftOver, isForAll, isSameTitle, sayYou, tellSecrets, tidy, usualSections } from "./tidy";
+import { givenAway, givenAwayBy, leftOver, isForAll, isSameTitle, sayYou, tellSecrets, tidy, usualSections } from "./tidy";
 import { ASKS_NOTHING, asksFor, type AsksFor, goesOn, picks, LEVEL_NAMES, LEVELS, LONGEST_NOTE } from "./ownwords";
 import { traitIn } from "./traits";
 import { besideForAi, besideIn, dressedIn, isAboutBeside, WEARS, wantsOutfit } from "./beside";
-import { describing, filledBy, type Gap as Empty, gapsOf, isBare, type Missing, onlyMissing, toFill } from "./missing";
+import { type Company, describing, filledBy, type Gap as Empty, gapsOf, isBare, isSecretTie, type Missing, onlyMissing, type Part, tieGapsOf, toFill } from "./missing";
 import { type Adds, onlyAdded } from "./more";
 import { lackingIn, meansOther, withoutPeople } from "./whole";
+import { wholeText } from "../characters/whole";
 import { nameFor, wearing, type Worn } from "./worn";
 import { exceptIn, givesNickname, goesOnClearing, howMany, inBrackets, isForScene, isLeftAlone, isNamedIn, isNobody, isPlayer, isRole, looksWide, meansStory, meansThem, nicknameIn, noesIn, points, saysAll, saysHome, saysMany, saysOneHome, staysOutOfScene, takesBack, wantsCleared, wantsNew, wantsSeveral, withoutNames } from "./words";
 import {
@@ -120,6 +122,10 @@ export interface DeskOptions {
 const MOST_VOICES = 30;
 /** Whose ages are drafted at once, and how much is told of each. */
 const MOST_AGES = 12;
+/** New connections to people for one, after a press. */
+const MOST_TIES = 2;
+/** Named as a home that somebody could have. */
+const MOST_PLACES = 12;
 const LONGEST_ABOUT = 1500;
 /** The most things that one search names. */
 const MOST_FOUND = 12;
@@ -1466,7 +1472,7 @@ export class Desk {
       ...(this.options.voicings.source ? [VOICE_TOOL] : []),
       ...(this.mayLackAges ? [AGE_TOOL] : []),
       ...(this.asksOf.any ? [TELLS_TOOL] : []),
-    ].map((one) => (this.speaksOfTies || (one.name === "draft" && this.makesNew && wantsSeveral(this.words)) ? withTies(one) : one));
+    ].map((one) => (this.speaksOfTies || (one.name === "draft" && (this.isTying || (this.makesNew && wantsSeveral(this.words)))) ? withTies(one) : one));
   }
 
   /** The person wants to hear or change who belongs to whom. */
@@ -2589,6 +2595,7 @@ export class Desk {
     const story = place?.collection === "chat" ? await things.inStory(place.content) : undefined;
     const unclothed = new Set(story?.unclothed());
     for (const draft of drafts.all) if (draft.id === place?.id) for (const id of dressedBy(draft)) unclothed.delete(id);
+    const around = this.companyOf(all.map(({ thing }) => thing), place);
     return those.flatMap(({ thing: { id, name, collection, content } }) => {
       const clothes: Empty[] = unclothed.has(id) ? [{ part: "clothes", title: "" }] : [];
       if (collection !== "character" || !content.voice) return clothes.length ? [{ id, name, gaps: clothes, isBare: false }] : [];
@@ -2597,9 +2604,31 @@ export class Desk {
       const gaps = gapsOf(content).filter(({ part }) => !drafted.some((one) => one === part));
       // For ages alone there is a button of its own, for everybody at once.
       const rest = place && gaps.every(({ part }) => part === "age") ? [] : gaps;
-      const lacks = [...clothes, ...rest];
+      // Who belongs to them comes once the page is there to tell of it.
+      const ties = clothes.length || rest.length ? [] : tieGapsOf(content, around(id)).filter(({ part }) => !drafted.some((one) => one === part));
+      const lacks = [...clothes, ...rest, ...ties];
       return lacks.length ? [{ id, name, gaps: lacks, isBare: !clothes.length && isBare(content) }] : [];
     });
+  }
+
+  /** Who and what can belong to somebody on the open page. `here` are those in it, as they are there. */
+  private companyOf(here: readonly Person[], place?: Thing & { collection: "chat" | "scene" }): (id: string) => Company {
+    const { things } = this.options;
+    const story = place?.collection === "chat" ? place.content : undefined;
+    const isIn = new Set(place ? peopleIn(place) : here.map(({ id }) => id));
+    const elsewhere = [...things.of("character"), ...things.of("persona")].filter((one) => !isIn.has(one.id) && !this.isSpoiler(one));
+    const others = [...here, ...elsewhere].map(({ content }) => content);
+    const sortOf = (id: string) => {
+      const thing = things.get(id);
+      if (!thing) return undefined;
+      if (this.isSpoiler(thing) || (isIn.has(id) && !here.some((one) => one.id === id))) return "hidden";
+      return isPerson(thing) ? "person" : "other";
+    };
+    return (who) => {
+      const home = story?.map.homes.find((one) => one.who === who);
+      const page = home && pageOf(home.place);
+      return { others, sortOf, isHoused: !!home && (!page || sortOf(page) === "other"), ...(story ? { player: story.playing } : {}) };
+    };
   }
 
   /** Whose pages the AI got to fill. */
@@ -2613,6 +2642,47 @@ export class Desk {
   }
   get isDressing(): boolean {
     return this.dressing.size > 0;
+  }
+  /** Who may get connections, and what there is around them. */
+  private readonly tying = new Map<string, { parts: readonly Part[]; company: Company }>();
+  get isTying(): boolean {
+    return this.tying.size > 0;
+  }
+  /** Of these connections, those that fill what somebody has none of. */
+  private onlyMissingTies(draft: Draft, now: object, ties: readonly DraftedTie[], service: ServiceRef): DraftedTie[] {
+    const asked = this.tying.get(draft.id);
+    if (!asked || !("sections" in now)) return [];
+    const gaps = tieGapsOf(now as Piece, asked.company).filter(({ part }) => asked.parts.includes(part));
+    const left = new Map<Part, number>(gaps.map(({ part }) => [part, part === "home" ? 1 : MOST_TIES]));
+    for (const one of [...draft.fields, ...draft.decided]) {
+      const part = filledBy(one);
+      if (part && left.has(part)) left.set(part, left.get(part)! - 1);
+    }
+    const ageOf = (id: string) => (id === draft.id ? (now as Piece).age : this.ageToldOf(this.options.drafts.all.find((one) => one.id === id) ?? this.options.things.get(id)!, service));
+    // It is a secret by now, on either page. Nobody asked to tell it to more.
+    const open = ties.filter((one) => !isSecretTie(now as Piece, one, asked.company));
+    const { sections, ties: own = [] } = now as Piece;
+    const hasSecrets = own.some(({ reader }) => reader === "narrator") || sections.some((one) => one.reader === "narrator" && wholeText(one).trim());
+    // It can come again under nearly the same name, such as “the old crypt” for “Crypt”.
+    const namesOf = ({ to, name }: Tie) => wordsIn(`${name} ${(to && this.options.things.get(to)?.name) ?? ""}`).filter((word) => word.length > 3);
+    const hidden = own.filter(({ reader }) => reader === "narrator").flatMap(namesOf);
+    // Whoever lives there knows where it is, and the narrator is told of it all the same. But
+    // with a part for the narrator alone it may be from there, and the person would read it here.
+    const known = open.map((one) => (!hasSecrets && one.reader === "narrator" && filledBy({ what: "tie", ...one }) === "home" ? { ...one, reader: "character" as const } : one));
+    return known.filter((one) => {
+      if (hasAny(fold(`${one.title} ${one.text}`), hidden)) return false;
+      const part = filledBy({ what: "tie", ...one })!;
+      const isOther = part === "ties" && (one.isLore || sortByWord(tieIn(one.text)?.what ?? "") !== "people");
+      const says = tieIn(one.text);
+      // Nobody asked for love, so it takes two whose age is known.
+      if (says && isTooYoung(says, [{ age: 0 }]) && ![ageOf(draft.id), one.to ? ageOf(one.to) : null].every((age) => age !== null && age >= 18)) return false;
+      // Nobody asked for this one, so it does not tell what stands in a secret part either.
+      if (givenAwayBy(`${one.title} ${says?.line ?? ""}`, (now as Piece).name, sections.map((it) => ({ ...it, text: wholeText(it) })))) return false;
+      // One that is a secret would leave it as empty as it was for the person.
+      if (one.off || one.reader === "narrator" || isOther || (left.get(part) ?? 0) < 1) return false;
+      left.set(part, left.get(part)! - 1);
+      return true;
+    });
   }
   /** Places that get their page only now, with their names. */
   private readonly placing = new Map<MapPlace, string>();
@@ -2666,10 +2736,13 @@ export class Desk {
     this.filling.clear();
     this.dressing.clear();
     this.placing.clear();
+    this.tying.clear();
     const places = await this.readPlaces(service);
     const open = this.home === undefined ? undefined : things.get(this.home);
     const story = open?.collection === "chat" ? await things.inStory(open.content) : undefined;
     const unclothed = new Set(story?.unclothed());
+    const place = this.placeOn(this.screen);
+    const around = this.companyOf(place ? (await this.peopleOn(place)).map(({ thing }) => thing) : [], place);
     const pages: string[] = [];
     for (const [id, parts] of this.adds?.only ?? []) {
       const thing = things.get(id);
@@ -2681,12 +2754,17 @@ export class Desk {
       const here = now && home ? (await this.asIn(home.id, now))?.thing : now;
       const gaps = here && isPerson(here) ? gapsOf(here.content).filter(({ part }) => parts.includes(part)) : [];
       const wears = parts.includes("clothes") && unclothed.has(id);
+      const company = around(id);
+      const ties = here && isPerson(here) ? tieGapsOf(here.content, company).filter(({ part }) => parts.includes(part)) : [];
+      if (ties.length) this.tying.set(id, { parts: ties.map(({ part }) => part), company });
+      gaps.push(...ties);
       if (!gaps.length && !wears) continue;
       if (gaps.length) this.filling.add(id);
       if (wears) this.dressing.add(id);
       const lacks = [...(gaps.length ? [`Missing there: ${toFill(gaps)}`] : []), ...(wears ? ["Missing in the Ledger: what they wear now"] : [])];
       pages.push(`${JSON.stringify(read)}\n${lacks.join("\n")}`);
     }
+    if (this.tying.size) pages.push(...this.whatIsThere(service, await this.hiddenHere(), place, story));
     if (open && this.dressing.size) {
       const ledger = await this.read({ ref: this.refOf(open), part: "ledger" }, service);
       // A question may have been open for long, and the story went on.
@@ -2699,6 +2777,21 @@ export class Desk {
       } else this.dressing.clear();
     }
     return [...places, ...pages];
+  }
+
+  /** Whom and which places a connection can lead to, for the AI: who is there, and the places of
+   * the lorebooks there. Whom it may not read, and who is hidden there, it does not hear of. */
+  private whatIsThere(service: ServiceRef, isHidden: (thing: Thing) => boolean, place?: Thing & { collection: "chat" | "scene" }, story?: InStory): string[] {
+    if (!place) return [];
+    const { things } = this.options;
+    const books = new Set(story ? story.books.map(({ book }) => book.id) : (place.content as Scene).books);
+    const isPlace = (one: Thing) => one.collection === "lore" && "built_in" in one.content.kind && one.content.kind.built_in === "place";
+    const places = things.of("lore").filter((one) => isPlace(one) && books.has(one.book) && !isHidden(one));
+    const said = (word: string, ids: readonly string[]) => {
+      const all = this.named(ids.filter((id) => [things.get(id)].every((one) => one && !isHidden(one))), service, story);
+      return all.length ? [`${word}: ${JSON.stringify(all)}`] : [];
+    };
+    return [...said("Who is there", peopleIn(place)), ...said("Places there", places.slice(0, MOST_PLACES).map(({ id }) => id))];
   }
 
   /** Tells whose age is missing, or drafts it. It never changes an age that is stated. */
@@ -3011,8 +3104,8 @@ export class Desk {
     const story = home?.collection === "chat" ? await things.inStory(home.content) : undefined;
     const played = tiesIn(wanted.ties).some(({ who }) => isPlayer(who)) ? this.agesPlayed(draft, service) : [];
     const { ties: tied, others, unfit: untied } = this.tiesOf(draft, wanted.ties, service, pieceOf(now.content), all.name, all.age, story, played);
-    const ties = !adds ? tied : adds.isWho || adds.only ? [] : tied.filter(({ to, title }) => !standing(now.content, { what: "tie", title, ...(to ? { to } : {}) } as Field) && !draft.fields.some((one) => one.what === "tie" && one.state !== "gone" && (to ? one.to === to : isSame(one.title, title))));
-    const isBlind = isUnread && (!!fitting.beside?.length || (!adds?.isWho && !adds?.only && !!tied.length) || !!fitting.traits?.some(({ off }) => off));
+    const ties = !adds ? tied : adds.isWho ? [] : (adds.only ? this.onlyMissingTies(draft, now.content, tied, service) : tied).filter(({ to, title }) => !standing(now.content, { what: "tie", title, ...(to ? { to } : {}) } as Field) && !draft.fields.some((one) => one.what === "tie" && one.state !== "gone" && (to ? one.to === to : isSame(one.title, title))));
+    const isBlind = isUnread && (!!fitting.beside?.length || (!adds?.isWho && !!(adds?.only ? ties : tied).length) || !!fitting.traits?.some(({ off }) => off));
     const seen = isBlind ? { ...fitting, beside: [], traits: fitting.traits?.filter(({ off }) => !off) ?? [] } : fitting;
     let stands = {};
     const had = JSON.stringify(draft.fields);
@@ -3096,7 +3189,9 @@ export class Desk {
     if (hasNoName(draft)) problems.push("It has no name yet. Give it one with this ref.");
     this.bringIntoScene(draft);
     drafts.lead(draft);
-    const theirs = isBlind || adds?.only ? { problems: [], shown: [] } : await this.tieBack(draft, others, service);
+    // Of somebody else only what is missing there too.
+    const back = adds?.only ? others.filter(({ to }) => this.tying.has(to.id) && ties.some((one) => one.to === to.id)) : others;
+    const theirs = isBlind ? { problems: [], shown: [] } : await this.tieBack(draft, back, service);
     problems.push(...theirs.problems);
     // The same whether or not the person has somebody of that name.
     const missing = drafts.peopleOf(draft).flatMap(({ name, draft }) => (draft ? [] : [name]));
@@ -3221,7 +3316,7 @@ export class Desk {
     const [problems, shown]: [string[], Draft[]] = [[], []];
     for (const { to, back, knows } of others) {
       const isNew = "fields" in to && to.isNew;
-      if (!isNew && !this.speaksOfTies) continue;
+      if (!isNew && !this.speaksOfTies && !this.isTying) continue;
       const thing = "fields" in to ? this.options.things.get(to.id) : to;
       const home = isNew || !thing ? undefined : "fields" in to ? this.homeOf(thing, to) : await this.homeFor(thing, service);
       // As they are there, this service may not read them yet. What is said of their page would
