@@ -14,7 +14,7 @@ import { type MapOthers, MapPage } from "../map/page.svelte";
 import { isOn } from "../map/people";
 import type { StoryMemory } from "../memory/memory.svelte";
 import { backWhere, goneFrom, groupOf, groupThatHeard, isHeardIn, isPersona, isPlayers, moved, type Moves, peopleIn, unmoved, withArrival, without, withIn } from "./groups";
-import { calledFor } from "./happens";
+import { calledFor, spokenToAway } from "./happens";
 import type { StoryLedger } from "./ledger.svelte";
 import { stampFor } from "./stamps";
 import { speakerId, type Story } from "./story.svelte";
@@ -766,9 +766,11 @@ export class StoryPlaces {
     };
   }
 
-  /** The user has just kept them out, so nobody need be told that they were called. */
-  isKeptOut(who: string): boolean {
-    return this.keptOut.has(who);
+  /** To whom the user has just spoken although they are away, to be told. Not whom the
+   * user keeps out, and not of whom something is told already, such as that they left. */
+  get called(): string[] {
+    const isTold = (who: string) => this.news.some((one) => "who" in one && one.who === who);
+    return spokenToAway(this.story).filter((who) => !this.keptOut.has(who) && !isTold(who));
   }
 
   /** What the user has put right is no more taken back with a reply. */
