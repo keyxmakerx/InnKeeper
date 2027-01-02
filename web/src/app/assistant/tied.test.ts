@@ -570,9 +570,18 @@ test("a new secret that somebody does not know themselves goes to the narrator a
   expect(secret()).toMatchObject({ reader: "character" });
 });
 
-test("in any other part it stays out, as what only the narrator may know", async () => {
+test("in any other part only that sentence stays out", async () => {
   const mara = whole("Mara Quill");
-  ai.moves = [{ draft: { ...mara, sections: mara.sections.map((one) => (one.title === "Profile" ? { ...one, text: "Mara sells fish. She does not know that Tomas is her father." } : one)) } }, "Here."];
+  const profile = (text: string) => ({ ...mara, sections: mara.sections.map((one) => (one.title === "Profile" ? { ...one, text } : one)) });
+  ai.moves = [{ draft: profile("Mara sells fish. She does not know that Tomas is her father. She sings when she\nworks.") }, "Here."];
+  await talk.send("Make a woman who sells fish");
+  expect(draftOf("Mara Quill").fields.find(({ title }) => title === "Profile")).toMatchObject({ text: "Mara sells fish. She sings when she\nworks." });
+  expect(JSON.stringify(ai.asked.at(-1))).toContain("do not know themselves");
+  expect(talk.problem).toBe("");
+
+  // With nothing else in it, the part stays out as a whole.
+  talk.startOver();
+  ai.moves = [{ draft: profile("She does not know that Tomas is her father.") }, "Here."];
   await talk.send("Make a woman who sells fish");
   expect(draftOf("Mara Quill").fields.find(({ title }) => title === "Profile")).toBeUndefined();
   expect(talk.problem).toContain("left out “Profile” of Mara Quill");

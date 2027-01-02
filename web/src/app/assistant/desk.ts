@@ -22,7 +22,7 @@ import { pageOf } from "./sights.svelte";
 import { collectionOf, sectionFor, isThrownAway, labelOf, type Draft, type DraftedTie, type Drafts, isNewKind, isSame, NEW_KINDS, type NewKind, type Wanted } from "./drafts.svelte";
 import { isTopic, TOPICS } from "./help";
 import { playedWith } from "./played";
-import { fewest, isAboutTies, isForNarrator, tellsTheUnaware, isTooYoung, tieIn, tieOf, tieText, tiesForAi, tiesIn } from "./tied";
+import { fewest, isAboutTies, isForNarrator, tellsTheUnaware, withoutTheUnaware, isTooYoung, tieIn, tieOf, tieText, tiesForAi, tiesIn } from "./tied";
 import { bondOf, sortByWord, suggested, WHOEVER_PLAYS } from "../characters/ties";
 import type { Reader } from "../../protocol/Reader";
 import { type Circle, circleOf, isPlace, type Member, type Place, type Told, toldOf } from "./circle";
@@ -3230,7 +3230,18 @@ export class Desk {
     const names = draft.collection === "character" ? [...draft.names, now.name, wanted.name ?? ""] : [];
     const isForNobodyThere = (text: string) => isForNarrator(text) || tellsTheUnaware(text, names);
     const isSecretTold = (text: string | undefined, before = "") => !!text && isForNobodyThere(text) && !isForNobodyThere(before);
-    const sections = wanted.sections.filter(({ title, text, reader, theirs }) => {
+    // One such sentence goes without the rest of a part, or a new character could lose their
+    // whole profile for it.
+    const cut: string[] = [];
+    const written = wanted.sections.map((one) => {
+      const { known, readBy } = sectionFor(draft, now, one.title, one.reader);
+      if (one.theirs || readBy === "narrator" || isForNarrator(one.text) || !isSecretTold(one.text, known[0]?.text)) return one;
+      const text = withoutTheUnaware(one.text, names);
+      if (!text) return one;
+      cut.push(one.title);
+      return { ...one, text };
+    });
+    const sections = written.filter(({ title, text, reader, theirs }) => {
       const { known, readBy } = sectionFor(draft, now, title, reader);
       return !theirs && readBy !== "narrator" && isSecretTold(text, known[0]?.text);
     });
@@ -3240,7 +3251,7 @@ export class Desk {
     const out = [...sections.map(({ title }) => title), ...(line ? [LINE_OF] : []), ...(examples ? [EXAMPLES] : []), ...(opening ? ["Opening"] : []), ...held.map(({ title }) => `Connection: ${title}`)];
     const fits = {
       ...wanted,
-      sections: wanted.sections.filter((one) => !sections.includes(one)),
+      sections: written.filter((one) => !sections.includes(one)),
       ...(line ? { line: "" } : {}),
       ...(examples ? { examples: "" } : {}),
       ...(opening ? { opening: undefined } : {}),
@@ -3251,8 +3262,9 @@ export class Desk {
     const isAnew = (part: string) => fits.sections.some(({ title }) => isSameTitle(title, part)) || (part === LINE_OF && !!fits.line) || (part === EXAMPLES && !!fits.examples) || (part === "Opening" && !!fits.opening) || fits.ties.some(({ title }) => part === `Connection: ${title}`);
     if (before || out.length) this.spoken.set(draft.id, { draft, parts: new Set([...[...(before ?? [])].filter((one) => !isAnew(one)), ...out]) });
     const those = out.map((one) => `“${inBrackets(one)}”`).join(" and ");
+    const unaware = cut.length ? `${cut.map((one) => `“${inBrackets(one)}”`).join(" and ")} said what they do not know themselves, and the AI that plays them would read it. That sentence is left out, and the rest is drafted. If it matters, put it into a section with reader narrator.` : "";
     const problem = !out.length ? "" : before ? `That still stands in ${those}, so it stays out. Do not draft it again.` : `${those} would tell others what only the narrator may know, so that is not drafted. Draft it again without that. A section of its own with reader narrator, or a tie with knows narrator, can hold it.`;
-    return { wanted: fits, held, problem };
+    return { wanted: fits, held, problem: [unaware, problem].filter(Boolean).join(" ") };
   }
 
   /** What stays out of the drafts, in words for the person. */

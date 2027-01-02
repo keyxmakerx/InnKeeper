@@ -92,21 +92,27 @@ const UNAWARE =
   /\b(?:(?:does|do|did)(?: not|n['’]t) (?:yet |even |actually )?(?:know|realise|realize|suspect)(?: yet)?|(?:is|are|was|were) unaware|ha(?:s|ve|d) no idea) (?:that \S+ \S|(?:he|she|they|his|her|their|\p{Lu}\p{L}*)\b[^.,;!?]*\b(?:is|are|was|were|has|had|did)\b)/u;
 /** Whether words about somebody say what they themselves don't know. Only if it is clear that
  * they are meant: on a father's page “she” is somebody else. */
-export function tellsTheUnaware(text: string, names: readonly string[]): boolean {
+export const tellsTheUnaware = (text: string, names: readonly string[]): boolean => withoutTheUnaware(text, names) !== text;
+
+/** The same words without the sentences that say so. */
+export function withoutTheUnaware(text: string, names: readonly string[]): string {
   const own = new Set(names.flatMap((one) => one.match(/\p{L}+/gu) ?? []));
   const namesOthers = (words: string) => (words.match(/\p{Lu}\p{L}+/gu) ?? []).some((one) => !own.has(one) && !/^(?:She|He|They|His|Her|Their|The|An?|It|In|At|On|When|But|And|Now|Once|This|That)$/.test(one));
   let before = "";
-  for (const sentence of text.split(/(?<=[.!?])\s+|\n+/)) {
+  const tells = (sentence: string) => {
     const at = UNAWARE.exec(sentence)?.index;
     const [subject = ""] = sentence.match(/^\W*\p{L}+/u) ?? [];
     const who = subject.replace(/\W/gu, "");
-    if (at !== undefined && (own.has(who) || (/^(?:She|He|They)$/.test(who) && !namesOthers(before)))) {
-      const between = sentence.slice(subject.length, at);
-      if (!/\b(?:he|she|they|who|neither|nobody|none|both)\b/u.test(between) && !namesOthers(between)) return true;
-    }
-    before += `${sentence} `;
-  }
-  return false;
+    const isOwn = own.has(who) || (/^(?:She|He|They)$/.test(who) && !namesOthers(before));
+    before += sentence;
+    if (at === undefined || !isOwn) return false;
+    const between = sentence.slice(subject.length, at);
+    return !/\b(?:he|she|they|who|neither|nobody|none|both)\b/u.test(between) && !namesOthers(between);
+  };
+  // Each with the space before it, so that the others stay as they are.
+  const sentences = text.split(/(?<=[.!?])(?=\s)|(?=\n)/);
+  const kept = sentences.filter((one) => !tells(one));
+  return kept.length === sentences.length ? text : kept.join("").trim();
 }
 
 /** The app knows a home by one word alone. */
