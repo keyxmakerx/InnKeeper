@@ -21,7 +21,7 @@ import { pageOf } from "./sights.svelte";
 import { collectionOf, isThrownAway, labelOf, type Draft, type DraftedTie, type Drafts, isNewKind, isSame, NEW_KINDS, type NewKind, type Wanted } from "./drafts.svelte";
 import { isTopic, TOPICS } from "./help";
 import { playedWith } from "./played";
-import { isAboutTies, isTooYoung, tieText, tiesForAi, tiesIn } from "./tied";
+import { fewest, isAboutTies, isTooYoung, tieOf, tieText, tiesForAi, tiesIn } from "./tied";
 import { bondOf, sortByWord, suggested, WHOEVER_PLAYS } from "../characters/ties";
 import type { Reader } from "../../protocol/Reader";
 import { type Circle, circleOf, isPlace, type Member, type Place, type Told, toldOf } from "./circle";
@@ -3010,7 +3010,7 @@ export class Desk {
     const home = draft.only && things.get(draft.only.id);
     const story = home?.collection === "chat" ? await things.inStory(home.content) : undefined;
     const played = tiesIn(wanted.ties).some(({ who }) => isPlayer(who)) ? this.agesPlayed(draft, service) : [];
-    const { ties: tied, others, unfit: untied } = this.tiesOf(draft, wanted.ties, service, all.name, all.age, story, played);
+    const { ties: tied, others, unfit: untied } = this.tiesOf(draft, wanted.ties, service, pieceOf(now.content), all.name, all.age, story, played);
     const ties = !adds ? tied : adds.isWho || adds.only ? [] : tied.filter(({ to, title }) => !standing(now.content, { what: "tie", title, ...(to ? { to } : {}) } as Field) && !draft.fields.some((one) => one.what === "tie" && one.state !== "gone" && (to ? one.to === to : isSame(one.title, title))));
     const isBlind = isUnread && (!!fitting.beside?.length || (!adds?.isWho && !adds?.only && !!tied.length) || !!fitting.traits?.some(({ off }) => off));
     const seen = isBlind ? { ...fitting, beside: [], traits: fitting.traits?.filter(({ off }) => !off) ?? [] } : fitting;
@@ -3132,7 +3132,7 @@ export class Desk {
    * Whom the connections in an answer lead to. A name that it was never told of, or that leads to
    * somebody it may not read, stays a name, and it hears nothing of that.
    */
-  private tiesOf(draft: Draft, wanted: unknown, service: ServiceRef, called = draft.nameForAi, aged?: string, story?: InStory, played: readonly (number | null)[] = []): { ties: DraftedTie[]; others: TiedBack[]; unfit: string[] } {
+  private tiesOf(draft: Draft, wanted: unknown, service: ServiceRef, now: Piece | undefined, called = draft.nameForAi, aged?: string, story?: InStory, played: readonly (number | null)[] = []): { ties: DraftedTie[]; others: TiedBack[]; unfit: string[] } {
     const { things, drafts } = this.options;
     const { isHidden } = this;
     // The age can come with the same answer.
@@ -3170,16 +3170,21 @@ export class Desk {
         unfit.push(`No tie of love to “${inBrackets(one.who)}”: one of the two is under 18.`);
         continue;
       }
-      ties.push({ title, text: tieText(one), ...(isFound ? { to: id! } : {}), ...(one.knows ? { reader: one.knows } : {}), ...(collection === "lore" && isFound ? { isLore: true } : {}), ...(one.off ? { off: true } : {}) });
+      // An AI that changes only the line does not say again who knows it.
+      const place = { title, ...(isFound ? { to: id! } : {}) };
+      const pending = draft.fields.find((it) => it.what === "tie" && it.state === undefined && (place.to ? it.to === place.to : !it.to && isSame(it.title, title)));
+      const reader = one.knows ?? pending?.reader;
+      ties.push({ ...place, text: tieText(one), ...(reader ? { reader } : {}), ...(collection === "lore" && isFound ? { isLore: true } : {}), ...(one.off ? { off: true } : {}) });
       if (one.off || isYou || collection === "lore") continue;
       // The other side, where it is sure or the AI said it.
       const word = suggested.people.find(({ what }) => isSame(what, one.what))?.back;
-      const back = one.back ?? (word && (one.knows ?? "everyone") === "everyone" ? { what: word, line: "" } : undefined);
+      const knows = fewest([reader, now && tieOf(now, place)?.reader]);
+      const back = one.back ?? (word && knows === "everyone" ? { what: word, line: "" } : undefined);
       if (!back) continue;
       // Without a line an AI makes one up. This one has both names in it, and fits on both pages
       // unless only this one knows it.
-      if (!back.line && one.knows !== "character") back.line = one.line;
-      const said = { from: draft, back, ...(one.knows === "narrator" ? { knows: one.knows } : {}) };
+      if (!back.line && knows !== "character") back.line = one.line;
+      const said = { from: draft, back, ...(knows === "narrator" ? { knows } : {}) };
       if (isFound) others.push({ ...said, to: drafted ?? thing! });
       else this.untied.push({ ...said, name: one.who });
     }

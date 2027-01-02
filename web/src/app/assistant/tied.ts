@@ -40,6 +40,10 @@ export const tieOf = (piece: Piece, field: TieField): Tie | undefined => piece.t
 
 export const tieText = ({ what, line }: Pick<Tie, "what" | "line">): string => (what && line ? `${what}: ${line}` : what || line);
 
+/** Of several who may know something, those that leave the fewest. Who is not said, everybody. */
+export const fewest = (all: readonly (Reader | undefined)[]): Reader =>
+  (["nobody", "narrator", "character"] as const).find((one) => all.includes(one)) ?? "everyone";
+
 /** What a text says. Undefined if it does not fit. */
 export function tieIn(text: string): Pick<Tie, "what" | "line"> | undefined {
   const said = plain(text);
@@ -85,7 +89,7 @@ export function tiesIn(wanted: unknown): WantedTie[] {
         who: name,
         what: remove === true ? "" : HOME.test(says) ? LIVES_HERE : says,
         line: remove === true ? "" : tells,
-        ...(knows === "character" || knows === "narrator" ? { knows } : {}),
+        ...(knows === "everyone" || knows === "character" || knows === "narrator" ? { knows } : {}),
         ...(remove === true ? { off: true } : theirs || backLine ? { back: { what: theirs, line: backLine } } : {}),
       },
     ];

@@ -86,6 +86,31 @@ test("without a line for the other side the same one stands on both pages, unles
   expect(partsOf(draftOf("Jory"))).toEqual([["Connection: Marta", "", "niece"]]);
 });
 
+test.each(["character", "narrator"] as const)("an AI that changes only the line leaves it to those who knew it: %s", async (reader) => {
+  const tobias = add("Tobias");
+  const marta = add("Marta", { ties: [newTie(tobias.id, "Tobias", { what: "brother", line: "He was given away.", reader })] });
+  const line = "He was given away at the ferry.";
+  await say("Change the line about her brother Tobias on the page of Marta", { search: { words: "marta" }, "search#2": { words: "tobias" } }, { read: { ref: "Marta" } }, { more_of_them: { ref: "Marta", ties: [{ who: "Tobias", what: "brother", line, back: "sister" }] } }, "Here.");
+  await talk.drafts.keepAll(draftOf("Marta"));
+  await talk.drafts.keepAll(draftOf("Tobias"));
+  expect(await tiesIn_(marta.id)).toMatchObject([{ line, reader }]);
+  expect(await tiesIn_(tobias.id)).toMatchObject([reader === "narrator" ? { line, reader } : { what: "sister", line: "" }]);
+});
+
+test("the same while it is only drafted, until the AI says otherwise", async () => {
+  const marta = add("Marta");
+  add("Tobias");
+  const draft = (more: object): Move => ({ more_of_them: { ref: "Marta", ties: [{ who: "Tobias", what: "brother", ...more }] } });
+  const reader = () => draftOf("Marta").fields.find(({ what }) => what === "tie")?.reader;
+  await say("Make Tobias the brother of Marta, and he does not know", { search: { words: "marta" }, "search#2": { words: "tobias" } }, { read: { ref: "Marta" } }, draft({ line: "He was given away.", knows: "character" }), "Here.");
+  await say("Write the line about her brother anew", draft({ line: "He grew up inland." }), "Here.");
+  expect(reader()).toBe("character");
+  expect(draftOf("Tobias")).toBeUndefined();
+  await say("Now her brother may know it", draft({ line: "He grew up inland.", knows: "everyone" }), "Here.");
+  expect(reader()).toBe("everyone");
+  expect(await tiesIn_(marta.id)).toEqual([]);
+});
+
 const fair = { kind: "scene", name: "The Fair", sections: [{ title: "Situation", text: "Snow falls on the stalls." }, ...EVENTS], cast: ["Mara Quill", "Tomas Reed"] };
 
 test("two people of a new scene are tied together, whoever is written first", async () => {
@@ -406,4 +431,32 @@ test("of somebody young whom it may not hear about it hears nothing, and the pre
   }
   expect(answers[0]).toContain("draft");
   expect(new Set(answers).size).toBe(1);
+});
+
+test("who may know a connection counts for the other side too when it is changed", async () => {
+  const [jory, tobias] = [add("Jory"), add("Tobias")];
+  const was = [newTie(jory.id, "Jory", { what: "brother", line: "Jory hides the will.", reader: "character" }), newTie(tobias.id, "Tobias", { what: "brother", line: "Tobias took the boat.", reader: "narrator" })];
+  const marta = add("Marta", { ties: was });
+  const ties = [
+    { who: "Jory", what: "brother", line: "Jory burned the will, and Marta saw it.", knows: "everyone" },
+    { who: "Tobias", what: "brother", line: "Tobias sank the boat.", back: "sister" },
+  ];
+  await say("Change how Marta is connected to her brothers Jory and Tobias", { search: { words: "marta" }, "search#2": { words: "jory" }, "search#3": { words: "tobias" } }, { read: { ref: "Marta" } }, { more_of_them: { ref: "Marta", ties } }, "Here.");
+  await talk.drafts.keepAll(draftOf("Marta"));
+  expect((await tiesIn_(marta.id)).map(({ reader }) => reader)).toEqual(["character", "narrator"]);
+  expect(draftOf("Jory")).toBeUndefined();
+  await talk.drafts.keepAll(draftOf("Tobias"));
+  expect(await tiesIn_(tobias.id)).toMatchObject([{ line: "Tobias sank the boat.", reader: "narrator" }]);
+});
+
+test("over the limit of tokens nobody is asked to go on for events and ties alone, and the cards stay", async () => {
+  // Long enough that the second time it is asked for them goes over the limit.
+  const wish = `Make a scene at a fair with two people who know each other. ${"Snow falls on the stalls. ".repeat(1700)}`;
+  const plain = { ...fair, sections: fair.sections.slice(0, 1) };
+  ai.moves = [{ search: { words: "fair" } }, { draft: plain, "draft#2": whole("Mara Quill"), "draft#3": whole("Tomas Reed") }, "Done.", "Done.", "Done."];
+  await talk.send(wish);
+  expect(talk).toMatchObject({ taken: null, problem: "", busy: false });
+  expect(ai.asked).toHaveLength(3);
+  expect(sent()).toContain("Nobody says yet who the others are to them");
+  expect(answerOf(talk).drafts.map(({ title }) => title)).toEqual(["The Fair", "Mara Quill", "Tomas Reed"]);
 });
