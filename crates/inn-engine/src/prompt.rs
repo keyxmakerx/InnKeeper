@@ -378,11 +378,12 @@ const MANY: &str = "in six to ten plain sentences";
 const TWO: &str = "in two short sentences";
 const A_STEP: &str = "one step further than {{user}} did";
 const A_SMALL_STEP: &str = "one small step further than {{user}} did";
-/// In place of all of that. With it replies had 90 and 50 words on average, without it 22.
-const IN_DETAIL: &str = "{{char}} does not wait or put it off: tell what {{char}} does and says, one step further than {{user}} did, and take your time with it. Six to ten plain sentences, one thing after the other, with what {{char}} feels, hears and notices.";
-const IN_DETAIL_EVERYONE: &str = "they do not wait or put it off: tell what they do and say, one step further than {{user}} did, and take your time with it. Six to ten plain sentences, one thing after the other, with what they feel, hear and notice.";
-const SLOWLY_IN_DETAIL: &str = "{{char}} takes it slowly: tell how {{char}} stays with what {{user}} has just begun, no further than that, and take your time with it. Six to ten plain sentences, one thing after the other, with what {{char}} feels, hears and notices.";
-const SLOWLY_IN_DETAIL_EVERYONE: &str = "they take it slowly: tell how they stay with what {{user}} has just begun, no further than that, and take your time with it. Six to ten plain sentences, one thing after the other, with what they feel, hear and notice.";
+/// In place of `ON`. Replies had 117 words on average on a large model. With only the number
+/// of sentences behind it they kept the length of those before, 40 to 50.
+const IN_DETAIL: &str = "this reply is a long one, longer than those before it. In six to ten plain sentences, one thing after the other, tell what {{char}} does and says, one step further than {{user}} did, and what {{char}} feels, hears and notices.";
+const IN_DETAIL_EVERYONE: &str = "this reply is a long one, longer than those before it. In six to ten plain sentences, one thing after the other, tell what they do and say, one step further than {{user}} did, and what they feel, hear and notice.";
+/// Before any of the others, for the same.
+const A_LONG_ONE: &str = "this reply is a long one, longer than those before it, and ";
 /// In place of `ON` when it is the turn of a theme, which showed in 27 of 32 replies then.
 /// As one more line among the others large models left it out, and as a note of its own it
 /// was copied.
@@ -2059,13 +2060,13 @@ impl Build<'_> {
         };
         // All of these want the same place. A theme comes only now and then, and who leads
         // shows in every reply.
-        let many = match choices.detail {
-            Some(CloseDetail::InDetail) => MANY,
-            Some(CloseDetail::Hinted) => TWO,
-            _ => FEW,
+        let (long, many) = match choices.detail {
+            Some(CloseDetail::InDetail) => (A_LONG_ONE, MANY),
+            Some(CloseDetail::Hinted) => ("", TWO),
+            _ => ("", FEW),
         };
         if let Some(theme) = here.theme_for(turn) {
-            let told = pick(THEMED, THEMED_EVERYONE)
+            let told = (long.to_owned() + pick(THEMED, THEMED_EVERYONE))
                 .replace(FEW, many)
                 .replace("{{far}}", THEME_FAR[usize::from(is_slow)])
                 .replace("{{theme}}", theme.trim_end_matches(['.', ' ']));
@@ -2076,7 +2077,8 @@ impl Build<'_> {
             && turn % ASKS_EVERY == 1
             && leads != Some(CloseLead::Me);
         let steps = |one: &str| {
-            (one.replace(FEW, many)).replace(A_STEP, if is_slow { A_SMALL_STEP } else { A_STEP })
+            ((long.to_owned() + one).replace(FEW, many))
+                .replace(A_STEP, if is_slow { A_SMALL_STEP } else { A_STEP })
         };
         let told = match leads {
             _ if checks => steps(pick(CHECKS, CHECKS_EVERYONE)),
@@ -2088,11 +2090,8 @@ impl Build<'_> {
             None => match (choices.detail, choices.pace) {
                 (Some(CloseDetail::Hinted), _) => pick(HINTED, HINTED_EVERYONE).to_owned(),
                 (_, Some(ClosePace::Fast)) => steps(pick(QUICKLY, QUICKLY_EVERYONE)),
-                (Some(CloseDetail::InDetail), Some(ClosePace::Slow)) => {
-                    pick(SLOWLY_IN_DETAIL, SLOWLY_IN_DETAIL_EVERYONE).to_owned()
-                }
+                (_, Some(ClosePace::Slow)) => steps(pick(SLOWLY, SLOWLY_EVERYONE)),
                 (Some(CloseDetail::InDetail), _) => pick(IN_DETAIL, IN_DETAIL_EVERYONE).to_owned(),
-                (_, Some(ClosePace::Slow)) => pick(SLOWLY, SLOWLY_EVERYONE).to_owned(),
                 _ => on.to_owned(),
             },
         };
@@ -2213,9 +2212,9 @@ impl Build<'_> {
         lines.truncate(CLOSE_LIMITS.sent as usize);
         let lines = estimate_tokens(&self.their_way_told(&lines, CloseWhen::WhileClose));
         // What the choices add to `TENDER`, and what may stand before a talk.
-        let added = [IN_DETAIL, CHECKS, LEADS, ASKS_THEM, FIRST_MOVE];
+        let added = [THEMED, CHECKS, LEADS, ASKS_THEM, FIRST_MOVE];
         let added = added.iter().map(|one| estimate_tokens(one)).max();
-        lines + added.unwrap_or(0) + estimate_tokens(LIMITS_FIRST)
+        lines + added.unwrap_or(0) + estimate_tokens(A_LONG_ONE) + estimate_tokens(LIMITS_FIRST)
     }
 
     fn with_limits(&self, cue: &str) -> String {

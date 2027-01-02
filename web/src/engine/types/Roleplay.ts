@@ -162,6 +162,10 @@ grown?: boolean,
  */
 stop_word?: string | null, 
 /**
+ * They said it since they last came close, beside the story too, so it is over.
+ */
+ended_by_word?: boolean, 
+/**
  * What the user set for close moments, as far as it is for this voice. None if nothing
  * is set or may be sent.
  */

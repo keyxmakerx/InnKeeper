@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use super::about::{About, Open, about};
 use super::apart::{as_seen, on_stage};
-use super::close::{close_here, stop_word};
+use super::close::{close_here, is_ended_by_word, stop_word};
 use super::kinds::is_the_apps;
 use super::near::{Now, OLDER, that_fit};
 use super::own::{ShortHere, has_no_secret};
@@ -440,6 +440,7 @@ fn scene_with(story: &Story, voice: Audience, secrets: &HashMap<Uuid, Begun>) ->
                 .iter()
                 .all(|piece| piece.age.is_some_and(|age| age >= 18)),
         stop_word: stop_word(story),
+        ended_by_word: false,
         close: None,
         instructions: some(&saved.instructions),
         closing: some(&saved.closing),
@@ -481,6 +482,7 @@ fn scene_with(story: &Story, voice: Audience, secrets: &HashMap<Uuid, Begun>) ->
         }
     });
     scene.cast = cast;
+    scene.ended_by_word = is_ended_by_word(whole, &scene, voice);
     scene.close = close_here(whole, &scene, voice);
     let has_begun = states
         .values()
