@@ -46,7 +46,7 @@ test("what is drafted for a scene is kept below it, and only then", async () => 
   const { store, data } = pretendData();
   await store.saveAll(records);
   const map = (await OffPageMap.open(data, { scene }))!;
-  const { shown, problems } = map.propose(PLAN, "a stable and a river", false);
+  const { shown, problems } = map.propose(PLAN, "a stable and a river", false, false);
   expect([shown, problems]).toEqual([2, []]);
   expect(map.draft?.lines).toHaveLength(2);
   expect([...store.items.values()].filter(isMap)).toEqual([]);
@@ -65,7 +65,7 @@ test("dropping a draft leaves nothing behind", async () => {
   const { store, data } = pretendData();
   await store.saveAll(records);
   const map = (await OffPageMap.open(data, { scene }))!;
-  map.propose(PLAN, "a stable and a river", false);
+  map.propose(PLAN, "a stable and a river", false, false);
   expect(map.drop()).toBe("a stable and a river");
   expect(map.toSave()).toEqual([]);
   map.close();
@@ -77,7 +77,7 @@ test("a scene that nobody has kept yet can have a map drafted, which is saved wi
   const { store, data } = pretendData();
   const map = (await OffPageMap.open(data, { scene, unsaved: () => records }))!;
   expect(map.tellPlaces()).toContain("The Lantern Inn");
-  map.propose(PLAN, "a stable and a river", false);
+  map.propose(PLAN, "a stable and a river", false, false);
   // Without its scene there is nothing to keep it below.
   expect(await map.keep()).toBe(false);
   expect(store.items.size).toBe(0);
@@ -97,10 +97,34 @@ test("what another device put on the map meanwhile stays", async () => {
   const { store, data } = pretendData();
   await store.saveAll(records);
   const [here, there] = [(await OffPageMap.open(data, { scene }))!, (await OffPageMap.open(data, { scene }))!];
-  here.propose("add place: Stable north of The Lantern Inn", "a stable", false);
-  there.propose("add place: Mill south of The Lantern Inn", "a mill", false);
+  here.propose("add place: Stable north of The Lantern Inn", "a stable", false, false);
+  there.propose("add place: Mill south of The Lantern Inn", "a mill", false, false);
   expect(await there.keep()).toBe(true);
   expect(await here.keep()).toBe(true);
   expect(here.tellPlaces()).toContain("Stable");
   expect(here.tellPlaces()).toContain("Mill");
+});
+
+test.each([true, false])("what is kept of a draft marks the scene in the same save if others may have written of it: %s", async (byOthers) => {
+  const { records, scene } = await inn();
+  const { store, data } = pretendData();
+  await store.saveAll(records);
+  const saves: string[][] = [];
+  const { saveAll } = data;
+  data.saveAll = (drafts) => (saves.push(drafts.map(({ collection }) => collection)), saveAll.call(data, drafts));
+  const map = (await OffPageMap.open(data, { scene }))!;
+  const marked = () => (store.items.get(scene) as unknown as { content: Scene }).content.drafted_from_outside;
+  map.propose(PLAN, "", true, byOthers);
+  const { lines } = map.drafting;
+  expect(map.byOthers).toBe(byOthers);
+  // Nothing is ticked, so nothing is kept.
+  await map.keep();
+  expect(saves).toEqual([]);
+  expect(marked()).toBe(false);
+  map.propose(PLAN, "", true, byOthers);
+  map.drafting.lines = lines.map((one) => ({ ...one, on: true }));
+  expect(await map.keep()).toBe(true);
+  expect(saves).toEqual([byOthers ? ["scene", "map"] : ["map"]]);
+  expect(marked()).toBe(byOthers);
+  map.close();
 });

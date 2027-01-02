@@ -77,6 +77,7 @@ fn done(text: &str, input_tokens: u32, output_tokens: u32) -> Vec<ChatEvent> {
         },
         ChatEvent::Done {
             reason: FinishReason::Stop,
+            half_call: false,
         },
     ]
 }
@@ -405,7 +406,13 @@ async fn tool_calls_pass_through() {
     let events = read(send(&inn, request(user, body.to_string())).await).await;
     assert!(matches!(&events[0], ChatEvent::ToolCall(call) if call.name == "search"));
     let reason = FinishReason::ToolCalls;
-    assert_eq!(events[1], ChatEvent::Done { reason });
+    assert_eq!(
+        events[1],
+        ChatEvent::Done {
+            reason,
+            half_call: false
+        }
+    );
     let sent: Value = serde_json::from_str(&fake.last_body()).unwrap();
     assert_eq!(sent["tools"][0]["function"]["name"], "search");
     assert_eq!(sent["messages"][2]["tool_call_id"], "1");

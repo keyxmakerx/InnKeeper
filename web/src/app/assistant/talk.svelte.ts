@@ -926,13 +926,13 @@ export class Talk {
         if (!told) throw new NotAnswered(desk.waits ? WAITS : card.waits ? "Another AI wrote this scene. Keep the scene first, then ask for its map." : `${choice.service} may not read this map.`);
         return told;
       };
-      const { scene, careful } = await may();
+      const { scene, careful, byOthers } = await may();
       const { found, isCut } = await this.drawWith({
         words,
         // Nothing is there yet, so all of it is drawn.
         whole: !map.isBegun && !map.draft,
         told: { map: map.tell(), places: map.tellPlaces(), scene },
-        propose: (changes) => map.propose(changes, words, careful),
+        propose: (changes) => map.propose(changes, words, careful, byOthers),
         goOn: async () => void (await may()),
         choice,
         signal,
@@ -1157,6 +1157,8 @@ export class Talk {
     const told = new Map<string, number>();
     /** Answers that ran out of room. */
     let cuts = 0;
+    /** One of them broke off in the middle of a draft. */
+    let wasHalf = false;
     /** It called something that puts a card or buttons there, or hears why not. */
     let tried = false;
     /** It was told once of the parts that it wanted to write without their text. */
@@ -1222,8 +1224,16 @@ export class Talk {
       spent += sizeOf([{ role: "assistant", content: text, tool_calls: calls }]);
       const isCut = reason === "length";
       const missing = isCut ? CUT_OFF : reason === "other" ? NOT_READABLE : "";
+      // It was told once to write one at a time, and a second one without an end costs as much.
+      const isEndless = isCut && !!one.isHalf && wasHalf;
+      if (isEndless && !calls.length) {
+        if (!this.hasShown()) throw new NotAnswered(ENDLESS);
+        this.problem = ENDLESS;
+        return [...now, { role: "assistant", content: text || ON_SCREEN }];
+      }
+      wasHalf ||= isCut && !!one.isHalf;
       // What it was writing is lost, and a shorter answer fits.
-      if (isCut && !calls.length && !this.plain && !cuts && (text.trim() ? drafted || desk.awaitsDraft : !one.thought)) {
+      if (isCut && !calls.length && !this.plain && (one.isHalf || (!cuts && (text.trim() ? drafted || desk.awaitsDraft : !one.thought)))) {
         cuts++;
         now.push({ role: "assistant", content: text || ON_SCREEN }, { role: "user", content: CUT_OFF });
         continue;
@@ -1308,6 +1318,10 @@ export class Talk {
       // What did not become a card after all.
       this.coming = [];
       if (isCut) cuts++;
+      if (isEndless) {
+        this.problem = ENDLESS;
+        return [...now, { role: "assistant", content: ON_SCREEN }];
+      }
       // Another request would bring one more sentence, and cost as much as the drafts.
       if (isDrafted && !missing && !desk.wantsMore()) {
         const gaps = toFinish();
@@ -1451,7 +1465,7 @@ export class Talk {
         } else if (event.type === "reasoning") {
           reply.thought = true;
           if (this.waiting && !this.waiting.thinks) this.waiting = { ...this.waiting, thinks: true };
-        } else if (event.type === "done") reply.reason = event.reason;
+        } else if (event.type === "done") [reply.reason, reply.isHalf] = [event.reason, event.half_call ?? false];
       }
     } catch (why) {
       // It can have begun to refuse before the person pressed Stop.
@@ -1574,6 +1588,8 @@ interface Reply {
   reason: FinishReason;
   /** It sent thoughts, which the person does not see. */
   thought: boolean;
+  /** It broke off in the middle of a tool call, which is not in `calls`. */
+  isHalf?: boolean;
   /** It ended too early. What came whole by then is in it. */
   broke?: { why: unknown };
 }
@@ -1583,6 +1599,7 @@ export const STOPPED = "Stopped.";
 const NOT_OPEN =
   "Something that you changed in this story does not open. Look at the note in the story first.";
 const NO_WORDS = "No words came back. Try again, or pick another AI.";
+const ENDLESS = "The AI began a draft and did not come to its end, also when it was asked once more. Ask for a smaller part, or pick another AI.";
 const ONLY_THOUGHT = "The AI thought for so long that no room was left for its answer. Ask for a smaller part, or pick another AI.";
 const NOT_READ = "The AI did not answer in a way that can be drawn. Say it differently, or pick another AI.";
 const TOO_LONG = `${NAME} stopped, because this took too many steps. Ask for a smaller part of it.`;

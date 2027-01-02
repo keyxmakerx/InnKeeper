@@ -190,7 +190,7 @@ test("after a stranger's text they are not kept with the scene", async () => {
   await talk.send("Make a scene on a quay with a ferrywoman");
   const draft = sceneOf();
   const [bell] = talk.drafts.eventsOn(draft) as [Draft];
-  for (const one of talk.drafts.all) one.careful = true;
+  for (const one of talk.drafts.all) one.careful = one.byOthers = true;
   await talk.drafts.keepAll(draft);
   expect(await piece(bell)).toBeUndefined();
   await talk.drafts.keepAll(bell);

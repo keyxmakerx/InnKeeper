@@ -716,7 +716,7 @@ test("whoever was written after a stranger's text has the marks from the first s
     await open();
     await write();
     const mara = talk.drafts.all.find(({ title }) => title === "Mara Quill")!;
-    mara.careful = true;
+    mara.careful = mara.byOthers = true;
     let calls = 0;
     const versions: Piece[] = [];
     const { save } = store;
@@ -772,7 +772,7 @@ const own = (change: Partial<SavedRoleplay> = {}): SavedRoleplay => {
 const emptyBook = (name: string) => ({ id: crypto.randomUUID(), name, description: "", budget: null, look_back: null, enabled: true, created: 1, extensions: "" });
 const taken = (story: string | null) => store.put("settings", { id: crypto.randomUUID(), about: "library_copy", item: "item-1", revision: 1, passed: 1, story, record: null } as never);
 
-test("after Keeper drew on the person's own map the page comes, and the marks stay", async () => {
+test("after Keeper drew on the person's own map the page comes, and nothing is marked as by others", async () => {
   await draw(own());
   expect(talk.hasOnlyOwn).toBe(true);
   await write();
@@ -785,8 +785,8 @@ test("after Keeper drew on the person's own map the page comes, and the marks st
   await page.begin();
   expect(page.story!.problem).toBeUndefined();
   expect(begun).toHaveLength(1);
-  // What is saved keeps the mark that it had.
-  for (const one of await saved<Piece>("character")) expect(one.drafted_from_outside).toBe(true);
+  // Nothing in it is by others, so nothing that is saved says so.
+  for (const one of await saved<Piece>("character")) expect(one).toMatchObject({ drafted_from_private: true, drafted_from_outside: false });
   // The events come along too.
   expect(await comes()).toHaveLength(2);
 
@@ -842,11 +842,28 @@ test.each([false, true])("nothing is ticked on a scene's map after one with name
   expect(card.map.isKept).toBe(false);
 });
 
-test("after a reload nobody knows whose names were on a map, so the page says that nothing is ticked", async () => {
+test("after a reload it still knows that the names on a map were the person's own", async () => {
   await draw(own());
   await reload();
+  expect(talk.hasOnlyOwn).toBe(true);
+  expect(ticks(await writeWithMap())).toEqual([true]);
+  expect(mapNote()).toBe("Its map comes along.");
+});
+
+test("of a conversation that an older version kept nobody knows whose names were on a map", async () => {
+  await draw(own());
+  await talk.keep();
+  const [item] = (await store.list("settings")).filter((one) => one.state === "open" && (one.content as KeptTalk).about === "keeper");
+  if (item?.state !== "open") throw new Error("open");
+  const { theirMap, ...desk } = (item.content as KeptTalk).desk;
+  expect(theirMap).toBe(false);
+  page.close();
+  talk.close();
+  store.put("settings", { ...(item.content as KeptTalk), id: item.id, desk } as never);
+  await open();
+  await page.look();
+  expect(talk.hasOnlyOwn).toBe(false);
   expect(ticks(await writeWithMap())).toEqual([false]);
-  expect(mapNote()).toContain("Nothing on its map is ticked yet");
 });
 
 test("a map with nothing ticked says so, and is not lost when the story begins", async () => {
@@ -1039,13 +1056,13 @@ test("after “Let it read” on a ready-made story the page comes, and all that
   expect(talk.hasOnlyOwn).toBe(true);
   expect(page.scenes).toHaveLength(1);
   expect(cards().flat()).not.toContain("careful");
-  // It still counts as text by others wherever the person is asked, and in what is saved.
+  // It still counts as text by others wherever the person is asked, and nobody else wrote what is saved.
   expect(talk.drafts.all.every(({ careful }) => careful)).toBe(true);
   await talk.keep();
   expect((await held()).texts).toBe(true);
   page.presses.onpersona((await saved<Piece>("persona"))[0]!.id);
   await page.begin();
-  for (const one of (await saved<Piece>("character")).filter(({ name }) => name.endsWith("Quill") && name !== "Marta Quill")) expect(one.drafted_from_outside).toBe(true);
+  for (const one of (await saved<Piece>("character")).filter(({ name }) => name.endsWith("Quill") && name !== "Marta Quill")) expect(one).toMatchObject({ drafted_from_private: true, drafted_from_outside: false });
 });
 
 test("Keeper may also find and read the people of a ready-made story", async () => {

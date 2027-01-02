@@ -11,6 +11,7 @@ import type { StoryMap } from "../../protocol/StoryMap";
 import { initSync } from "../../wasm/inn_wasm";
 import { copyExample, examples } from "../characters/examples";
 import { recordsOf } from "../characters/records";
+import { hasOwnSceneMap } from "../characters/whose-map";
 import { pretendData } from "../chat/testing";
 import { OffPageMap } from "../map/off-page.svelte";
 import { copyItem } from "./copy";
@@ -39,7 +40,7 @@ async function inn(change: (records: ReturnType<typeof recordsOf>, scene: Scene,
   change(records, scene, book.id);
   await store.saveAll(records);
   const map = (await OffPageMap.open(data, { scene: scene.id }))!;
-  expect(map.propose(LINES, "", false).problems).toEqual([]);
+  expect(map.propose(LINES, "", false, false).problems).toEqual([]);
   expect(await map.keep()).toBe(true);
   map.close();
 
@@ -171,6 +172,10 @@ test("whoever takes the scene has the map below their copy, with its own places"
   const kept = await theirs.data.list<StoryMap>("map", record);
   expect(kept).toHaveLength(mapsOf(story)!.maps.length);
   expect(kept.map(({ id }) => id)).toContain(firstMap(record));
+  // Whoever made it stays its maker, so what is drafted from the copy or its map is marked.
+  const mine = await theirs.data.get<Scene>(record);
+  expect(mine?.state === "open" && mine.content.creator).toBe(item.entry.creator.name);
+  expect(await hasOwnSceneMap(theirs.data, record)).toBe(false);
 
   const copy = new OwnMaps(theirs.data, record, true);
   await copy.open();

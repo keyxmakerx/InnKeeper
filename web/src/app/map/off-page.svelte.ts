@@ -88,8 +88,8 @@ export class OffPageMap implements OpenMap {
   written(): ReturnType<OpenMap["written"]> {
     return this.drafting.written();
   }
-  propose: OpenMap["propose"] = (lines, asked, careful) => {
-    const done = this.drafting.propose(lines, asked, careful);
+  propose: OpenMap["propose"] = (...all) => {
+    const done = this.drafting.propose(...all);
     if (done.shown) this.isKept = false;
     return done;
   };
@@ -131,8 +131,12 @@ export class OffPageMap implements OpenMap {
     return this.isKept;
   }
 
+  get byOthers(): boolean {
+    return this.drafting.byOthers;
+  }
+
   /** The same as records, for whoever saves a new scene, so that all of it is one save.
-   * Say `kept` once it is. */
+   * Say `kept` once it is. If `byOthers`, the scene needs `drafted_from_outside` in it. */
   toSave(): Draft[] {
     return this.drafting.toSave();
   }

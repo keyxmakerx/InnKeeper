@@ -733,18 +733,19 @@ test("what it read stays named as it was told, and not once it is hidden", async
   expect(last()).not.toContain("Innkeeper");
 });
 
-test("what a careful conversation puts into the Ledger marks the story, and a switch marks nothing", async () => {
-  const { story, store } = await inn();
+test.each([true, false])("what a conversation with a stranger's text puts into the Ledger marks the story, and one with our own example does not: %s", async (isStrange) => {
+  const { story, store, marta } = await inn();
+  const item = store.items.get(marta)!;
+  if (isStrange && item.state === "open") store.items.set(marta, { ...item, content: { ...(item.content as Piece), summary: "Somebody else wrote this." } });
   expect(story.saved!.drafted_from_outside).toBeFalsy();
   const change = { correct: { ledger: [{ who: "Marta Quill", line: "doing", now: "sleeps" }] } };
   ai.moves = [{ read: { ref: "story-1", part: "ledger" } }, change, "Look."];
   await talk.send("Marta sleeps now");
   const [draft] = answerOf(talk).drafts;
-  // The example that this story began from is by somebody else.
   expect(draft!.careful).toBe(true);
   await talk.drafts.keep(draft!, draft!.fields[0]!.id);
   expect(draft!.problem).toBe("");
-  expect((store.items.get(story.id) as unknown as { content: object }).content).toMatchObject({ drafted_from_outside: true });
+  expect((store.items.get(story.id) as unknown as { content: object }).content).toMatchObject({ drafted_from_outside: isStrange });
 });
 
 const toolsOf = (nth: number) => (ai.asked[nth]!.tools as { function: { name: string } }[]).map((one) => one.function.name);

@@ -137,7 +137,7 @@ test("throwing a draft away changes nothing, and gives the words back", async ()
   const { page, drafting, talk } = await open();
   // With a single house there, the floor would be one of that.
   page.begin();
-  drafting.propose("add building: Old Mill", "", false);
+  drafting.propose("add building: Old Mill", "", false, false);
   drafting.keep();
   const kept = page.maps.all;
   ai.moves = ["MAP\nremove Greywether Pass\nadd floor above: Loft\nEND"];
@@ -194,12 +194,12 @@ test("the AI gets the same answer for a hidden name as for a free one", async ()
     "add place: Silver Mine\nrename Silver Mine to Old Mine",
     "rename Greywether Pass to Silver Mine",
   ]) {
-    expect(hidden.drafting.propose(text, "", false), text).toEqual(free.drafting.propose(text, "", false));
+    expect(hidden.drafting.propose(text, "", false, false), text).toEqual(free.drafting.propose(text, "", false, false));
     expect(JSON.stringify(hidden.drafting.lines)).not.toMatch(/silver/i);
     hidden.drafting.drop();
     free.drafting.drop();
   }
-  const told = hidden.drafting.propose("add 2 buildings: Silver Mine, Silver Mine", "", false);
+  const told = hidden.drafting.propose("add 2 buildings: Silver Mine, Silver Mine", "", false, false);
   expect(told).toEqual({ shown: 0, problems: ["This cannot be done: add 2 buildings: Silver Mine, Silver Mine"] });
   expect(hidden.drafting.leftOut).toEqual([expect.stringContaining("“Silver Mine” is hidden")]);
 });
@@ -532,11 +532,11 @@ test("rooms for one building are in sight at once, and without them one is back 
   const { page, drafting } = await open();
   const around = page.ground.map;
   const rooms = "add building: School\nadd 2 rooms: Library, Sick bay, in School";
-  drafting.propose(rooms, "", false);
+  drafting.propose(rooms, "", false, false);
   // The school is new here, so that is what one sees.
   expect(drafting.ground.map).toBe(around);
   drafting.keep();
-  drafting.propose("add 2 rooms: Office, Studio, in School", "", false);
+  drafting.propose("add 2 rooms: Office, Studio, in School", "", false, false);
   const inside = drafting.ground;
   expect(drafting.nameOf(inside.inside!)).toBe("School");
   expect(inside.spots.map(({ place }) => drafting.nameOf(place)).sort()).toEqual(["Library", "Office", "Sick bay", "Studio"]);
@@ -544,7 +544,7 @@ test("rooms for one building are in sight at once, and without them one is back 
   drafting.drop();
   expect(page.ground.map).toBe(around);
   // The same if only the draft has that map.
-  drafting.propose("INSIDE Boathouse\nKitchen | usual | stove\nEND", "", false);
+  drafting.propose("INSIDE Boathouse\nKitchen | usual | stove\nEND", "", false, false);
   expect(drafting.nameOf(drafting.ground.inside!)).toBe("Boathouse");
   drafting.lines = drafting.lines.map((one) => ({ ...one, on: false }));
   expect(drafting.lines).toHaveLength(1);
@@ -552,7 +552,7 @@ test("rooms for one building are in sight at once, and without them one is back 
   expect(drafting.ground.spots).toHaveLength(1);
   drafting.drop();
   expect(page.ground.map).toBe(around);
-  drafting.propose("INSIDE Boathouse\nKitchen | usual | stove\nEND", "", false);
+  drafting.propose("INSIDE Boathouse\nKitchen | usual | stove\nEND", "", false, false);
   drafting.keep();
   expect(page.nameOf(page.ground.inside!)).toBe("Boathouse");
 });

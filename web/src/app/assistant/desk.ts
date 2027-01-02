@@ -642,20 +642,25 @@ export class Desk {
   /** It holds the names of a map, some of which an AI may have made up in a story, and what
    * the story says of its place. */
   private readonly maps = new Set<string>();
-  /** The same without our own ready-made stories, as long as they are unchanged. It only says
-   * how something new is shown: whatever asks the person or marks a draft goes by `texts`. */
+  /** The same without our own ready-made stories, as long as they are unchanged. It says how
+   * something new is shown, and the marks that are saved with a draft go by it. Whatever asks
+   * the person, and what a draft lets them tick, goes by `texts`. */
   private theirs = false;
   /** One of these maps may hold names by others. It stays so, because the names stay in the
    * conversation when what they came with leaves the story. */
   private hasTheirMap = false;
-  /** It was told a map before a reload. Whose names were on it then is not kept. */
-  private hasOlderMap = false;
-  /** Nothing in it is by others, though a map makes it careful. */
+  /** Nothing in it is by others, though a map makes it careful. What is saved is marked by
+   * others unless this holds, so never let it hold in doubt. */
   get hasOnlyOwn(): boolean {
     return !this.theirs && !this.hasTheirMap;
   }
   private get outside(): boolean {
     return this.texts || this.maps.size > 0;
+  }
+  /** This draft is written from all that the conversation holds now. Later it may be less. */
+  private holdFor(draft: Draft): void {
+    draft.careful ||= this.outside;
+    draft.byOthers ||= !this.hasOnlyOwn;
   }
   /** Maps in words that it was given since the person last wrote. */
   private readonly toldOf = new Set<string>();
@@ -831,6 +836,7 @@ export class Desk {
       texts: this.texts,
       published: this.published,
       maps: [...this.maps],
+      ...(this.maps.size && !this.hasTheirMap ? { theirMap: false } : {}),
       refused: [...this.refused],
       typed: [...this.messages.slice(0, -typed.length || undefined).flatMap(noesIn), ...typed],
     };
@@ -854,8 +860,9 @@ export class Desk {
       this.maps.add(id);
       // What was on them then is not kept, so it may have been drafted.
       this.draftedMaps.add(id);
-      this.hasOlderMap = true;
     }
+    // Nor whose names, before this was kept.
+    this.hasTheirMap ||= kept.maps.length > 0 && kept.theirMap !== false;
     for (const id of kept.maps) await this.lookAtMap(id);
     for (const id of kept.refused) this.refused.add(id);
     this.messages.push(...kept.typed);
@@ -1193,7 +1200,7 @@ export class Desk {
     draft.writing = true;
     draft.marked = this.sources.size > 0;
     draft.borrowed = this.published;
-    draft.careful = this.outside;
+    this.holdFor(draft);
     draft.events = wantsNoEvents(this.words) ? 0 : events.length;
     const { cast, fresh } = this.castOf(wanted.cast, kind === "scene");
     drafts.expect(draft, fresh);
@@ -1309,6 +1316,7 @@ export class Desk {
       draft.marked ||= scene.marked;
       draft.borrowed ||= scene.borrowed;
       draft.careful ||= scene.careful;
+      draft.byOthers ||= scene.byOthers;
       for (const id of [scene.id, ...scene.told]) if (scene.exists || id !== scene.id) draft.told.add(id);
       this.wrote.push({ thing: draft.id, service });
       problems.push(...drafts.fill(draft, things.get(draft.id)?.content ?? draft.start, tidy(asWanted(event, at))));
@@ -1481,7 +1489,9 @@ export class Desk {
     const isMarked = (scene !== "" && isPlace(now) && isFromOthers(now.content)) || (told !== "" && things.isFromOutside(now));
     if (isOwnText && !isMarked) this.sources.set(now.id, now);
     else this.take(now, true);
-    this.hold(isMarked);
+    // Our own ready-made scene is by no stranger, word for word.
+    const isByUs = isMarked && !told && now.collection === "scene" && !things.isFromStrangers(now);
+    this.hold(isMarked, isMarked && !isByUs);
     this.maps.add(story.id);
     if (isDrafted) {
       this.draftedMaps.add(story.id);
@@ -1518,7 +1528,7 @@ export class Desk {
    * it does not count as read there. `isPressed` if an AI wrote the words, and the person
    * only pressed them.
    */
-  async forCard(open: OpenMap, words: string, service: ServiceRef, isPressed = false): Promise<{ scene: string; careful: boolean } | undefined> {
+  async forCard(open: OpenMap, words: string, service: ServiceRef, isPressed = false): Promise<{ scene: string; careful: boolean; byOthers: boolean } | undefined> {
     const { things, drafts } = this.options;
     const { of, isDrafted } = open;
     await things.ready();
@@ -1536,7 +1546,8 @@ export class Desk {
       if (lacking.length && !(await this.askFor(lacking, service, false, true))) return undefined;
       // What the person wrote over it on the card is told to no AI.
       const sections = draft.fields.flatMap(({ what, title, text, reader, own, state }) => (what === "section" && !own && state !== "gone" && reader === "everyone" ? [{ title, text, reader }] : []));
-      return { scene: whereItPlays({ sections: sections as Scene["sections"] }), careful: draft.careful && (!this.hasOnlyOwn || this.hasOlderMap) };
+      const byOthers = draft.careful && (draft.byOthers || !this.hasOnlyOwn);
+      return { scene: whereItPlays({ sections: sections as Scene["sections"] }), careful: byOthers, byOthers };
     }
     if (!isPlace(thing)) return undefined;
     // What is said here can tell of it, so the conversation is not kept once it is deleted.
@@ -1555,14 +1566,17 @@ export class Desk {
     const isOwn = await isOurs(now.content);
     const told = now.collection === "chat" && meansStory(words) ? await this.toldForMap(now) : "";
     if (told === undefined || this.placesKeptFrom(now, service).length) return undefined;
-    const hasOwnMap = now.collection === "scene" ? await this.hasOwnPlaces(now) : await things.hasOwnMap(of).catch(() => false);
+    const hasOwnMap = await things.hasOwnMap(of).catch(() => false);
+    const hasOwnNames = now.collection === "scene" ? await this.hasOwnPlaces(now) : hasOwnMap;
     const written = this.writtenOnMap(open, await circleOf(things, now), service, words);
     const isStrange = written.told.some((one) => one.isStrange);
-    const careful = isStrange || (isPressed && this.texts) || (!isOwn && (isFromOthers(now.content) || !hasOwnMap)) || (told !== "" && things.isFromOutside(now));
+    const careful = isStrange || (isPressed && this.texts) || (!isOwn && (isFromOthers(now.content) || !hasOwnNames)) || (told !== "" && things.isFromOutside(now));
+    // Less than that is by others: our own ready-made stories are not.
+    const byOthers = isStrange || (isPressed && !this.hasOnlyOwn) || !hasOwnMap || (told !== "" && things.isFromStrangers(now));
     // It took a while until here.
     if (!this.mayGoTo(now, service)) return undefined;
     if (now.collection === "scene" && isDrafted) this.mapsTo.push({ scene: of, service });
-    return { scene: [whereItPlays(now.content), written.text, told].filter(Boolean).join("\n\n"), careful };
+    return { scene: [whereItPlays(now.content), written.text, told].filter(Boolean).join("\n\n"), careful, byOthers };
   }
 
   /** Places in the lore of a scene that this service may not read. Their names stand on its map.
@@ -1673,7 +1687,7 @@ export class Desk {
     if (!open || !this.toldOf.has(open.of)) return { shown: 0, problems: ["The map is not open any more."] };
     // The names on the map do not count here, or no draft of one could be kept at once.
     const strange = this.texts || [...this.maps].some((one) => one !== open.of);
-    return open.propose(changes, this.options.asked(), strange);
+    return open.propose(changes, this.options.asked(), strange, !this.hasOnlyOwn);
   }
 
   private async map({ changes, whole }: Record<string, unknown>, service: ServiceRef): Promise<object> {
@@ -2279,7 +2293,7 @@ export class Desk {
     const draft = drafts.beginFor(home);
     // Asked once. Whoever leaves moods off is not asked with each feeling.
     const parts = fitting.filter(({ what }) => what !== "moods" || !draft.fields.some((one) => one.what === what && one.state === "gone"));
-    draft.careful ||= this.outside;
+    this.holdFor(draft);
     problems.push(...drafts.correct(draft, parts));
     showDraft(draft);
     return {
@@ -2406,7 +2420,7 @@ export class Desk {
     }
     if (!shown.size) return notDrafted(problems.join(" ") || "They have these voices already.");
     for (const draft of shown) {
-      draft.careful ||= this.outside;
+      this.holdFor(draft);
       showDraft(draft);
     }
     return {
@@ -2688,7 +2702,7 @@ export class Desk {
     if (!parts.length) return notDrafted(problems.join(" "));
     const draft = drafts.beginFor(place, undefined, true);
     problems.push(...drafts.correct(draft, parts));
-    draft.careful ||= this.outside;
+    this.holdFor(draft);
     showDraft(draft);
     return {
       draft: draft.ref,
@@ -2763,7 +2777,7 @@ export class Desk {
     // Every AI that writes there reads it, so the card says what it was written from.
     for (const id of this.sources.keys()) if (id !== draft.id) draft.told.add(id);
     draft.marked ||= draft.collection !== "level" && draft.told.size > 0;
-    draft.careful ||= this.outside;
+    this.holdFor(draft);
     draft.readBy = toldOn(this.options.things, draft);
     this.wrote.push({ thing: draft.id, service });
     showDraft(draft);
@@ -2870,7 +2884,7 @@ export class Desk {
     const isStory = draft.collection === "chat";
     draft.marked ||= isStory || [...this.sources.keys()].some((id) => id !== draft.id);
     draft.borrowed ||= this.published;
-    draft.careful ||= this.outside;
+    this.holdFor(draft);
     for (const id of this.sources.keys()) if (id !== draft.id) draft.told.add(id);
     // Each time, because the AI can name another lorebook, or have read more since.
     if (draft.collection === "lore" && !draft.exists) draft.staysOut(loreApart(things, draft));

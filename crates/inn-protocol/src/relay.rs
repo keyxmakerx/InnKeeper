@@ -211,6 +211,11 @@ pub enum ChatEvent {
     },
     Done {
         reason: FinishReason,
+        /// It broke off in the middle of a tool call, which was left out. Without
+        /// that nobody can tell it from a reply that was all thinking.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[ts(optional, as = "Option<bool>")]
+        half_call: bool,
     },
     Error {
         code: RelayErrorCode,

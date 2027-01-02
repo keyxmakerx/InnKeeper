@@ -12,6 +12,7 @@ import { beginOwn } from "../chat/begin";
 import { pretendData } from "../chat/testing";
 import { newPersona } from "../characters/personas";
 import { storyRecords } from "../characters/story/testing";
+import { openKind } from "../../engine";
 import { offerMaps } from "../../engine/map";
 import type { CatalogueEntry } from "../../protocol/CatalogueEntry";
 import type { Taken } from "./notes";
@@ -157,7 +158,7 @@ test("between two stories of one's own, the picture under a map goes along", asy
     },
   });
   const under = [{ map: 1, floor: 0, picture: "scan", shows: true }];
-  const beside = { under, suggested: [], drafted: [] };
+  const beside = { under, suggested: [], drafted: [], byOthers: false };
   const load = async (id: string) => (id === "scan" ? new Uint8Array([7]) : undefined);
   const placed = await placeMap(data, marsh(), "", { fresh: fresh() }, none, beside, load);
   expect(placed.missing).toBe(1);
@@ -329,7 +330,7 @@ test("a message that comes in while a map is put into a story is not saved over"
   maps.close();
 });
 
-test("what an AI wrote or named keeps its mark in another story of one's own", async () => {
+test.each([false, true])("what an AI wrote or named keeps its mark in another story of one's own, and what others may have written has one: %s", async (byOthers) => {
   const { maps, store, data, id } = await hosted();
   const find = (name: string) => maps.whole!.pieces.find((one) => one.name === name)!;
   const pass = store.items.get(find("Greywether Pass").id)! as { content: Piece; parent: string };
@@ -349,18 +350,23 @@ test("what an AI wrote or named keeps its mark in another story of one's own", a
   story.playing = persona.id;
   story.personas = story.personas.map((one) => ({ ...one, id: persona.id }));
   expect(story.id).not.toBe(id);
-  await placeMap(data, made.story, "", { fresh: story }, none, made.beside);
+  await placeMap(data, made.story, "", { fresh: story }, none, { ...made.beside!, byOthers });
 
   const there = new OwnMaps(data, story.id);
   await there.open();
   const copy = there.whole!.pieces.find(({ name }) => name === "Greywether Pass")!;
   expect(copy.id).not.toBe(drafted.id);
   expect(copy.drafted_from_private).toBe(true);
+  // By itself it has to say so too, whoever finds it in its lorebook.
+  const written = [...store.items.values()].filter((one) => one.id === copy.id || one.id === (store.items.get(copy.id) as { parent?: string }).parent);
+  expect(written.map((one) => (one as unknown as { content: Piece }).content.drafted_from_outside)).toEqual([byOthers, byOthers]);
   const { offer: next, own, unread } = going(there);
   const cove = next.places.find(({ name }) => name === "Wreckers' Cove")!;
   expect(cove.source).toBe("story");
   expect(own.content.pick.places).not.toContain(cove.place);
-  expect(unread).toMatchObject([{ content: { id: copy.id } }]);
+  // With others in the story, all of its lore has to be read over.
+  expect(unread.map(({ content }) => content.id)).toContain(copy.id);
+  expect(unread).toHaveLength(byOthers ? 2 : 1);
   there.close();
 });
 
@@ -387,8 +393,17 @@ test.each([["with a space at its end", "The Marsh "], ["long", "m".repeat(150)],
   const content: OwnMap = { id: maps.first, name, summary: "", whole, pick: usualPick(offer, maps.first, true), look: "" };
   const made = draft({ kind: "map", content }, { characters: [], scenes: [], stories: [], kinds: [], books: [] }, [], { name });
   maps.close();
-  const placed = await placeMap(data, made.story, "", { fresh: fresh() }, none, made.beside);
+  const placed = await placeMap(data, made.story, "", { fresh: fresh() }, none, { ...made.beside!, byOthers: true });
   expect(store.items.has(placed.map)).toBe(true);
+  // Others may have named something on it.
+  expect(store.items.get(placed.story)).toMatchObject({ content: { drafted_from_outside: true } });
+  const own = await placeMap(data, made.story, "", { fresh: fresh() }, none, { ...made.beside!, byOthers: false });
+  // A kind of the person's own that comes along still opens.
+  const kinds = [{ number: 1, name: "Shrine", accent: "teal" as const, icon: "star" as const, people: false }];
+  await placeMap(data, { ...made.story, kinds }, "", { fresh: fresh() }, none, { ...made.beside!, byOthers: true });
+  const kind = [...store.items.values()].find(({ collection }) => collection === "kind")!;
+  expect(openKind((kind as unknown as { content: object }).content).name).toBe("Shrine");
+  expect(store.items.get(own.story)).toMatchObject({ content: { drafted_from_outside: false } });
 });
 
 const shapeOf = ({ body }: PublicStory) => {

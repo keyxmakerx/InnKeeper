@@ -7,6 +7,7 @@ import type { MapStep } from "../../engine/types/MapStep";
 import type { Same } from "../../engine/types/Same";
 import type { MapSettings } from "../../protocol/MapSettings";
 import type { StoryMap } from "../../protocol/StoryMap";
+import { inTurnFor } from "../chat/one-by-one";
 import { History } from "../../ui/history.svelte.ts";
 import type { Change, Data, Draft, Item } from "../data";
 import { picturesOf } from "./pictured";
@@ -71,6 +72,8 @@ export class Maps {
   private readonly stored = new Set<string>();
   /** The pictures that each map had when it opened, and those that were added. */
   private readonly pictures = new Map<string, Set<string>>();
+  /** Set until the story or scene has the mark. */
+  private marks = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private queue: Promise<unknown> = Promise.resolve();
   private readonly unsubscribe: () => void;
@@ -323,17 +326,38 @@ export class Maps {
     this.timer = setTimeout(() => void this.flush(), REST_MS);
   }
 
+  /** The next changes may say what somebody else wrote, so they mark the story or scene, in
+   * one save. Undo does not take the mark back. */
+  markOutside(): void {
+    this.marks = true;
+  }
+
+  private async save(drafts: Draft[], marks: boolean): Promise<void> {
+    const { data, story } = this;
+    if (!marks) return void (await data.saveAll(drafts));
+    await inTurnFor(data, story, async () => {
+      const home = await data.get<{ drafted_from_outside?: boolean }>(story);
+      if (home?.state !== "open") throw new Error("the story cannot be marked");
+      const { collection, parent, content } = home;
+      const marked = { id: story, collection, parent, content: { ...content, drafted_from_outside: true } };
+      await data.saveAll(content.drafted_from_outside ? drafts : [marked, ...drafts]);
+    });
+  }
+
   /** Stores all changes now. Whether that worked is in `failed`. */
   flush(): Promise<void> {
     clearTimeout(this.timer);
     if (!this.dirty.size && !this.homes) return this.queue.then(() => {});
     // As they are now, because closing empties the page.
-    const { homes, kept } = this;
+    const { homes, kept, marks } = this;
     const changed = [...this.dirty].map((id) => [id, kept.get(id)] as const);
     return this.inTurn(async () => {
       try {
         const drafts = changed.flatMap(([, map]) => (map ? [this.draftOf(map)] : []));
-        if (drafts.length) await this.data.saveAll(drafts);
+        if (drafts.length) {
+          await this.save(drafts, marks);
+          if (marks) this.marks = false;
+        }
         for (const { id } of drafts) this.stored.add(id);
         for (const [id, map] of changed) {
           if (map || !this.stored.has(id)) continue;

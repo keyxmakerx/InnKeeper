@@ -4,7 +4,7 @@ import type { Choice } from "../ai/mine.svelte";
 import { loadVault } from "../data/testing";
 import { PretendAi } from "./pretendAi";
 import { Talk } from "./talk.svelte";
-import { modelsOf, Store } from "./testing";
+import { modelsOf, Store, WHOLE } from "./testing";
 import { wordsFor } from "./waiting";
 
 loadVault();
@@ -102,4 +102,32 @@ test("a wait of twenty seconds is told, and then each minute", () => {
   expect(at(20, false, 3)).toContain("3 cards");
   // What can be read is there at once, and the buttons on it wait.
   expect(wordsFor({ since: 0, thinks: false, cards: 3, isRead: true }, 0, "The Attic")).toContain("keep it when the answer ends");
+});
+
+test("a draft without an end is asked for once more, and alone", async () => {
+  begin();
+  ai.thoughts = "Hm.";
+  ai.halves = 1;
+  const vera = { kind: "character", name: "Vera", age: 40, line: "Mends nets.", ...WHOLE };
+  ai.moves = ["", { draft: vera }];
+  await talk.send("Make me somebody who mends nets");
+  expect(ai.asked).toHaveLength(2);
+  expect(ai.asked[1]!.messages.at(-1)!.content).toContain("one draft in each answer from now on");
+  expect(talk.problem).toBe("");
+  expect(talk.drafts.all.map(({ title }) => title)).toEqual(["Vera"]);
+
+  // What came whole before it stays, and it is never asked for a third time.
+  ai.halves = 2;
+  ai.moves = [{ draft: { ...vera, name: "Nora" } }, "", { draft: { ...vera, name: "Ilse" } }];
+  await talk.send("Now make me two other characters, Nora and Ilse");
+  expect(ai.asked).toHaveLength(4);
+  expect(talk.drafts.all.map(({ title }) => title)).toEqual(["Vera", "Nora"]);
+  expect(talk.problem).toContain("did not come to its end");
+  expect([talk.busy, talk.waiting]).toEqual([false, null]);
+
+  ai.halves = 2;
+  ai.moves = ["", ""];
+  await talk.send("Now make me another character");
+  expect(ai.asked).toHaveLength(6);
+  expect(talk.problem).toContain("did not come to its end");
 });

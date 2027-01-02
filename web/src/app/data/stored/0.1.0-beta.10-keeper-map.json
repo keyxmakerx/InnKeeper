@@ -1,0 +1,473 @@
+[
+  {
+    "id": "00000000-0000-4000-8000-000000001000",
+    "collection": "persona",
+    "content": {
+      "id": "00000000-0000-4000-8000-000000001000",
+      "kind": {
+        "built_in": "person"
+      },
+      "name": "Robin",
+      "summary": "",
+      "picture": null,
+      "accent": null,
+      "tags": [],
+      "creator": "",
+      "age": null,
+      "sections": [],
+      "importance": "standard",
+      "usage": {
+        "enabled": true,
+        "always": false,
+        "words": {
+          "any": [],
+          "also": [],
+          "also_rule": "any",
+          "exact_case": false,
+          "whole_words": true,
+          "patterns": false,
+          "look_back": null
+        },
+        "when_it_fits": false,
+        "when_linked": false,
+        "chance": 100,
+        "order": 100
+      },
+      "place": "auto",
+      "links": [],
+      "spoiler": false,
+      "voice": null,
+      "plan": null,
+      "kept": {},
+      "limits": [],
+      "wishes": [],
+      "drafted_from_private": false,
+      "drafted_from_outside": false,
+      "for_story": false,
+      "made": 1798829640245
+    }
+  },
+  {
+    "id": "00000000-0000-4000-8000-000000001001",
+    "collection": "chat",
+    "content": {
+      "id": "00000000-0000-4000-8000-000000001001",
+      "name": "The Quay",
+      "summary": "",
+      "picture": null,
+      "scene": null,
+      "sections": [],
+      "openings": [],
+      "cast": [],
+      "groups": [],
+      "lore_fits": true,
+      "think_first": false,
+      "books": [],
+      "adjusted": [],
+      "personas": [
+        {
+          "id": "00000000-0000-4000-8000-000000001000",
+          "kind": "persona"
+        }
+      ],
+      "playing": "00000000-0000-4000-8000-000000001000",
+      "elsewhere": [],
+      "may_split": true,
+      "narrator": {
+        "style": {
+          "beside_cast": {
+            "speaks": "when_needed"
+          }
+        },
+        "instructions": ""
+      },
+      "narrator_voice": {
+        "model": null,
+        "length": null,
+        "settings": {
+          "temperature": null,
+          "top_p": null,
+          "top_k": null,
+          "min_p": null,
+          "repetition_penalty": null,
+          "frequency_penalty": null,
+          "presence_penalty": null,
+          "reasoning_effort": null,
+          "max_tokens": null,
+          "context_tokens": null,
+          "stop": null
+        }
+      },
+      "outside_voice": {
+        "model": null,
+        "length": null,
+        "settings": {
+          "temperature": null,
+          "top_p": null,
+          "top_k": null,
+          "min_p": null,
+          "repetition_penalty": null,
+          "frequency_penalty": null,
+          "presence_penalty": null,
+          "reasoning_effort": null,
+          "max_tokens": null,
+          "context_tokens": null,
+          "stop": null
+        }
+      },
+      "voice": {
+        "model": null,
+        "length": null,
+        "settings": {
+          "temperature": null,
+          "top_p": null,
+          "top_k": null,
+          "min_p": null,
+          "repetition_penalty": null,
+          "frequency_penalty": null,
+          "presence_penalty": null,
+          "reasoning_effort": null,
+          "max_tokens": null,
+          "context_tokens": null,
+          "stop": null
+        }
+      },
+      "background_model": null,
+      "readers": [
+        {
+          "own": "3f0c2f0e-8f5b-4c0e-9a51-0d6c3f0b7a11"
+        }
+      ],
+      "turns": {
+        "order": "natural",
+        "most": 3,
+        "repeat": false
+      },
+      "talk": {
+        "limit": 30,
+        "pause": 3
+      },
+      "director": {
+        "model": null,
+        "nudges": true,
+        "marks": true
+      },
+      "nudges": [],
+      "wishes": {
+        "on": true,
+        "dropped": []
+      },
+      "ledger": {
+        "runs": "by_itself",
+        "kept": [],
+        "starts": [],
+        "seen": null
+      },
+      "memory": {
+        "on": true,
+        "every": 30,
+        "seen": null,
+        "skips_imported": false,
+        "by_meaning": true
+      },
+      "tidying": "by_itself",
+      "map": {
+        "on": true,
+        "seed": 0,
+        "everyone": false,
+        "homes": []
+      },
+      "stamps": "shown",
+      "level": null,
+      "taste": null,
+      "short_lines": null,
+      "skip_dull": null,
+      "traits": null,
+      "moods": null,
+      "colours": null,
+      "instructions": "",
+      "closing": "",
+      "note": null,
+      "seed": 1517098387,
+      "newest": null,
+      "drafted_from_private": false,
+      "drafted_from_outside": false
+    }
+  },
+  {
+    "id": "00000000-0000-4000-8000-000000001002",
+    "collection": "settings",
+    "content": {
+      "about": "keeper",
+      "form": 1,
+      "said": [
+        {
+          "from": "person",
+          "text": "Draw this place",
+          "drafts": []
+        },
+        {
+          "from": "assistant",
+          "text": "Look at the map.",
+          "drafts": []
+        },
+        {
+          "from": "person",
+          "text": "Make Odile, who rows",
+          "drafts": []
+        },
+        {
+          "from": "assistant",
+          "text": "",
+          "drafts": [
+            "draft-1"
+          ]
+        }
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": "Draw this place"
+        },
+        {
+          "role": "assistant",
+          "content": "Look at the map."
+        },
+        {
+          "role": "user",
+          "content": "[Open page: start]\nMake Odile, who rows"
+        },
+        {
+          "role": "assistant",
+          "content": "It is on the screen."
+        }
+      ],
+      "drafts": [
+        {
+          "ref": "draft-1",
+          "collection": "character",
+          "ofAges": false,
+          "exists": false,
+          "careful": true,
+          "marked": true,
+          "borrowed": false,
+          "book": null,
+          "picked": false,
+          "comesIn": false,
+          "isSettled": false,
+          "isTemplate": false,
+          "kind": "character",
+          "id": "00000000-0000-4000-8000-000000001003",
+          "start": {
+            "id": "00000000-0000-4000-8000-000000001003",
+            "kind": {
+              "built_in": "person"
+            },
+            "name": "",
+            "summary": "",
+            "picture": null,
+            "accent": null,
+            "tags": [],
+            "creator": "",
+            "age": null,
+            "sections": [
+              {
+                "id": "00000000-0000-4000-8000-000000001004",
+                "title": "Profile",
+                "text": "",
+                "reader": "everyone",
+                "locked": false,
+                "place": null,
+                "shows": null
+              },
+              {
+                "id": "00000000-0000-4000-8000-000000001005",
+                "title": "Appearance",
+                "text": "",
+                "reader": "everyone",
+                "locked": false,
+                "place": null,
+                "shows": null
+              },
+              {
+                "id": "00000000-0000-4000-8000-000000001006",
+                "title": "Personality",
+                "text": "",
+                "reader": "character",
+                "locked": false,
+                "place": null,
+                "shows": "hint"
+              },
+              {
+                "id": "00000000-0000-4000-8000-000000001007",
+                "title": "Secrets",
+                "text": "",
+                "reader": "character",
+                "locked": false,
+                "place": null,
+                "shows": null
+              }
+            ],
+            "importance": "standard",
+            "usage": {
+              "enabled": true,
+              "always": false,
+              "words": {
+                "any": [],
+                "also": [],
+                "also_rule": "any",
+                "exact_case": false,
+                "whole_words": false,
+                "patterns": false,
+                "look_back": null
+              },
+              "when_it_fits": false,
+              "when_linked": false,
+              "chance": 100,
+              "order": 100
+            },
+            "place": "auto",
+            "links": [],
+            "spoiler": false,
+            "voice": {
+              "called": "",
+              "openings": [],
+              "examples": "",
+              "talkativeness": 50,
+              "wordiness": "usual",
+              "playable": false,
+              "books": [],
+              "ledger": {
+                "lines": [],
+                "outfits": []
+              }
+            },
+            "drafted_from_private": false,
+            "drafted_from_outside": false,
+            "for_story": false,
+            "plan": null,
+            "limits": [],
+            "wishes": [],
+            "kept": {},
+            "made": 1798829640355
+          },
+          "only": null,
+          "home": null,
+          "goes": null,
+          "joined": null,
+          "readBy": null,
+          "apartFrom": null,
+          "fields": [
+            {
+              "what": "name",
+              "title": "",
+              "text": "Odile",
+              "before": "",
+              "id": "00000000-0000-4000-8000-000000001008"
+            },
+            {
+              "what": "line",
+              "title": "",
+              "text": "Rows.",
+              "before": "",
+              "id": "00000000-0000-4000-8000-000000001009"
+            },
+            {
+              "what": "age",
+              "title": "",
+              "text": "40",
+              "before": "",
+              "id": "00000000-0000-4000-8000-000000001010"
+            },
+            {
+              "what": "section",
+              "title": "Profile",
+              "text": "Works from the first light until the lamps go out. Came down from the hills at sixteen with one bag, and stayed because an old neighbour gave them a bed. The neighbour is gone now, and the house has been too quiet since. Writes to a sister once a month and hears back twice a year.",
+              "reader": "everyone",
+              "target": "00000000-0000-4000-8000-000000001004",
+              "before": "",
+              "id": "00000000-0000-4000-8000-000000001011"
+            },
+            {
+              "what": "section",
+              "title": "Appearance",
+              "text": "Tall and a little stooped, with cropped grey hair and pale eyes. Wears the same brown coat all year, mended at both elbows.",
+              "reader": "everyone",
+              "target": "00000000-0000-4000-8000-000000001005",
+              "before": "",
+              "id": "00000000-0000-4000-8000-000000001012"
+            },
+            {
+              "what": "section",
+              "title": "Personality",
+              "text": "Patient with children and short with anybody who hurries. Wants to be asked for advice and never offers it. Avoids talk of the hills. Bad at taking thanks, and worse at saying no to a friend.",
+              "reader": "character",
+              "target": "00000000-0000-4000-8000-000000001006",
+              "shows": null,
+              "before": "",
+              "id": "00000000-0000-4000-8000-000000001013"
+            },
+            {
+              "what": "section",
+              "title": "Background",
+              "text": "Once left a sick friend alone for a night of work. The friend lived, and neither of them has ever spoken of it. Since then nobody who knocks is sent away.",
+              "reader": "character",
+              "before": "",
+              "id": "00000000-0000-4000-8000-000000001014"
+            },
+            {
+              "what": "section",
+              "title": "Way of talking",
+              "text": "Low and slow, with long stops. Says less when angry, and asks about the weather when moved.",
+              "reader": "character",
+              "before": "",
+              "id": "00000000-0000-4000-8000-000000001015"
+            },
+            {
+              "what": "examples",
+              "title": "",
+              "text": "Sam: \"Did you sleep?\"\nThem: \"A little. The wind was loud.\"",
+              "before": "",
+              "id": "00000000-0000-4000-8000-000000001016"
+            }
+          ],
+          "decided": [],
+          "line": "Rows.",
+          "names": [
+            "Odile"
+          ],
+          "told": [
+            "00000000-0000-4000-8000-000000001001"
+          ],
+          "awaited": [],
+          "arrived": []
+        }
+      ],
+      "made": 1,
+      "desk": {
+        "refs": [],
+        "gone": [],
+        "sources": [
+          {
+            "id": "00000000-0000-4000-8000-000000001001",
+            "collection": "chat",
+            "name": "The Quay"
+          }
+        ],
+        "inside": [],
+        "texts": false,
+        "published": false,
+        "maps": [
+          "00000000-0000-4000-8000-000000001001"
+        ],
+        "refused": [],
+        "typed": [
+          "Draw this place",
+          "Make Odile, who rows"
+        ]
+      },
+      "at": 1798761600000,
+      "id": "00000000-0000-4000-8000-000000001002"
+    }
+  }
+]

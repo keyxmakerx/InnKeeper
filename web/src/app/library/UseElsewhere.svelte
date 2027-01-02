@@ -9,7 +9,9 @@
   import Notice from "../../ui/Notice.svelte";
   import { toast } from "../../ui/toasts.svelte.ts";
   import type { Data } from "../data";
+  import { hasOwnMap } from "../characters/whose-map";
   import { address } from "../shell/address";
+  import { bookmarks } from "../together/book";
   import { type Into, placeMap } from "./into";
   import IntoStory from "./IntoStory.svelte";
   import { OwnMaps, stillThere, usualPick } from "./own-map.svelte";
@@ -53,10 +55,19 @@
     }
   }
 
+  /** As long as nobody can say, it may be. */
+  async function isByOthers(): Promise<boolean> {
+    const saved = maps.saved;
+    if (!saved) return true;
+    const isShared = (await bookmarks(data)).some(({ now }) => now.role === "host" && now.chat === story);
+    return !(await hasOwnMap(data, saved, isShared));
+  }
+
   async function put(into: Into) {
     const { story: item, pictures, beside } = made!;
     const load = (id: string) => data.loadPicture(id).catch(() => undefined);
-    const placed = await placeMap(data, item, "", into, (number) => load(pictures[number]!), beside, load);
+    const byOthers = await isByOthers();
+    const placed = await placeMap(data, item, "", into, (number) => load(pictures[number]!), { ...beside!, byOthers }, load);
     const lost = placed.missing ? " Not all of its pictures could be brought along." : "";
     toast(`The map is in that story now.${lost}`);
     location.hash = address.map(placed.story, placed.map);

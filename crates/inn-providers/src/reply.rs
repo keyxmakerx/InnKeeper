@@ -435,6 +435,7 @@ impl ReplyParser {
         } else {
             ChatEvent::Done {
                 reason: self.reason.unwrap_or(FinishReason::Other),
+                half_call: is_cut && has_half,
             }
         });
         self.ended = true;
@@ -501,7 +502,17 @@ mod tests {
     }
 
     fn done(reason: FinishReason) -> ChatEvent {
-        ChatEvent::Done { reason }
+        ChatEvent::Done {
+            reason,
+            half_call: false,
+        }
+    }
+
+    fn broken_off() -> ChatEvent {
+        ChatEvent::Done {
+            reason: FinishReason::Length,
+            half_call: true,
+        }
     }
 
     fn refused() -> ChatEvent {
@@ -785,8 +796,9 @@ mod tests {
         };
         let events =
             |arguments, reason| read(ProviderKind::OpenaiCompatible, &reply(arguments, reason));
+        // Only that there was one comes out.
         for arguments in ["{", ""] {
-            assert_eq!(events(arguments, "length"), [done(FinishReason::Length)]);
+            assert_eq!(events(arguments, "length"), [broken_off()]);
         }
         // One that was finished before the room ran out is not lost.
         assert!(matches!(
@@ -794,7 +806,8 @@ mod tests {
             [
                 ChatEvent::ToolCall(_),
                 ChatEvent::Done {
-                    reason: FinishReason::Length
+                    reason: FinishReason::Length,
+                    half_call: false
                 }
             ]
         ));
@@ -814,7 +827,7 @@ mod tests {
         };
         match &read(ProviderKind::OpenaiCompatible, &two("length"))[..] {
             [ChatEvent::ToolCall(call), end] => {
-                assert_eq!((call.id.as_str(), end), ("0", &done(FinishReason::Length)));
+                assert_eq!((call.id.as_str(), end), ("0", &broken_off()));
             }
             events => panic!("{events:?}"),
         }
@@ -966,7 +979,7 @@ mod tests {
                 (whole.clone(), Some(&done(FinishReason::Other)))
             );
             let events = read(ProviderKind::OpenaiCompatible, &(reply + &end("length")));
-            assert_eq!(told(&events), (whole, Some(&done(FinishReason::Length))));
+            assert_eq!(told(&events), (whole, Some(&broken_off())));
         }
     }
 
@@ -1056,5 +1069,41 @@ mod tests {
             sent["reasoning_details"],
             json!([{ "data": "1" }, { "data": "2" }, { "data": "3" }])
         );
+    }
+
+    /// The same in Anthropic's format, which also ends a block that it cut off.
+    #[test]
+    fn half_a_tool_call_of_anthropic_is_told() {
+        let reply = |pieces: &[&str], stops: bool| {
+            let mut all = concat!(
+                "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":",
+                "{\"type\":\"tool_use\",\"id\":\"a\",\"name\":\"draft\",\"input\":{}}}\n\n"
+            )
+            .to_owned();
+            for piece in pieces {
+                let data = serde_json::json!({
+                    "type": "content_block_delta",
+                    "index": 0,
+                    "delta": { "type": "input_json_delta", "partial_json": piece },
+                });
+                all += &format!("data: {data}\n\n");
+            }
+            if stops {
+                all += "data: {\"type\":\"content_block_stop\",\"index\":0}\n\n";
+            }
+            all += concat!(
+                "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"max_tokens\"}}\n\n",
+                "data: {\"type\":\"message_stop\"}\n\n"
+            );
+            read(ProviderKind::Anthropic, &all)
+        };
+        for stops in [true, false] {
+            assert_eq!(reply(&["{\"kind\":", "\"char"], stops), [broken_off()]);
+            let whole = reply(&["{\"kind\":", "\"character\"}"], stops);
+            assert!(matches!(
+                &whole[..],
+                [ChatEvent::ToolCall(_), end] if *end == done(FinishReason::Length)
+            ));
+        }
     }
 }
