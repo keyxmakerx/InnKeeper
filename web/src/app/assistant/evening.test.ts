@@ -8,6 +8,7 @@ import { loadVault } from "../data/testing";
 import { PretendAi } from "./pretendAi";
 import { Talk } from "./talk.svelte";
 import { answerOf, modelsOf, person, section, Store } from "./testing";
+import { tidy } from "./tidy";
 import { asksToMake, saysDraft } from "./words";
 
 loadVault();
@@ -195,4 +196,9 @@ test("a heading that was read along is no part of the text, and the line is no s
 test("the ways in which an AI says that there is a draft", () => {
   for (const yes of ["Hobart is drafted with every part.", "Drafts are on the screen.", "They're up, on your screen.", "I've added it."]) expect(saysDraft(yes), yes).toBe(true);
   for (const no of ["Nobody of that name is there.", "Nothing is drafted.", "He hums three notes."]) expect(saysDraft(no), no).toBe(false);
+});
+
+test("who speaks in the example lines goes by their own name", () => {
+  const wanted = tidy({ name: "Ilse", examples: 'Somebody: "Is it open?"\nTheir name: "Until six."', sections: [] });
+  expect(wanted.examples).toBe('Somebody: "Is it open?"\nIlse: "Until six."');
 });
