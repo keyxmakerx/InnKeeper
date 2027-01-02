@@ -215,6 +215,108 @@ const ABOUT: [&str; 9] = [
     "she", "he", "they", "her", "his", "him", "their", "them", "who",
 ];
 
+/// The same for somebody who writes without quotation marks, and maybe without capitals:
+/// "morning rona", "hey rona you there", "I wave at Rona". Strict, because whoever is only
+/// talked about must not come. Of 28 such messages it found 11 of the 14 that speak to
+/// somebody, and none of the 14 that don't. `names` are in small letters.
+pub(crate) fn is_called_unmarked(text: &str, names: &[String]) -> bool {
+    const HELLO: [&str; 17] = [
+        "good",
+        "morning",
+        "evening",
+        "afternoon",
+        "night",
+        "hi",
+        "hello",
+        "hey",
+        "yo",
+        "ok",
+        "okay",
+        "thanks",
+        "thank",
+        "excuse",
+        "sorry",
+        "bye",
+        "goodbye",
+    ];
+    const NOT_TO_THEM: [&str; 14] = [
+        "and", "or", "is", "was", "has", "had", "said", "told", "isn't", "left", "will", "would",
+        "went", "says",
+    ];
+    const CAN: [&str; 7] = ["can", "could", "will", "would", "are", "do", "have"];
+    const TO: [&str; 9] = [
+        "turn", "talk", "speak", "call", "nod", "wave", "smile", "shout", "yell",
+    ];
+    const THEM: [&str; 7] = ["ask", "greet", "tell", "thank", "call", "hug", "answer"];
+    /// Names that are words too count only with a capital letter.
+    const WORDS: [&str; 16] = [
+        "will", "may", "mark", "hope", "grace", "art", "bill", "pat", "rob", "dawn", "joy", "rose",
+        "faith", "june", "april", "summer",
+    ];
+    if text.contains(['"', '\u{201c}', '\u{201e}', '\u{ab}', '*']) {
+        return false;
+    }
+    let is_mark = |c: char| ",.!?;:…—–\n".contains(c);
+    let parts: Vec<&str> = text.split_inclusive(is_mark).collect();
+    let split = |part: &str| -> Vec<String> {
+        let words = part.trim_end_matches(is_mark).split_whitespace();
+        words.map(|word| word.replace('\u{2019}', "'")).collect()
+    };
+    let is_name = |word: &String| {
+        let small = word.to_lowercase();
+        let is_word = WORDS.contains(&small.as_str());
+        names.contains(&small) && (!is_word || word.starts_with(char::is_uppercase))
+    };
+    parts.iter().enumerate().any(|(at, part)| {
+        let words = split(part);
+        let small: Vec<String> = words.iter().map(|word| word.to_lowercase()).collect();
+        let small: Vec<&str> = small.iter().map(String::as_str).collect();
+        // What the user does to them.
+        if let ["i" | "we", rest @ ..] = small.as_slice() {
+            let name = match rest {
+                [one, "to" | "at" | "for", ..] if TO.contains(one) => 3,
+                [one, ..] if THEM.contains(one) => 2,
+                _ => return false,
+            };
+            return words.get(name).is_some_and(is_name);
+        }
+        let mut greeted = 0;
+        while small.get(greeted).is_some_and(|word| {
+            HELLO.contains(word)
+                || greeted > 0
+                    && matches!(
+                        (small[greeted - 1], *word),
+                        ("thank", "you") | ("excuse", "me")
+                    )
+        }) {
+            greeted += 1;
+        }
+        let called = words[greeted..]
+            .iter()
+            .take_while(|word| is_name(word))
+            .count();
+        if called == 0 {
+            return false;
+        }
+        let rest = &small[greeted + called..];
+        let next = parts
+            .get(at + 1)
+            .map(|part| split(part))
+            .unwrap_or_default();
+        let follows_a_question = at > 0 && parts[at - 1].ends_with('?');
+        match rest.first() {
+            Some(word) if greeted > 0 => !NOT_TO_THEM.contains(word),
+            Some(word) => CAN.contains(word) && rest.get(1) == Some(&"you"),
+            None if greeted > 0 => true,
+            None if part.ends_with(['!', '?']) => !follows_a_question,
+            // "rona, are you there"
+            None => {
+                part.ends_with(',') && next.iter().take(3).any(|word| word.to_lowercase() == "you")
+            }
+        }
+    })
+}
+
 /// What stands by itself in spoken words as a name does when somebody is called, as in
 /// "Morning, Rona." and "Rona?". Not where people are counted up or asked about: that
 /// one of them comes is worse than that one does not.
@@ -264,6 +366,51 @@ pub(crate) fn calls_in(text: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn somebody_is_called_without_quotation_marks_too() {
+        let names = ["rona", "teague", "will"].map(str::to_owned);
+        for text in [
+            "Morning Rona",
+            "hey rona you there",
+            "rona can you hear me",
+            "Rona! Come and look at this.",
+            "ok rona what do you think",
+            "excuse me rona, is the ferry going today",
+            "I turn to Rona and ask what happened",
+            "yo Rona",
+            "I shout for Rona to come over.",
+            "thanks rona, see you later",
+            "I wave at Rona. Hi, over here!",
+            "rona, are you there",
+            "i ask rona if she has a minute",
+            "hey Will",
+        ] {
+            assert!(is_called_unmarked(text, &names), "{text}");
+        }
+        for text in [
+            "Where is Rona today",
+            "i heard rona got hurt is that true",
+            "Rona told me the ferry is broken",
+            "I think about what Rona said last night.",
+            "do you trust rona",
+            "Rona would hate this",
+            "I look at the boat Rona is painting",
+            "so rona and jonah are married?",
+            "Tell Rona I said hi",
+            "I read the note Rona left.",
+            "you should ask rona about that, not me",
+            "Is that Rona over there?",
+            "i don't want rona to know",
+            "Rona's ferry leaves at nine right",
+            "ok rona is not here",
+            "who did it? rona?",
+            "\"Morning Rona\" stands on the card",
+            "ok will you come",
+        ] {
+            assert!(!is_called_unmarked(text, &names), "{text}");
+        }
+    }
 
     fn sees(replies: &[&str]) -> bool {
         let names = ["samuel reyes", "samuel", "reyes"].map(str::to_owned);

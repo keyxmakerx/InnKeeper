@@ -105,6 +105,9 @@ export const MOST_NOTICED = 520;
 const TICK_MS = 100;
 /** The most that the first answer to the user's message waits for the scene director. */
 const CALM_MS = 3000;
+/** And if it has to say whether the user has gone somewhere. Without that, whoever was
+ * left behind would answer. */
+const GONE_MS = 6000;
 /** Replies between two times that one has to wait for memory. */
 const BETWEEN_CATCHING_UP = 10;
 /** The same for the Ledger. Twenty messages after a change it would be too late. */
@@ -314,6 +317,8 @@ class Stretch {
   /** What the scene director was asked about the user's message, if something waits for
    * it: who answers, or whether this is the moment for a hint. */
   moment: Look | undefined;
+  /** Whether it was seen if the user went away with their message. */
+  hasGone = false;
 
   constructor(
     /** Where they are. */
@@ -1055,6 +1060,7 @@ export class Playing {
     if (this.writing && !this.isThere(this.writing.id)) this.writing.after = id;
     await places.follow(sent, true);
     await places.callIn(sent);
+    if (!trip && !this.director.seesLeaving) places.offerWay(sent);
     // Words added while it was being saved stay.
     if (this[box].startsWith(typed)) this[box] = this[box].slice(typed.length);
     return true;
@@ -1427,9 +1433,17 @@ export class Playing {
     const pauses = ids.length > 0 || talk !== null;
     let spent = 0;
     if (stretch.moment && ids.length === 0) {
-      await this.isAnswered(stretch, stretch.moment);
-      // Without an answer the rules decide.
-      stretch.said = stretch.moment.found?.said ?? null;
+      const { moment } = stretch;
+      await this.isAnswered(stretch, moment);
+      // Trying again does not go there once more.
+      const isNew = !stretch.hasGone;
+      stretch.hasGone = true;
+      const gone = moment.found?.gone;
+      const last = gone ? lastHeard(this.now(group)) : undefined;
+      if (isNew && last && gone) await this.places.goWith(last, gone);
+      else if (isNew && moment.isLeaving && !moment.found) this.offerWay();
+      // Without an answer the rules decide, and so they do once others are there.
+      stretch.said = gone ? null : (moment.found?.said ?? null);
     }
     if (stretch.isNew) {
       const look = this.look(stretch, seed);
@@ -1763,12 +1777,18 @@ export class Playing {
     }
   }
 
+  /** Asks the user instead, if the scene director did not say in time. */
+  private offerWay(): void {
+    const last = lastHeard(this.now(this.here));
+    if (last) this.places.offerWay(last);
+  }
+
   /** Gives the scene director as long as a pause, but never long, and no time at all if
    * it was too slow the last time. Typing on does not hold it up, because the answer to
    * the user's message is not held either. */
   private async isAnswered(stretch: Stretch, look: Look): Promise<void> {
     const pause = (this.story.saved?.talk.pause ?? 0) * 1000;
-    const most = Math.min(pause, CALM_MS);
+    const most = look.isLeaving ? GONE_MS : Math.min(pause, CALM_MS);
     if (this.director.took > most) return;
     const until = Date.now() + most;
     const decided = this.choices(stretch.group);

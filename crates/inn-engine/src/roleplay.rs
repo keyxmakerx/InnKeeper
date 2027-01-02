@@ -70,6 +70,11 @@ pub struct Roleplay {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub event_begins: Option<String>,
+    /// What it is called, if more is written about it than a line. That stands in the
+    /// background then. Only the narrator's.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub event_called: Option<String>,
     /// Whose secret that line is, if it is one that comes out now.
     #[serde(default)]
     #[ts(optional = nullable)]

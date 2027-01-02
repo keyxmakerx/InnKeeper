@@ -291,6 +291,10 @@ export class MapPage<S extends MapStory = MapStory> {
   nameOf(place: MapPlace): string {
     return this.called(place, this.places.get(place)?.name);
   }
+  /** The places that the persona knows, by their names. Never a hidden one. */
+  knownByName(): { place: MapPlace; name: string }[] {
+    return allOf(this.known).map(({ id, name }) => ({ place: id, name: this.called(id, name) }));
+  }
 
   /** By the user's own name for it, or else the one that the engine gives. */
   private called(

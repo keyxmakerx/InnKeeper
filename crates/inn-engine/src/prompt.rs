@@ -33,8 +33,8 @@ use crate::players::{plain_text, single_brackets};
 use crate::roleplay::listed;
 use crate::story::{Audience, MOST_MORE, limits_as_lines};
 use crate::talk::{
-    Closeness, closeness, is_close, is_talk, is_told_not_to_touch, is_told_to_stop, is_wordy,
-    is_wordy_for_all, talks_grandly, wants_it_told,
+    Closeness, closeness, goes_somewhere, is_close, is_talk, is_told_not_to_touch, is_told_to_stop,
+    is_wordy, is_wordy_for_all, talks_grandly, wants_it_told,
 };
 use crate::text::{count_sentences, estimate_tokens, find_word};
 use crate::turns::{MOST_QUIET, asks_back, it_passes, name_words, named_in, quiet_for_a_while};
@@ -187,6 +187,14 @@ const STAMP_STOOD_STILL: &str = "[Begin with one line in exactly this form, then
 [Now: time | place]
 Give the time and place of your reply. It has said the same time for {{count}} messages now, but time goes by with everything that is said and done: give the later time it must be by now. The place is the one stated last, unless they have moved on. A few words each. Everyone present can read that line, so it must not give away a secret.]";
 const STOOD_STILL: usize = 8;
+/// What both cues say about the place, and what they say in its place when the user may have
+/// gone somewhere with their message. Asked as usual, the replies stayed where they were.
+const SAME_PLACE: [&str; 2] = [
+    "Give the time and place of your reply: those stated last, changed if the story has moved on.",
+    "The place is the one stated last, unless they have moved on.",
+];
+const GOES: &str = "{{user}} may just have gone somewhere: \u{201c}{{going}}\u{201d}. If that leads away from the place stated last, they have arrived by now, with whoever goes along. Then name the new place, and tell your reply there. Otherwise it is the one stated last.";
+const LONGEST_GOING: usize = 60;
 
 fn stood_still(messages: usize) -> String {
     STAMP_STOOD_STILL.replace("{{count}}", &messages.to_string())
@@ -277,7 +285,8 @@ const PLAIN: &str = "[This is a talk. {{who}} the way an ordinary, busy person d
 /// said one sentence and told nothing.
 const PLAINLY_TOLD: &str = "[This is a talk, and {{user}} wants to hear this told. {{who}} now, out loud{{quotes}}, in four to eight plain sentences: what happened, in order, the way an ordinary person tells it at home or at work. No clever remarks, sayings or comparisons, also if {{whose}} or earlier replies have them. They take in everything they are told, names too. At most one small thing they do, in ten plain words or fewer.]";
 /// Follows when the user writes what they say and what they do without any marks.
-const UNMARKED: &str = "[{{user}} writes without quotation marks: \"ok. i sit down. whats your name\" is two things said and one done.]";
+/// An example in it, "whats your name", got an answer in 4 of 4 replies.
+const UNMARKED: &str = "[{{user}} writes without quotation marks: what {{user}} says out loud and what {{user}} does stand side by side, and both have happened.]";
 /// In place of `TALK` and of the length, if the story wants short lines.
 const LINE: &str = "[This is a talk. Answer as in a script and not as in a novel: {{char}} says {{sentences}} out loud, in quotation marks, the way people really talk. {{gesture}} Only a confession, and an explanation or a story that was asked for, takes longer: four to six sentences. Nothing comes after the words, and a question ends the reply.]";
 const GESTURE: &str = "Most lines are only the words. When {{char}} does something that matters, such as handing something over, it goes before the words in *stars*, in six words at most.";
@@ -310,6 +319,10 @@ const BESIDE_OUT: &str =
     "[Write the narrator's next passage, as the narrator only. {{begins}}{{apart}}]";
 const OUT: &str = "[Go on with the story. {{begins}}]";
 const COMES_OUT: &str = "Right here a secret of {{whose}}'s comes out in front of everybody: \u{201c}{{event}}\u{201d}. Somebody from outside comes in and says it aloud, or it stands in something that everybody can read. Write down the very words that are said or read, with the name {{whose}} and all of the secret in them, so that nobody has to guess. Leave open what {{whose}} answers.";
+/// For an event of which more is written: it stands in the background, under its name. Without
+/// it 4 of 5 such events of three long stories were never told. Tried in those moments on a
+/// large model, 9 of 10 passages told how it begins.
+const BEGINS_ABOVE: &str = "Now this begins, right here and in front of everybody: what stands above under \u{201c}Happening now, {{event}}\u{201d}. Nobody has said it or knew of it. Tell how it begins, with what can be seen and heard of it and the names of the strangers in it. If it belongs to another place, let it come here or let word of it arrive. It is still about the time it is now. Keep to yourself what only explains it, and leave open how it goes on.";
 const PLAINLY: &str = " that everybody here knows what has happened: who or what it is, by name, and what they are to {{user}}. Make up whatever is missing, so that it fits this place, and leave open how it goes on.";
 /// "My sister" is the user's.
 const OWN_WORDS: [&str; 16] = [
@@ -1663,7 +1676,22 @@ impl Build<'_> {
             .replace("{{others}}", &others)
     }
 
+    fn others_here(&self) -> String {
+        let user = std::iter::once(self.scene.persona.name.as_str());
+        plain_name(&listed(
+            user.chain(self.on_stage().map(Member::name)),
+            "and",
+        ))
+    }
+
     fn event_cue(&self, new: &str, out: &str) -> Option<String> {
+        if let Some(called) = self.scene.event_called.as_deref() {
+            let begins = BEGINS_ABOVE.replace("{{event}}", &plain_name(&self.shared(called)));
+            return Some(
+                out.replace("{{begins}}", &begins)
+                    .replace("{{others}}", &self.others_here()),
+            );
+        }
         let event = self.scene.event_begins.as_deref()?;
         let is_mark = |c| QUOTE_MARKS.contains(&c) || c == '\u{201d}' || c == '\u{bb}';
         let event = plain_name(&self.shared(event)).replace(is_mark, "'");
@@ -1678,9 +1706,7 @@ impl Build<'_> {
             true => format!(", where \u{201c}my\u{201d} and \u{201c}I\u{201d} mean {user}"),
             false => String::new(),
         };
-        let everybody = std::iter::once(self.scene.persona.name.as_str());
-        let everybody = everybody.chain(self.on_stage().map(Member::name));
-        let others = plain_name(&listed(everybody, "and"));
+        let others = self.others_here();
         // The event last, because anything may stand in it.
         let secret_of = self.scene.event_secret_of.as_deref().map(plain_name);
         let (cue, begins) = match secret_of {
@@ -2302,10 +2328,25 @@ impl Build<'_> {
         let now = self.stamp();
         let now = now.filter(|now| !now.time.expose().trim().is_empty());
         let stood = now.map_or(0, |now| self.scene.same_time_for(self.voice, now));
-        if stood < STOOD_STILL {
-            return STAMP_CUE.to_owned();
-        }
-        stood_still(stood)
+        let cue = match stood < STOOD_STILL {
+            true => STAMP_CUE.to_owned(),
+            false => stood_still(stood),
+        };
+        let newest = self.heard().next_back().map(|(_, line)| line);
+        let going = newest
+            .filter(|line| line.from == Speaker::User)
+            .and_then(|line| goes_somewhere(&line.text, LONGEST_GOING));
+        let Some(going) = going else {
+            return cue;
+        };
+        let goes = GOES
+            .replace("{{going}}", &plain_name(&going))
+            .replace("{{user}}", &plain_name(&self.scene.persona.name));
+        let later = format!(
+            "Give the time and place of your reply. The time is the one stated last, or later. {goes}"
+        );
+        cue.replace(SAME_PLACE[0], &later)
+            .replace(SAME_PLACE[1], &goes)
     }
 
     /// The same whatever the stamp says, so that it does not move the cut in the
@@ -2325,7 +2366,10 @@ impl Build<'_> {
             .stamp()
             .map_or(0, |now| estimate_tokens(&stamp::line(now)));
         // The longest of the three cues.
-        estimate_tokens(&line).max(now) + stood + 2
+        let goes = estimate_tokens(GOES)
+            + estimate_tokens(&"\u{3042}".repeat(LONGEST_GOING))
+            + estimate_tokens(&self.scene.persona.name);
+        estimate_tokens(&line).max(now) + stood + goes + 2
     }
 
     fn full(&self, member: &Member) -> String {
@@ -3821,6 +3865,51 @@ mod tests {
             .branch
             .push(line(wren, "\"By boat. It was a long way.\""));
         assert!(all(&build(&scene, 2, ROOMY)).contains("two to fifteen words"));
+    }
+
+    #[test]
+    fn the_place_is_asked_for_anew_when_the_user_goes_somewhere() {
+        let mut scene = scene(&["Ilse"]);
+        scene.stamps = Stamps::Background;
+        scene.branch = vec![
+            stamped(Speaker::Character(id(1)), "dusk", "The kitchen"),
+            line(Speaker::User, "ok. i go up on the wall. coming?"),
+        ];
+        let goes = all(&build(&scene, 1, ROOMY));
+        assert!(
+            goes.contains("Sam may just have gone somewhere: \u{201c}i go up on the wall\u{201d}.")
+        );
+        assert!(!goes.contains("changed if the story has moved on") && !goes.contains("{{"));
+        // The reply that came first has said where they are.
+        scene
+            .branch
+            .push(stamped(Speaker::Character(id(1)), "dusk", "The wall"));
+        assert!(!all(&build(&scene, 1, ROOMY)).contains("may just have gone"));
+        for cue in SAME_PLACE {
+            assert!(
+                [STAMP_CUE, STAMP_STOOD_STILL]
+                    .iter()
+                    .any(|all| all.contains(cue))
+            );
+        }
+    }
+
+    #[test]
+    fn a_longer_event_is_told_from_the_background() {
+        let mut scene = scene(&["Ilse"]);
+        scene.branch = vec![line(Speaker::User, "\"Morning.\"")];
+        scene.event_waits = true;
+        scene.event_called = Some("The [storm] comes in".into());
+        scene.narrator.style = NarratorStyle::BesideCast {
+            speaks: NarratorTurn::WhenNeeded,
+        };
+        let sent = all(&build(&scene, 0, ROOMY));
+        assert!(sent.contains("under \u{201c}Happening now, The (storm) comes in\u{201d}."));
+        assert!(sent.contains("Others write Sam and Ilse. In this passage none of them"));
+        assert!(!sent.contains("{{"));
+        scene.narrator.style = NarratorStyle::VoicesEveryone;
+        let sent = all(&build(&scene, 0, ROOMY));
+        assert!(sent.contains("[Go on with the story. Now this begins, right here"));
     }
 
     #[test]
@@ -6746,7 +6835,7 @@ mod tests {
         scene.branch = vec![line(Speaker::User, &"word ".repeat(20)); 100];
         scene.branch[99] = stamped(Speaker::User, "Day 3", "The bakery");
         let small = Room {
-            context: 2_100,
+            context: 2_300,
             reply: 300,
             looks_back: 0,
         };

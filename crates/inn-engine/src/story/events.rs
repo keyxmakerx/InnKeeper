@@ -94,6 +94,8 @@ pub struct EventTurn<'a> {
     pub seed: u32,
     /// Who is in the scene.
     pub present: &'a [Uuid],
+    /// Those that run and that the narrator has yet to tell.
+    pub untold: &'a [Uuid],
 }
 
 impl EventTurn<'_> {
@@ -105,6 +107,10 @@ impl EventTurn<'_> {
         is_ready && reveals.all(|one| self.present.contains(&one.piece))
     }
 }
+
+/// So many messages longer than planned an event goes on that nobody has told yet. A busy
+/// talk can keep the narrator away for that long.
+const WAITS_TO_BE_TOLD: u32 = 12;
 
 /// The changes to add to the newest message, after those it has. Calling it
 /// again once they are stored gives none.
@@ -141,8 +147,13 @@ pub fn advance_events(
         });
         // One that has only just started cannot be over. Otherwise what was
         // found could end it at once.
-        let over = *messages > 0
-            && (reached.is_some() || plan.lasts.is_some_and(|lasts| *messages >= lasts));
+        let waits = if turn.untold.contains(&piece.id) {
+            WAITS_TO_BE_TOLD
+        } else {
+            0
+        };
+        let is_past = |lasts: u32| *messages >= lasts.saturating_add(waits);
+        let over = *messages > 0 && (reached.is_some() || plan.lasts.is_some_and(is_past));
         if over {
             changes.push(EventChange {
                 event: piece.id,
@@ -460,6 +471,7 @@ mod tests {
                 found,
                 seed: SEED,
                 present: &[id(MIRA)],
+                untold: &[],
             };
             let appears = |words: &Triggers| !words.any.is_empty();
             advance_events(&turn, &appears, &mut || rolled, &|| Moment::Calm)
@@ -642,6 +654,7 @@ mod tests {
                 found: &[],
                 seed: SEED,
                 present: &[id(MIRA)],
+                untold: &[],
             };
             let changes = advance_events(&turn, &|_| false, &mut || 0.0, &|| moment(count));
             let starts = changes.iter().filter(|one| one.change == START);

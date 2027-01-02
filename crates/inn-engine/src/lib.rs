@@ -77,8 +77,8 @@ pub use text_file::{TextChoice, story_as_text};
 pub use tired::{NoPhrase, TiredPhrase, openings, same_tired, tired_phrase};
 pub use tuning::{SettingFrom, Thinks, TurnSettings, settings_for};
 pub use turns::{
-    Arrival, ArrivalReason, Direction, DirectorQuestion, Form, Left, NextQuestion, NextTurn, Over,
-    StopReason, Stretch, after_empty, arrivals, as_a_form, ask_the_director, ask_who_is_next,
+    Arrival, ArrivalReason, Direction, DirectorQuestion, Form, Gone, Left, NextQuestion, NextTurn,
+    Over, StopReason, Stretch, after_empty, arrivals, as_a_form, ask_the_director, ask_who_is_next,
     came_out, has_words, next_turn, read_the_director, read_the_form, read_who_is_next,
     says_it_again,
 };

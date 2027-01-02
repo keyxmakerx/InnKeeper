@@ -1,6 +1,7 @@
 import { SvelteSet } from "svelte/reactivity";
 import { joinGroups, splitGroup, unheard } from "../../engine";
 import { isRoom, isSamePlace, storyMap } from "../../engine/map";
+import type { Gone } from "../../engine/types/Gone";
 import type { MapQuestion } from "../../engine/types/MapQuestion";
 import type { ReplyEnd } from "../../engine/types/ReplyEnd";
 import type { MapPlace } from "../../protocol/MapPlace";
@@ -33,7 +34,10 @@ export type Passing =
   | { what: "moved"; message: string; place: string; before: Stamp }
   /** Somebody set out. Without `to` nobody here knows where. */
   /** `behind` is the message with which the story moved on without them. */
-  | { what: "left"; who: string; to?: string; behind?: string }
+  /** `stays` says that it was the user who went away from them with that message. */
+  | { what: "left"; who: string; to?: string; behind?: string; stays?: true }
+  /** The user's words may say that they go there. */
+  | { what: "way"; message: string; place: string }
   /** Another person's persona went off, or somebody with them. */
   | { what: "went"; who: string }
   /** Another person's persona did not come along. */
@@ -76,6 +80,24 @@ const plain = (name: string) =>
   name.trim().toLowerCase().replace(/^(the|an?)\s+/, "").replace(/\s+/g, " ");
 /** Whether two names say the same place, as far as the words go. */
 export const isSameName = (one: string, two: string) => plain(one) === plain(two);
+
+/** What is told in a message and not said aloud in it. */
+const toldIn = (text: string): string => text.replace(/"[^"\n]*"?|[“„][^“”\n]*[“”]?|«[^»\n]*»?/g, " | ");
+
+/** Where in the text somebody goes to this, or -1. A name of several words counts
+ * without its first ones too, as "the clock shop" does for "Ruth's clock shop". */
+export function goesTo(told: string, name: string, isSomebody = false): number {
+  const words = plain(name).split(" ");
+  const names = words.flatMap((_, at) => (at === 0 || words.length - at > 1 ? [words.slice(at).join(" ")] : []));
+  const text = told.toLowerCase().replace(/’/g, "'");
+  for (const one of names) {
+    const exact = one.replace(/’/g, "'").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const way = `\\b(?:to|into|onto|inside|towards?|enter|reach|find|visit${isSomebody ? "" : "|for"})\\s+(?:(?:the|an?|my|our|his|her|their)\\s+)?${exact}(?![\\p{L}\\p{N}]|'s)`;
+    const found = [...text.matchAll(new RegExp(way, "gu"))].at(-1);
+    if (found) return found.index;
+  }
+  return -1;
+}
 
 /** What makes a place another one than the one it is named by: "the road to the mill". */
 const BESIDE =
@@ -454,7 +476,7 @@ export class StoryPlaces {
     const isNews = isElsewhere && (hasMoved || isRoom(place));
     if (isNews && before?.place && !byHand && isHere && !this.isReworded(place, before.place, from, to)) {
       const moved = { what: "moved" as const, message: message.id, place, before };
-      this.news = [...this.news.filter(({ what }) => what !== "moved"), moved];
+      this.news = [...this.news.filter(({ what }) => what !== "moved" && what !== "way"), moved];
     }
     // Back where somebody was left, they are there, though a house is one place on the map.
     const isBack = (one: string) =>
@@ -479,6 +501,82 @@ export class StoryPlaces {
       .map(({ id }) => id);
     const near = called.filter((who) => this.isKnownNear(who));
     if (near.length > 0) await this.comeIn(message, null, near, near);
+  }
+
+  /** The user has gone away with this message, by the scene director's word. Alone, the
+   * others stay where they were and have not heard it, as when somebody is not taken along
+   * by hand. Call it before anybody answers. */
+  async goWith(message: SavedMessage, how: Gone): Promise<void> {
+    const now = this.story.find(message.id);
+    if (!now || this.options.isShared() || this.story.branch.at(-1)?.id !== message.id) return;
+    const place = this.placeIn(now);
+    const stays = how === "alone" ? this.company.filter((one) => !this.isOthers(one)) : [];
+    if (stays.length > 0 && !(await this.behind(message.id, stays, null))) return;
+    if (place) await this.arriveAt(message.id, place);
+    // By the map they can be there as well.
+    const left = stays.filter((who) => !this.story.stage.includes(who));
+    this.news = [...this.news, ...left.map((who) => ({ what: "left" as const, who, behind: message.id, stays: true as const }))];
+  }
+
+  /** Offers to go where this message may say that the user goes. */
+  offerWay(message: SavedMessage): void {
+    const now = this.story.find(message.id);
+    const place = now && !now.out_of_character && !this.options.isShared() ? this.placeIn(now) : undefined;
+    if (place) this.news = [...this.news, { what: "way", message: message.id, place }];
+  }
+
+  /** The user says that they did go there. */
+  async goThere(one: Extract<Passing, { what: "way" }>): Promise<void> {
+    this.drop(one);
+    await this.arriveAt(one.message, one.place);
+  }
+
+  /** The other place that this message says the user goes to, if the persona knows one by
+   * that name, or knows where somebody is to whom they go. The last one counts. */
+  private placeIn({ id, text, after }: SavedMessage): string | undefined {
+    if (!this.on) return undefined;
+    const { story, map } = this;
+    const before = story.stampIn(null, after)?.place;
+    const told = toldIn(text);
+    const isOther = (name: string) => !!before && !isSameName(name, before);
+    const known = map.knownByName();
+    const places = known.map(({ name }) => ({ name, at: goesTo(told, name) }));
+    const question = map.question();
+    const messages = question?.messages.filter((one) => one.id !== id) ?? [];
+    const { people } = question ? storyMap({ ...question, messages, settings: { ...question.settings, everyone: false } }) : { people: [] };
+    const persons = people.flatMap((one) => {
+      const name = known.find(({ place }) => place === one.at)?.name;
+      if (!name || story.stage.includes(one.id)) return [];
+      const [first = ""] = story.nameOf({ character: one.id }).split(" ");
+      return [{ name, at: first ? goesTo(told, first, true) : -1 }];
+    });
+    const found = [...places, ...persons].filter(({ name, at }) => at >= 0 && isOther(name));
+    // Of two at the same words the longer name says more.
+    const name = found.sort((a, b) => b.at - a.at || b.name.length - a.name.length)[0]?.name;
+    // As the story itself writes it, with its article.
+    const stamps = story.branch.map(({ stamp }) => stamp?.stamp.place ?? "");
+    return name && (stamps.findLast((one) => isSameName(one, name)) ?? name);
+  }
+
+  /** The story is at another place since this message, by the user's own words. */
+  private async arriveAt(id: string, place: string): Promise<void> {
+    const { story } = this;
+    const message = story.find(id);
+    const before = message && story.stampIn(null, message.after);
+    if (!before || isSameName(place, before.place)) return;
+    const stays = this.since(id).filter(({ stamp }) => !!stamp && isSameName(stamp.stamp.place, before.place));
+    const ids = [id, ...stays.map((one) => one.id).filter((one) => one !== id)];
+    const arrived = () =>
+      ids.flatMap((one) => {
+        const now = story.find(one);
+        const time = now?.stamp?.stamp.time || before.time;
+        return now ? [{ ...now, stamp: { stamp: { time, place }, by_hand: true } }] : [];
+      });
+    this.known = undefined;
+    if (!(await story.trySave(arrived, (now) => now))) return;
+    const moved = { what: "moved" as const, message: id, place, before };
+    this.news = [...this.news.filter(({ what }) => what !== "moved" && what !== "way"), moved];
+    await this.follow(story.find(id)!, true);
   }
 
   /** Whether they can hear the persona, as far as the persona knows. Without a map it is
@@ -678,16 +776,24 @@ export class StoryPlaces {
     const came = back.flatMap((other) => (other.what === "came" ? [other.who] : []));
     const met = back.flatMap((other) => (other.what === "met" ? [other.people] : []));
     const ids = met.map(() => crypto.randomUUID());
-    const messages = () => {
-      const now = this.story.find(one.message);
-      if (!now) return [];
-      const stamp = { ...one.before, time: now.stamp?.stamp.time || one.before.time };
-      return [{ ...now, stamp: { stamp, by_hand: true } }];
-    };
+    // With a place that the user's own words set, answers may have gone there as well.
+    const isMoved = ({ id, stamp }: SavedMessage) =>
+      id === one.message || (!!stamp?.by_hand && isSameName(stamp.stamp.place, one.place));
+    const messages = () =>
+      this.since(one.message).filter(isMoved).flatMap(({ id }) => {
+        const now = this.story.find(id);
+        const stamp = { ...one.before, time: now?.stamp?.stamp.time || one.before.time };
+        return now ? [{ ...now, stamp: { stamp, by_hand: true } }] : [];
+      });
     const change = (now: SavedRoleplay) =>
       met.reduce((so, people, at) => splitGroup(so, people, ids[at]!), goneFrom(now, came));
     this.known = undefined;
-    if (await this.story.trySave(messages, change)) this.drop(one, ...back);
+    if (!(await this.story.trySave(messages, change))) return;
+    this.drop(one, ...back);
+    // Nobody was left behind either.
+    for (const other of this.news) {
+      if (other.what === "left" && other.stays && other.behind === one.message) await this.notYet(other);
+    }
   }
 
   /** Who can have stayed behind when the scene moved: not whoever has spoken since.
