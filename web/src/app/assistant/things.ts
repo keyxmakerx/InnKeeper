@@ -32,6 +32,7 @@ import { sourcesOf, storyHere, unplaced } from "../chat/sources";
 import type { Data, Item } from "../data";
 import { Agreements, type Describe } from "../together/agreed.svelte";
 import { InStory } from "./instory";
+import { type CloseLevel, type CloseThing, menusAs, openMenu } from "./closely";
 import { type Level, levelsAs, openLevel } from "./ownwords";
 
 /** One thing of the person's own that the assistant can find. */
@@ -43,6 +44,7 @@ export type Thing = { id: string; name: string } & (
   | { collection: "scene"; content: Scene }
   | { collection: "chat"; content: SavedRoleplay }
   | { collection: "level"; content: Level }
+  | { collection: "close"; content: CloseThing }
 );
 
 export type ThingKind = Thing["collection"];
@@ -61,6 +63,8 @@ export class Things {
   private all: ReadonlyMap<string, Thing> = new Map();
   /** What the person wrote for each level. It is in no list, so no search finds it. */
   private ownLevels: readonly Extract<Thing, { collection: "level" }>[] = [];
+  /** The same of their menus for close scenes, without what is in them. */
+  private ownMenus: readonly Extract<Thing, { collection: "close" }>[] = [];
   private kinds: readonly Kind[] = [];
   /** The stories that use a thing, by its id. */
   private users: ReadonlyMap<string, readonly SavedRoleplay[]> = new Map();
@@ -108,6 +112,7 @@ export class Things {
     this.unsubscribe();
     this.all = new Map();
     this.ownLevels = [];
+    this.ownMenus = [];
     this.users = new Map();
     this.apart = [];
     this.kinds = [];
@@ -145,8 +150,10 @@ export class Things {
     const books = items.filter(({ collection }) => collection === "lorebook");
     const lore = await Promise.all(books.map(({ id }) => this.data.list("lore", id)));
     const levels = await levelsAs(this.data);
+    const menus = await menusAs(this.data);
     if (this.closed) return;
     this.ownLevels = levels.map((one) => ({ id: one.id, name: one.name, collection: "level", content: one }));
+    this.ownMenus = menus.map((one) => ({ id: one.id, name: one.name, collection: "close", content: one }));
     this.kinds = kinds.flatMap((one) => attempt(() => openKind(contentOf(one))) ?? []);
     const all = new Map(
       [...items, ...lore.flat()].flatMap((item) => {
@@ -201,13 +208,19 @@ export class Things {
   }
 
   get(id: string): Thing | undefined {
-    return this.all.get(id) ?? this.ownLevels.find((one) => one.id === id);
+    return this.all.get(id) ?? this.ownLevels.find((one) => one.id === id) ?? this.ownMenus.find((one) => one.id === id);
   }
 
   /** Reads what the person wrote for a level. Only after they asked for it. */
   async level(level: LibraryLevel): Promise<Thing & { collection: "level" }> {
     const content = await openLevel(this.data, level);
     return { id: content.id, name: content.name, collection: "level", content };
+  }
+
+  /** The same for one of their menus. Undefined if it does not open. */
+  async menu(level: CloseLevel): Promise<(Thing & { collection: "close" }) | undefined> {
+    const content = await openMenu(this.data, level);
+    return content && { id: content.id, name: content.name, collection: "close", content };
   }
 
   list(): Thing[] {
@@ -246,7 +259,7 @@ export class Things {
     // One that is gone or no longer opens may have lost the permission since.
     if (thing.collection === "chat") return this.all.has(thing.id) && allows(thing.content);
     // It can tell what somebody likes, and their stories may use another service. So Keeper asks.
-    if (thing.collection === "level") return false;
+    if (thing.collection === "level" || thing.collection === "close") return false;
     const users = this.users.get(thing.collection === "lore" ? thing.book : thing.id) ?? [];
     if (users.length) return users.some(allows);
     return !this.someUnread && (wrote || !this.isDrafted(thing));
@@ -306,7 +319,7 @@ export class Things {
       const owners = this.ownersOf(thing.id);
       return owners.length > 0 && owners.every(({ content }) => content.spoiler);
     }
-    if (thing.collection === "chat" || thing.collection === "scene" || thing.collection === "level") return false;
+    if (thing.collection === "chat" || thing.collection === "scene" || thing.collection === "level" || thing.collection === "close") return false;
     if (thing.content.spoiler) return true;
     const book = thing.collection === "lore" ? this.all.get(thing.book) : undefined;
     return book !== undefined && this.isSpoiler(book);
@@ -444,6 +457,7 @@ export const lineForAi = (thing: Thing): string =>
 export function kindForAi(thing: Thing): string {
   if (thing.collection === "chat") return "story";
   if (thing.collection === "level") return "text";
+  if (thing.collection === "close") return "menu";
   if (thing.collection !== "lore") return thing.collection;
   return "built_in" in thing.content.kind ? thing.content.kind.built_in : "lore";
 }

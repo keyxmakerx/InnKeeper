@@ -1,5 +1,6 @@
 import { address, type Screen } from "../shell/address";
 import type { IconName } from "../../ui/icons";
+import type { Draft } from "./drafts.svelte";
 import type { Thing } from "./things";
 
 /** Where the person can see a thing that was found. */
@@ -7,9 +8,17 @@ export function placeOf(
   thing: Pick<Thing, "id" | "collection">,
   has: (screen: Screen["name"]) => boolean,
 ): string {
-  if (thing.collection === "level") return address.levels;
+  if (thing.collection === "level" || thing.collection === "close") return address.levels;
   if (thing.collection === "chat") return address[has("play") ? "play" : "write"](thing.id);
   return address.change(thing.id);
+}
+
+/** Where a draft counts that is for a level, or for close scenes. */
+export function placeForLevel({ id, start, fields }: Pick<Draft, "id" | "start" | "fields">): string | undefined {
+  // A level's text stands on the page of its menu, but for that of SFW.
+  const level = "closeTo" in start ? start.closeTo : "level" in start && "text" in start ? start.level : undefined;
+  if (level === "nsfw" || level === "edge") return address[level];
+  return level === undefined && fields.some(({ what }) => what === "close") ? address.close(id) : undefined;
 }
 
 /** Something to ask, with a sign beside it. */

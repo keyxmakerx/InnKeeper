@@ -16,6 +16,7 @@ import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Scene } from "../../protocol/Scene";
 import { asStored, type Beside, besideNow, isBeside, withBeside } from "./beside";
 import type { Kept, Undo } from "./correct";
+import { closeAs, type CloseAs, closeStanding, type CloseThing, standsAs, withClosePart } from "./closely";
 import { type Level, LONGEST_NOTE, noteWith } from "./ownwords";
 import type { ThingKind } from "./things";
 import { findTrait, homeOfTraits, isFull, TRAITS_GO_TO, withTrait, withTraitIn } from "./traits";
@@ -27,7 +28,7 @@ import { tieIn, tieOf, tieText, withTied } from "./tied";
 import { isOn } from "../chat/talk-starts";
 import type { Voicing } from "./voicing.svelte";
 
-export type Content = Piece | Book | Scene | SavedRoleplay | Level;
+export type Content = Piece | Book | Scene | SavedRoleplay | Level | CloseThing;
 
 /** An age for somebody who has none. */
 export interface Aging {
@@ -44,7 +45,7 @@ export interface Aging {
 /** One part of a draft: one text, which is kept, changed or thrown away. */
 export interface Field {
   id: string;
-  what: "name" | "line" | "age" | "words" | "examples" | "section" | "opening" | "cast" | "trait" | "moods" | "ledger" | "memory" | "voice" | "level" | "note" | "nicknames" | "tie" | Beside;
+  what: "name" | "line" | "age" | "words" | "examples" | "section" | "opening" | "cast" | "trait" | "moods" | "ledger" | "memory" | "voice" | "level" | "note" | "nicknames" | "tie" | "close" | Beside;
   /** Of a section or an opening. The name of a trait, an outfit or a starting line. */
   title: string;
   /** The section or opening that gets this text. Without one it is new. */
@@ -83,6 +84,9 @@ export interface Field {
   /** The section that it is taken from, so that it comes back there and nowhere else. Of an
    * outfit the id that it had. */
   home?: string;
+  /** What a part for close scenes is there, beside its text, and what it is until now. */
+  close?: CloseAs;
+  was?: CloseAs;
   /** Who joins the cast. `text` has their names. */
   people?: readonly string[];
   state?: "kept" | "gone";
@@ -122,6 +126,8 @@ export class NotApplied extends Error {
       | "too_many_nicknames"
       | "not_as_tie"
       | "too_young"
+      | "too_long"
+      | "too_many"
       | "too_young_played"
       | `not_as_${Beside}`,
     /** The part as it has to be now. */
@@ -152,7 +158,8 @@ const storedTie = (text: string): string => {
 const switchWords = (on: boolean) => (on ? "On" : "Off");
 
 /** What stands now where this part goes. Undefined if there is no such place. */
-export function standing(content: Content, { what, target, title, to }: Field): string | undefined {
+export function standing(content: Content, field: Field): string | undefined {
+  const { what, target, title, to } = field;
   const piece = pieceOf(content);
   if (isBeside(what)) return piece && besideNow(piece, { what, title });
   switch (what) {
@@ -187,6 +194,8 @@ export function standing(content: Content, { what, target, title, to }: Field): 
     }
     case "level":
       return "level" in content && "text" in content ? content.text : undefined;
+    case "close":
+      return holdsClose(content) ? closeStanding(content, field) : undefined;
     case "note":
       return "cast" in content ? (content.note?.text ?? "") : undefined;
     case "ledger":
@@ -196,9 +205,12 @@ export function standing(content: Content, { what, target, title, to }: Field): 
   }
 }
 
+/** Never a scene: what is for close scenes stays in the menus and in one story. */
+const holdsClose = (content: Content): content is CloseThing | SavedRoleplay => "closeTo" in content || "personas" in content;
+
 /** Puts one part in its place, and touches nothing else. */
 export const keep = (content: Content, field: Field): Content =>
-  isThere(content, field) ? content : put(content, field, field.before, field.text);
+  isThere(content, field) ? content : put(content, field, field.before, field.what === "close" && field.off ? "" : field.text);
 
 /** It was saved, and only the word that it was got lost. */
 function isThere(content: Content, { what, target, id, text }: Field): boolean {
@@ -211,6 +223,12 @@ function isThere(content: Content, { what, target, id, text }: Field): boolean {
 export function takeBack(content: Content, field: Field): Content {
   const { what, target, id, people = [] } = field;
   if (isBeside(what)) return put(content, { ...field, off: false }, field.off ? "" : (asStored({ what, title: field.title }, field.text) ?? field.text), field.before);
+  if (what === "close") {
+    const { off, text, before, close, was } = field;
+    const now = off ? "" : text;
+    // It is put back as it was, so that is what it has to be now.
+    return put(content, { ...field, close: was ?? close, was: now ? close : undefined } as Field, now, before);
+  }
   if (what === "cast" && "cast" in content) {
     const scene = content as Scene;
     return {
@@ -326,6 +344,14 @@ function put(content: Content, field: Field, from: string, to: string): Content 
     case "level":
       if (to.length > LONGEST_LEVEL) throw new NotApplied("text_too_long");
       return { ...content, text: to } as Level;
+    case "close": {
+      if (!holdsClose(content)) throw new NotApplied("does_not_fit");
+      const isEntry = field.close?.part === "field" || field.close?.part === "theme";
+      if (isEntry && !standsAs(content, field, field.was)) throw new NotApplied("changed", { was: closeAs(content, target ?? "") } as Partial<Field>);
+      const next = withClosePart(content, field, to);
+      if (typeof next === "string") throw new NotApplied(next);
+      return next;
+    }
     case "note": {
       if (to.length > LONGEST_NOTE && to.length > from.length) throw new NotApplied("text_too_long");
       const holder = content as Scene | SavedRoleplay;
@@ -376,6 +402,8 @@ export function opened(collection: ThingKind, content: unknown): Content {
       return openScene(content);
     case "level":
       return content as Level;
+    case "close":
+      return content as CloseThing;
     default:
       return openPiece(content);
   }
@@ -391,6 +419,7 @@ export function check(collection: ThingKind, content: Content): void {
     case "scene":
       return checkScene(content as Scene);
     case "level":
+    case "close":
       return;
     default:
       return checkPiece(content as Piece);

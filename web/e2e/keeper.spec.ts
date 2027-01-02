@@ -1800,6 +1800,47 @@ for (const size of ["computer", "phone"] as const) {
   });
 }
 
+for (const size of ["computer", "phone"] as const) {
+  test(`it drafts the menus for close scenes, and only a press writes them, on a ${size}`, async ({ page }) => {
+    await page.setViewportSize(sizes[size]);
+    await enter(page);
+    ai.moves = [
+      { close_menu: { of: "edge" } },
+      {
+        close_menu: {
+          of: "edge", pace: "slow", leads: "changes",
+          fields: [{ name: "When nervous", text: "They talk too much and straighten whatever is near.", when: "first_move" }],
+          themes: [{ text: "Thunder outside", how: "ask_first" }],
+        },
+      },
+      "Here is what I would change. Nothing counts before you keep it. Who may make the first move is yours to set, so I left that to you.",
+    ];
+    await button(page, "Ask Keeper").click();
+    await panel(page).getByRole("textbox", { name: "Ask Keeper" }).fill("In my Edge menu: slow, who leads changes, a field for when they are nervous, and ask me first for thunder outside");
+    await panel(page).getByRole("button", { name: "Ask", exact: true }).click();
+    await expect(panel(page)).toContainText("Your menu for Edge");
+    await button(page, "Let it read").click();
+    const draft = panel(page).getByRole("region", { name: /^Draft: / });
+    await expect(draft).toContainText("At the first move, for everybody, takes turns with the others");
+    await expect(draft).toContainText("Counts in all your Edge stories that you play alone, and is sent only while a scene is close.");
+    await settled(page);
+    await expectAccessible(page);
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/keeper-close-${size}.png` });
+    await draft.getByRole("button", { name: "Keep When nervous" }).click();
+    await draft.getByRole("button", { name: "Keep How fast it goes" }).click();
+    for (const name of ["When nervous", "How fast it goes"]) await expect(draft.getByRole("button", { name: `Keep ${name}` })).toHaveCount(0);
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/keeper-close-kept-${size}.png` });
+    // It is told what stands there now, and nothing that was not kept.
+    ai.moves = [{ close_menu: { of: "edge" } }, "That is all of it."];
+    await ask(page, "What stands in my Edge menu now?");
+    await expect(panel(page)).toContainText("That is all of it.");
+    const told = JSON.stringify(ai.asked.at(-1)!.messages.at(-1));
+    expect(told).toContain("They talk too much");
+    expect(told).toContain("slow");
+    expect(told).not.toContain("Thunder");
+  });
+}
+
 test("where the old word still stands after a change, the card says so, and one press asks for the rest", async ({ page }) => {
   await enter(page);
   await page.locator("button[data-row]").filter({ hasText: "Marta Quill" }).first().click();

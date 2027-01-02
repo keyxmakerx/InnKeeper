@@ -71,7 +71,8 @@
   .below {
     position: sticky;
     bottom: 0;
-    justify-self: center;
+    /* Beside the end of what lies under it, which begins on the left. */
+    justify-self: end;
   }
   .missing {
     display: flex;

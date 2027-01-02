@@ -41,7 +41,8 @@ export type Undo =
   | { gone: { kind: MemoryKind; wording: Wording } };
 
 /** The person decides about these as they are. Their words are not what is saved. */
-export const isFixed = ({ what, kept, off }: Pick<Field, "what" | "kept" | "off">): boolean =>
+export const isFixed = ({ what, kept, off, close }: Pick<Field, "what" | "kept" | "off" | "close">): boolean =>
+  close?.part === "choice" ||
   what === "cast" || what === "voice" || what === "moods" || off === true || kept?.does === "end" || kept?.does === "forget" || kept?.does === "tell";
 
 /** Two that would change the same. New memories are each their own. */

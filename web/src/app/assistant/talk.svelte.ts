@@ -30,7 +30,7 @@ import { apartFrom, loreApart } from "./joining";
 import { forgetKept, isGone, type KeptTalk, lately, readKept } from "./kept";
 import { surpriseName } from "../chat/encounters";
 import { inTurnFor } from "../chat/one-by-one";
-import { AGES, placeOf } from "./links";
+import { AGES, placeForLevel, placeOf } from "./links";
 import type { Missing, Part } from "./missing";
 import type { Idea } from "./more";
 import { NAME } from "./name";
@@ -41,8 +41,9 @@ import { find } from "./search";
 import { type Thing, Things } from "./things";
 import { Voicings } from "./voicing.svelte";
 import type { Waiting } from "./waiting";
+import { isTakenOut } from "./closely";
 import { isEmptied } from "./ownwords";
-import { asksToMake, drawsWhole, inBrackets, isNobody, isPlainYes, offersToClear, saysDraft, wantsCleared, wantsNew, wantsTelling, withoutLines } from "./words";
+import { asksToMake, claimsDraft, drawsWhole, inBrackets, isNobody, isPlainYes, offersToClear, saysDraft, wantsCleared, wantsNew, wantsTelling, withoutLines } from "./words";
 import { LINE } from "./whole";
 import { type OutfitWish, saveOutfit, takeOutfit, type Worn } from "./worn";
 import { labelsFor, meantBy, wantsMap } from "./formap";
@@ -246,7 +247,7 @@ export class Talk {
   placeOf = (thing: Pick<Thing, "id" | "collection">): string => placeOf(thing, this.options.has);
   /** Where a draft went: the page of the story, if it counts only there. */
   draftPlace = (draft: Draft): string =>
-    draft.only && this.options.has("write") ? address.write(draft.only.id, draft.id) : this.placeOf(draft);
+    draft.only && this.options.has("write") ? address.write(draft.only.id, draft.id) : (placeForLevel(draft) ?? this.placeOf(draft));
   get data(): Data {
     return this.options.data;
   }
@@ -272,6 +273,7 @@ export class Talk {
     });
     return withWhom({ what: "scene", people, ...(scene.content.made && { made: scene.content.made }) });
   }
+  nameOfThing = (id: string): string | undefined => this.things.get(id)?.name;
   accentOf = (content: Thing["content"]): Accent | undefined => this.things.accentOf(content);
   /** The story whose page is open. */
   openStory = (): Thing | undefined => {
@@ -379,6 +381,7 @@ export class Talk {
       const look = Promise.all([
         this.lookAt(changes.map(({ id }) => id)),
         changes.some(({ collection }) => collection === "settings") ? this.lookAtLevels(changes.map(({ id }) => id)) : undefined,
+        changes.some(({ collection }) => collection === "settings") ? this.lookAtMenus(changes.map(({ id }) => id)) : undefined,
         changes.some(({ collection }) => collection === "settings") ? this.lookForKept() : undefined,
       ]);
       // The store can close on the way.
@@ -524,17 +527,29 @@ export class Talk {
     for (const id of desk.levels) if ((await isEmptied(this.options.data, [id])) && !this.letGo(desk, id)) return;
   }
 
+  /** The same for a field or a theme that they took out of a menu. */
+  private async lookAtMenus(changed: readonly string[]): Promise<void> {
+    const { desk } = this;
+    const held = desk.menus;
+    if (!held.length || !changed.includes(await this.options.data.idFor("close")) || !(await isTakenOut(this.options.data, held)) || desk !== this.desk) return;
+    // The card stays, so that what it took off can come back.
+    this.letKeptGo();
+  }
+
   /** It is deleted, so the conversation is no longer kept. False if they started over meanwhile. */
   private letGo(desk: Desk, id: string): boolean {
     if (desk !== this.desk) return false;
-    if (!this.notKept && this.said.length) {
-      this.notKept = "deleted";
-      this.saving = this.saving.then(() => forgetKept(this.options.data)).catch(() => undefined);
-    }
+    this.letKeptGo();
     desk.forget(id);
     const without = this.drafts.forget(id);
     if (without) this.said = this.said.map((one) => ({ ...one, drafts: one.drafts.filter((draft) => draft !== without) }));
     return true;
+  }
+
+  private letKeptGo(): void {
+    if (this.notKept || !this.said.length) return;
+    this.notKept = "deleted";
+    this.saving = this.saving.then(() => forgetKept(this.options.data)).catch(() => undefined);
   }
 
   private hasOwnCard = (draft: Draft): boolean => this.said.some(({ drafts }) => drafts.includes(draft));
@@ -1349,7 +1364,7 @@ export class Talk {
         if (!isAgain) isNew = true;
         done.add(what);
         drafted ||= call.name === "draft";
-        tried ||= !ONLY_READS.includes(call.name);
+        tried ||= !ONLY_READS.includes(call.name) && !(call.name === "close_menu" && !desk.hasDraftedClose);
         // Answers to press belong to a question.
         isDrafted &&= call.name === "offer" ? !!text.trim() && calls.length > 1 : desk.isWhole(call, content);
         now.push({ role: "tool", content: (isAgain ? AGAIN : content) + (missing && at === calls.length - 1 ? `\n${missing}` : ""), tool_call_id: call.id });
@@ -1385,7 +1400,7 @@ export class Talk {
   private wantsDraft(text: string, desk: Desk): boolean {
     const words = this.said.findLast(({ from }) => from === "person")?.text ?? "";
     // It may ask something first.
-    if (text.trim().endsWith("?")) return false;
+    if (text.trim().endsWith("?") && !claimsDraft(text)) return false;
     return desk.awaitsDraft || (!wantsTelling(words) && (!words.includes("?") || asksToMake(words)) && !desk.mayClear && saysDraft(text));
   }
 
