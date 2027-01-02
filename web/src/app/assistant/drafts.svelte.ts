@@ -107,6 +107,9 @@ export class Draft {
    * would aim at is decided by itself.
    */
   careful = $state(false);
+  /** Some of that text may be by somebody else, and not only on a map of the person's own. What
+   * is saved is marked by this. Once it is so, it stays. */
+  byOthers = false;
   /** The answer that it is a part of is still coming, so it can get more parts. */
   writing = $state(false);
   /** Read already, while the AI writes the rest of the same answer. It can still refuse all of
@@ -240,6 +243,7 @@ export class Draft {
       ...(this.place ? { place: this.place } : {}),
       ...(this.painted ? { painted: this.painted } : {}),
       ...(this.plays ? { plays: this.plays } : {}),
+      ...(this.byOthers ? {} : { byOthers: false }),
     };
   }
 
@@ -259,6 +263,7 @@ export class Draft {
     const isOurs = kept.collection === "scene" ? places.some(({ id }) => id === kept.painted) : numberedFace(kept.painted);
     draft.painted = isOurs ? kept.painted : undefined;
     draft.plays = kept.plays;
+    draft.byOthers = kept.byOthers !== false;
     for (const one of kept.names) draft.names.add(one);
     // If nobody can say what Keeper knew, it may have been anything. Something that is not
     // there keeps it out of every story until the person decides.
@@ -947,7 +952,7 @@ export class Drafts {
         if (part?.aging) return await this.giveAge(part.aging, change, otherwise === "kept");
         if (part?.kept) {
           // Its records have no place for the mark, so the story takes it.
-          if (draft.careful && otherwise === undefined) await this.markStory(draft.only?.id ?? draft.id);
+          if (isMarkedStrange(draft) && otherwise === undefined) await this.markStory(draft.only?.id ?? draft.id);
           const undo = await (part.state === undefined && otherwise === "kept" ? undoIt : doIt)(this.data, draft.id, part);
           this.set(draft, part.id, (one) => {
             // What comes back that the person wrote themselves is another record.
@@ -1350,13 +1355,15 @@ function place(fields: Field[], one: Omit<Field, "id" | "state">): boolean {
   return true;
 }
 
+const isMarkedStrange = ({ careful, byOthers }: Draft): boolean => careful && byOthers;
+
 /** The publishing, sharing and exporting screens ask about this again, and the assistant is
- * careful with what came from a careful conversation. */
-const mark = (content: Content, { marked, borrowed, careful }: Draft): Content =>
+ * careful with what came from text by others. */
+const mark = (content: Content, draft: Draft): Content =>
   ({
     ...content,
-    ...(marked || borrowed || careful ? { drafted_from_private: true } : {}),
-    ...(careful ? { drafted_from_outside: true } : {}),
+    ...(draft.marked || draft.borrowed || draft.careful ? { drafted_from_private: true } : {}),
+    ...(isMarkedStrange(draft) ? { drafted_from_outside: true } : {}),
   }) as Content;
 
 function startOf(kind: NewKind): Content {

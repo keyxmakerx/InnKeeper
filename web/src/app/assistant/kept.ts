@@ -61,6 +61,9 @@ export interface KeptDraft {
   painted?: string;
   /** On a new scene: the id of the persona that the person picked to play. The same. */
   plays?: string;
+  /** Nobody else wrote any of what the conversation held when this was written. It is only
+   * there as a no: without it, nobody can say. */
+  byOthers?: false;
 }
 
 /** What the desk knows, without who was allowed what. */
@@ -76,6 +79,9 @@ export interface KeptDesk {
   /** It holds something that others have published. */
   published: boolean;
   maps: readonly string[];
+  /** None of these maps held a name by others. It is only there as a no: of maps without it
+   * nobody can say. */
+  theirMap?: false;
   /** What the person said no to. */
   refused: readonly string[];
   /** What they typed, and did not press. */

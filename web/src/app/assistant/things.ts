@@ -25,7 +25,7 @@ import { inTurnFor } from "../chat/one-by-one";
 import { isOurThing, saysOurs, textOfThing } from "../characters/examples/ours";
 import { isFromOthers, type Named, type Origin } from "../characters/outside";
 import { type Using, whatStoriesUse } from "../characters/using";
-import { copiesIn, hasOwnMap, whoWroteIn } from "../characters/whose-map";
+import { copiesIn, hasOwnMap, hasOwnSceneMap, whoWroteIn } from "../characters/whose-map";
 import { surpriseNumbers } from "../chat/encounters";
 import { partOf } from "../characters/story/values";
 import { sourcesOf, storyHere, unplaced } from "../chat/sources";
@@ -289,9 +289,10 @@ export class Things {
     return !!this.taken && !this.taken.has(thing.id) && saysOurs(thing as Named) && this.ours.has(textOfThing(thing as Named));
   }
 
-  /** Whether nobody else can have named anything on the map of this story. */
+  /** Whether nobody else can have named anything on the map of this story or scene. */
   async hasOwnMap(id: string): Promise<boolean> {
     const thing = this.all.get(id);
+    if (thing?.collection === "scene") return hasOwnSceneMap(this.data, id);
     return thing?.collection === "chat" && hasOwnMap(this.data, thing.content, this.isShared(thing));
   }
 

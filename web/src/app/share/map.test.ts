@@ -74,7 +74,7 @@ async function begun(change: (records: Awaited<ReturnType<typeof storyRecords>>,
   change(records, story);
   await store.saveAll(records);
   const map = (await OffPageMap.open(data, { story: story.id }))!;
-  expect(map.propose(LINES, "", false).problems).toEqual([]);
+  expect(map.propose(LINES, "", false, false).problems).toEqual([]);
   expect(await map.keep()).toBe(true);
   map.close();
   const all = await gather(data, "story", story.id);

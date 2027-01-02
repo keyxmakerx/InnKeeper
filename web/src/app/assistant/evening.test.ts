@@ -8,6 +8,7 @@ import { loadVault } from "../data/testing";
 import { PretendAi } from "./pretendAi";
 import { Talk } from "./talk.svelte";
 import { answerOf, modelsOf, person, section, Store } from "./testing";
+import { tidy } from "./tidy";
 import { asksToMake, saysDraft } from "./words";
 
 loadVault();
@@ -60,6 +61,16 @@ test("a part is not written anew by an AI that does not have it before it", asyn
   await talk.drafts.keep(draft!, draft!.fields[0]!.id);
   const now = ((await store.data.get(vera.id)) as { content: Piece } | undefined)!.content;
   expect(now.sections.map(({ text }) => text)).toEqual([kept.text, "Wears a red coat."]);
+});
+
+test("nobody reads that something is drafted when nothing is", async () => {
+  somebody("Vera");
+  await say("Look for Vera", { search: { words: "vera" } }, "Found.");
+  await say("Change her Profile", { draft: { ref: "character-1", sections: [again] } }, "I drafted her Profile again.", "I drafted it again, whole.", { draft: { ref: "character-1", sections: [{ title: "Profile", text: "Mends nets on the quay, and hums." }] } }, "Here.");
+  expect(told()).toContain("Nothing shows: words alone make no card");
+  expect(open()).toEqual(["Profile"]);
+  await say("Change her Profile once more", { draft: { ref: "character-1", sections: [again] } }, { draft: { ref: "character-1", sections: [{ title: "Profile", text: "Mends nets." }] } }, "Here.");
+  expect(told()).not.toContain("words alone");
 });
 
 test("what came with a part that it did not see is drafted, and that part stays", async () => {
@@ -158,6 +169,16 @@ test("several people under one made-up ref are not written over each other", asy
   expect(talk.drafts.all.map(({ title }) => title)).toEqual(["Mara", "Ivo", "Odile"]);
 });
 
+test("somebody kept does not turn into somebody new", async () => {
+  const one = (name: string) => ({ draft: { kind: "character", name, line: `${name} works on the night train.`, sections: [{ title: "Profile", text: `${name} walks the train.` }] } });
+  await say("Make me a doctor on the night train", one("Amsel"), "Here.");
+  const [amsel] = answerOf(talk).drafts;
+  for (const { id } of [...amsel!.fields]) await talk.drafts.keep(amsel!, id);
+  await say("Add a funny conductor", one("Bramble"), one("Bramble"), "Here.");
+  expect(told()).toContain("that one stays who they are");
+  expect(talk.drafts.all.map(({ title }) => title)).toEqual(["Amsel", "Bramble"]);
+});
+
 test("the title of a part is no name", async () => {
   somebody("Vera");
   const secret = { name: "Secrets", sections: [{ title: "Secrets", text: "Owes eleven coins." }] };
@@ -175,4 +196,9 @@ test("a heading that was read along is no part of the text, and the line is no s
 test("the ways in which an AI says that there is a draft", () => {
   for (const yes of ["Hobart is drafted with every part.", "Drafts are on the screen.", "They're up, on your screen.", "I've added it."]) expect(saysDraft(yes), yes).toBe(true);
   for (const no of ["Nobody of that name is there.", "Nothing is drafted.", "He hums three notes."]) expect(saysDraft(no), no).toBe(false);
+});
+
+test("who speaks in the example lines goes by their own name", () => {
+  const wanted = tidy({ name: "Ilse", examples: 'Somebody: "Is it open?"\nTheir name: "Until six."', sections: [] });
+  expect(wanted.examples).toBe('Somebody: "Is it open?"\nIlse: "Until six."');
 });

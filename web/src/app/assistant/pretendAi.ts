@@ -29,6 +29,8 @@ export class PretendAi {
   ends: "stop" | "length" | "content_filter" = "stop";
   /** What becomes of an answer after all of its move but the last call or word. */
   breaks: "" | "off" | "silent" | "half" | "refusal" = "";
+  /** How many of its answers run out of room in the middle of a last draft. */
+  halves = 0;
   private constructor(private readonly server: Server) {}
 
   static async start(): Promise<PretendAi> {
@@ -41,6 +43,8 @@ export class PretendAi {
       }
       const chunks: Buffer[] = [];
       for await (const chunk of request) chunks.push(chunk as Buffer);
+      // Taken back before anything of it arrived.
+      if (!chunks.length) return void response.destroy();
       ai.asked.push(JSON.parse(Buffer.concat(chunks).toString()) as Asked);
       await ai.meanwhile();
       const move = ai.moves.shift() ?? "Done.";
@@ -50,6 +54,7 @@ export class PretendAi {
       }
       const send = (delta: object, finish_reason: string | null = null) =>
         response.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason }] })}\n\n`);
+      const half = (index: number) => send({ tool_calls: [{ index, id: "half", function: { name: "draft", arguments: '{"kind":"char' } }] });
       if (ai.thoughts) send({ reasoning_content: ai.thoughts });
       await ai.afterThoughts();
       // A slow machine takes a while to read what came before.
@@ -59,7 +64,8 @@ export class PretendAi {
       if (typeof move === "string") {
         send({ content: move });
         if (ai.breaks) return cut();
-        send({}, ai.ends);
+        if (ai.halves > 0) half(0);
+        send({}, ai.halves-- > 0 ? "length" : ai.ends);
       } else {
         const tool_calls = Object.entries(move).map(([name, wanted], index) => ({
           index,
@@ -70,13 +76,13 @@ export class PretendAi {
         }));
         for (const one of tool_calls) send({ tool_calls: [one] });
         await ai.beforeEnd();
+        if (ai.halves > 0) half(tool_calls.length);
         if (ai.breaks) {
-          const { length: index } = tool_calls;
-          send({ tool_calls: [{ index, id: "half", function: { name: "draft", arguments: '{"kind":"char' } }] });
+          half(tool_calls.length);
           if (ai.breaks === "refusal") send({ refusal: "No." });
           if (ai.breaks !== "half") return cut();
         }
-        send({}, ai.ends === "stop" ? "tool_calls" : ai.ends);
+        send({}, ai.halves-- > 0 ? "length" : ai.ends === "stop" ? "tool_calls" : ai.ends);
       }
       response.end("data: [DONE]\n\n");
     });

@@ -165,6 +165,9 @@ export function tidy(wanted: Wanted): Wanted {
   const traits = rest.traits?.filter((one) => !isAge(one));
   fields.age ??= rest.traits?.find(isAge)?.name;
   if (fields.line) fields.line = withoutLabel("line", fields.line);
+  // Copied from the form that it fills in.
+  const { name } = fields;
+  if (name) examples = examples?.replace(/^Their name(?=:)/gm, () => name);
   if (fields.age) fields.age = ageIn(fields.age);
   return { ...rest, ...fields, ...(traits ? { traits } : {}), ...(examples === undefined ? {} : { examples }), ...(opening ? { opening } : {}), sections: kept };
 }

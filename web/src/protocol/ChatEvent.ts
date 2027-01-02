@@ -6,7 +6,12 @@ import type { ToolCall } from "./ToolCall";
 /**
  * One event in a streamed reply.
  */
-export type ChatEvent = { "type": "delta", text: string, } | { "type": "reasoning", text: string, } | { "type": "tool_call" } & ToolCall | { "type": "usage", input_tokens: number, output_tokens: number, } | { "type": "done", reason: FinishReason, } | { "type": "error", code: RelayErrorCode, 
+export type ChatEvent = { "type": "delta", text: string, } | { "type": "reasoning", text: string, } | { "type": "tool_call" } & ToolCall | { "type": "usage", input_tokens: number, output_tokens: number, } | { "type": "done", reason: FinishReason, 
+/**
+ * It broke off in the middle of a tool call, which was left out. Without
+ * that nobody can tell it from a reply that was all thinking.
+ */
+half_call?: boolean, } | { "type": "error", code: RelayErrorCode, 
 /**
  * The service's own words, which can quote the prompt. For the screen
  * of the person whose key it is. Global services never send any: their

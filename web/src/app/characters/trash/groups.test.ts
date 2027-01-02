@@ -112,7 +112,7 @@ test("it says how long something still lies there", () => {
 test("the map of a scene goes into the trash can with it, comes back with it, and ends with it", async () => {
   const { someone, data, scene, going } = await inn();
   const page = (await OffPageMap.open(data, { scene: scene.id }))!;
-  expect(page.propose("add place: Stable north of The Lantern Inn", "", false).problems).toEqual([]);
+  expect(page.propose("add place: Stable north of The Lantern Inn", "", false, false).problems).toEqual([]);
   expect(await page.keep()).toBe(true);
   page.close();
   await data.sync();
@@ -155,7 +155,7 @@ test("the map of a scene goes into the trash can with it, comes back with it, an
 test("a map inside a place does not say what it is called", async () => {
   const { data, scene, going } = await inn();
   const page = (await OffPageMap.open(data, { scene: scene.id }))!;
-  expect(page.propose("add 1 building: Chapel", "", false).problems).toEqual([]);
+  expect(page.propose("add 1 building: Chapel", "", false, false).problems).toEqual([]);
   expect(await page.keep()).toBe(true);
   page.close();
   const [outer] = await data.list<StoryMap>("map", scene.id);

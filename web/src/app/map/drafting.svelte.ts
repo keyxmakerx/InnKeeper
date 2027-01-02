@@ -27,6 +27,7 @@ interface Drafted {
   first: MapStep[];
   asked: string;
   lines: DraftLine[];
+  byOthers: boolean;
 }
 
 /** What the assistant would change on a map. Nothing is saved before `keep`. */
@@ -110,7 +111,7 @@ export class MapDrafting implements OpenMap {
     return { map, first: [{ map_of: { place, id: map, name: "" } }] };
   }
 
-  propose(text: string, asked: string, careful: boolean): Proposed {
+  propose(text: string, asked: string, careful: boolean, byOthers: boolean): Proposed {
     const { maps, knows, unknown, ground, floor } = this.page;
     const { settings } = maps;
     if (!settings || !this.canChange) return { shown: 0, problems: ["The map cannot be changed now."] };
@@ -163,7 +164,7 @@ export class MapDrafting implements OpenMap {
       this.page.begin();
       this.page.picked = this.page.joining = undefined;
       this.lookedAt = undefined;
-      this.drafted = { map, from: ground.map, first, asked, lines };
+      this.drafted = { map, from: ground.map, first, asked, lines, byOthers };
       const only = lines.length === 1 && !careful ? drawnIn(map, lines[0]!.steps) : undefined;
       if (only ?? map !== ground.map) this.page.visit(only ?? map);
     }
@@ -296,11 +297,19 @@ export class MapDrafting implements OpenMap {
     this.drop();
     if (!draft || !kept.length) return;
     const isDone = page.take(kept, undefined, draft.map);
+    // Saved in a moment, and this goes along.
+    if (draft.byOthers && page.maps.isAtRisk()) page.maps.markOutside();
     page.visit(page.maps.idOf(map));
     if (isDone) page.floor = floor;
   }
 
-  /** What `keep` would store, for whoever stores it together with something else. */
+  /** What is kept of it marks the story or scene. */
+  get byOthers(): boolean {
+    return !!this.draft?.byOthers;
+  }
+
+  /** What `keep` would store, for whoever stores it together with something else. They also
+   * have to mark the story or scene if `byOthers`. */
   toSave(): Draft[] {
     const { kept, draft } = this;
     return draft && kept.length ? this.page.toStore(kept, draft.map) : [];

@@ -36,7 +36,11 @@ export interface Placed {
   missing: number;
 }
 
-const NOTHING: MapBeside = { under: [], suggested: [], drafted: [] };
+const NOTHING: Beside = { under: [], suggested: [], drafted: [], byOthers: false };
+
+/** What the item leaves out, and whether others may have named something in the story that it
+ * comes from. The names stand on the map, and nothing else would tell it. */
+export type Beside = MapBeside & { byOthers: boolean };
 
 /**
  * Puts maps into a story as the user's own: the maps, what is written about their
@@ -51,7 +55,7 @@ export async function placeMap(
   /** The bytes of a picture by its number. Undefined if it is gone. */
   picture: (number: number) => Promise<Uint8Array | undefined>,
   /** Between two stories of one's own: what the item leaves out, and how to load a picture. */
-  { under, suggested, drafted }: MapBeside = NOTHING,
+  { under, suggested, drafted, byOthers }: Beside = NOTHING,
   load: (id: string) => Promise<Uint8Array | undefined> = async () => undefined,
 ): Promise<Placed> {
   const { body } = item;
@@ -74,9 +78,13 @@ export async function placeMap(
   const id = "fresh" in into ? into.fresh.id : into.story;
   const none = new Map<string, string | null>();
   const unread = new Set(drafted.map((number) => pieceOf(copied.numbers, number)));
-  const records = recordsOf(copied).map((one) =>
-    unread.has(one.id) ? { ...one, content: { ...(one.content as Piece), drafted_from_private: true } } : one,
-  );
+  // The copy names nobody who made it, so what is written about a place says it for itself.
+  const marks = byOthers ? { drafted_from_outside: true } : {};
+  const records = recordsOf(copied).map((one) => ({
+    ...one,
+    // A kind has no place for a mark, and would not open any more.
+    content: { ...(one.content as Piece), ...(unread.has(one.id) ? { drafted_from_private: true } : {}), ...(one.collection === "kind" ? {} : marks) },
+  }));
   const mapRecord = (map: StoryMap): NewRecord => ({
     id: map.id,
     collection: "map",
@@ -118,6 +126,7 @@ export async function placeMap(
       ...now,
       books: [...now.books, ...copied.books.map(({ book }) => book.id)],
       map: { ...now.map, on: true },
+      ...marks,
     };
     const chat: NewRecord = {
       id,

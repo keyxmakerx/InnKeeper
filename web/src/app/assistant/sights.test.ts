@@ -244,3 +244,27 @@ test("where others play, a place is described without what was played", async ()
     shared.mockRestore();
   }
 });
+
+test.each([
+  ["all of it is the person's own", {}, false],
+  ["another place is by somebody else", { creator: "Somebody" }, true],
+])("what is drafted for a place says who may have written what it comes from: %s", async (_, more, byOthers) => {
+  const ropewalk = place("Ropewalk");
+  const { names, store, story, data } = await inn(["Ropewalk", "Old Harbour"], [ropewalk, place("Mill", { summary: "It turns.", ...more })]);
+  // As if the person had written the whole story themselves.
+  for (const [id, { collection, parent, content }] of [...store.items] as [string, { collection: "lore"; parent: string | null; content: Piece }][]) {
+    if (content.creator === "InnKeeper") await store.saveAll([{ id, collection, parent, content: { ...content, creator: "" } }]);
+  }
+  expect((await names()).sort()).toEqual(["Old Harbour", "Ropewalk"]);
+  ai.moves = [describes("Old Harbour"), describes("Ropewalk"), "Done."];
+  await fill();
+  expect(talk.hasOnlyOwn).toBe(!byOthers);
+  const [draft, other] = answerOf(talk).drafts;
+  const marks = { drafted_from_private: true, drafted_from_outside: byOthers };
+  await talk.drafts.keepAll(draft!);
+  expect(held(store, draft!.id)).toMatchObject(marks);
+  // This one's text stays in the story, in its own version of the place.
+  await talk.drafts.keepAll(other!);
+  const own = (await data.list<{ now: { piece: Piece } }>("own", story.id)).flatMap((one) => (one.state === "open" ? [one.content.now.piece] : []));
+  expect(own).toMatchObject([{ name: "Ropewalk", ...marks }]);
+});

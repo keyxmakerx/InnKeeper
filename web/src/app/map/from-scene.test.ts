@@ -44,7 +44,7 @@ async function inn(lines = "add place: Stable north of The Lantern Inn\nadd rive
   await store.saveAll([...records, { id: persona.id, collection: "persona", parent: null, content: persona }]);
   if (lines) {
     const map = (await OffPageMap.open(data, { scene: scene.id }))!;
-    expect(map.propose(lines, "", false).problems).toEqual([]);
+    expect(map.propose(lines, "", false, false).problems).toEqual([]);
     expect(await map.keep()).toBe(true);
     map.close();
   }

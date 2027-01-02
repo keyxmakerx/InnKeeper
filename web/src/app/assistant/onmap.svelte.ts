@@ -32,8 +32,9 @@ export interface OpenMap {
    * and `isHere` whether it is on the map that is looked at. */
   written(): readonly { id: string; name: string; isHere: boolean }[];
   /** Draws a draft in place of the last one. `careful`: the AI read text by others, so
-   * the person ticks each change instead of keeping all. */
-  propose(lines: string, asked: string, careful: boolean): Proposed;
+   * the person ticks each change instead of keeping all. `byOthers`: some of what it read may
+   * be by somebody else, this map too, so what is kept of it marks the story or scene. */
+  propose(lines: string, asked: string, careful: boolean, byOthers: boolean): Proposed;
   /** Places on the maps of which the persona knows a name and nobody wrote more, those that
    * matter most first. None while the person can't change the map. */
   undescribed(): readonly { place: MapPlace; name: string }[];
