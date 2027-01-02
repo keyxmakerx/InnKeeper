@@ -1,8 +1,13 @@
 //! Whether people are talking, or something happens that wants to be told.
 
+use std::cell::LazyCell;
+use std::collections::BTreeSet;
+use std::iter;
+use std::sync::LazyLock;
+
 use crate::prompt::outside_quotes;
 use crate::story::{Audience, Clock, clocks};
-use crate::text::find_word;
+use crate::text::{Names, find_word};
 use crate::turns::name_words;
 use crate::{Card, Line, Present, Roleplay, Speaker, Wordiness};
 
@@ -489,13 +494,13 @@ pub(crate) fn closeness(scene: &Roleplay, voice: Audience) -> Closeness {
     let is_users = |line: &&Line| line.from == Speaker::User;
 
     let ears = Ears::of(scene);
-    let lasts = lasting(&story, &ears);
+    let lasts = |end: usize| lasts(&story, end, &ears);
     if let Some(at) = story.iter().rposition(is_users)
         && at + JUST_NOW >= story.len()
         && declines(&story[at].text, &ears)
     {
         let is_clear = stops(&story[at].text, &ears, &STOPS);
-        if is_marked(at + 1) || is_marked(story.len()) || lasts[at] {
+        if is_marked(at + 1) || is_marked(story.len()) || lasts(at) {
             return if is_clear {
                 Closeness::Stopped
             } else if refuses(&story[at].text, &ears) {
@@ -508,14 +513,14 @@ pub(crate) fn closeness(scene: &Roleplay, voice: Audience) -> Closeness {
             return Closeness::Stopped;
         }
     }
-    if !is_marked(story.len()) && !lasts[story.len()] {
+    if !is_marked(story.len()) && !lasts(story.len()) {
         return Closeness::None;
     }
     for at in (0..story.len()).rev().filter(|at| is_users(&story[*at])) {
         if declines(&story[at].text, &ears) {
             // "Don't eat that" long before is no answer to a kiss, but one right before it is.
             let is_near = is_marked(at + 1) || is_marked((at + JUST_NOW).min(story.len()));
-            if is_near || lasts[at] {
+            if is_near || lasts(at) {
                 return Closeness::None;
             }
         } else if has_marks(&story[at..=at]) {
@@ -525,41 +530,65 @@ pub(crate) fn closeness(scene: &Roleplay, voice: Audience) -> Closeness {
     Closeness::Tender
 }
 
-/// Before each message, and after the last one: whether the user has come close and it goes
-/// on. Only they begin it. Any no of theirs ends it, and so does somebody who comes in, a
-/// jump in time, and another place unless they go there together.
-fn lasting(story: &[&Line], ears: &Ears) -> Vec<bool> {
-    let clocks = clocks(story.iter().map(|line| line.stamp.as_ref()));
-    let mut lasts = vec![false];
-    let mut marked: Option<usize> = None;
-    let mut place = String::new();
-    for (at, line) in story.iter().enumerate() {
-        let before = at.checked_sub(1);
-        let comes_in = before.is_some_and(|before| has_come_in(line, story[before]));
-        let jumps = before.is_some_and(|before| has_jumped(clocks[before], clocks[at]));
-        let now = (line.stamp.as_ref())
-            .map(|stamp| stamp.place.expose().trim().to_lowercase())
-            .filter(|now| !now.is_empty());
-        let moves = now
-            .as_ref()
-            .is_some_and(|now| !place.is_empty() && *now != place);
-        place = now.unwrap_or(place);
-
-        marked = marked.filter(|last| {
-            let since = at - last;
-            !comes_in && !jumps && since < LASTS && !(moves && since >= JUST_NOW)
-        });
+/// Whether the user has come close and it still goes on right before the message at `end`.
+/// Only they begin it. Any no of theirs ends it, and so does somebody who comes in, a jump in
+/// time, and another place unless they go there together.
+///
+/// It reads back from there only as far as it must, because stories are long.
+fn lasts(story: &[&Line], end: usize, ears: &Ears) -> bool {
+    let is_word_of_it = |line: &&Line| has_marks(&[line]) || may_be_near(&[line]);
+    if !(story[end.saturating_sub(LASTS)..end].iter()).any(is_word_of_it) {
+        return false;
+    }
+    let clocks = LazyCell::new(|| clocks(story.iter().map(|line| line.stamp.as_ref())));
+    // The next word of it, and the last change of place before that.
+    let mut next = end.saturating_sub(1);
+    let mut moved: Option<usize> = None;
+    for at in (0..end).rev() {
+        if next - at >= LASTS {
+            return false;
+        }
+        let line = story[at];
         let is_users = line.from == Speaker::User;
         if is_users && declines(&line.text, ears) {
-            marked = None;
-        } else if has_marks(&[line]) && (is_users || marked.is_some())
-            || marked.is_some() && may_be_near(&[line])
-        {
-            marked = Some(at);
+            return false;
         }
-        lasts.push(marked.is_some_and(|last| at - last < LASTS));
+        let is_word = has_marks(&[line]);
+        if is_word || may_be_near(&[line]) {
+            if moved.is_some_and(|moved| moved - at >= JUST_NOW) {
+                return false;
+            }
+            if is_word && is_users {
+                return true;
+            }
+            (next, moved) = (at, None);
+        }
+        let Some(before) = at.checked_sub(1) else {
+            return false;
+        };
+        if has_come_in(line, story[before])
+            || line.stamp.is_some() && has_jumped(clocks[before], clocks[at])
+        {
+            return false;
+        }
+        if moved.is_none() && has_moved(&story[..=at]) {
+            moved = Some(at);
+        }
     }
-    lasts
+    false
+}
+
+/// Whether the newest message names another place than the last one that named any.
+fn has_moved(story: &[&Line]) -> bool {
+    let place = |line: &&Line| {
+        let place = line.stamp.as_ref()?.place.expose().trim().to_lowercase();
+        (!place.is_empty()).then_some(place)
+    };
+    let Some((newest, before)) = story.split_last() else {
+        return false;
+    };
+    let now = place(newest);
+    now.is_some() && (before.iter().rev().find_map(place)).is_some_and(|then| Some(then) != now)
 }
 
 /// Another day, or from the morning to the evening. An evening that becomes a night is none.
@@ -628,24 +657,38 @@ fn plain(text: &str) -> String {
     text.to_lowercase().replace('\u{2019}', "'")
 }
 
+/// Every word of [`TENDER`], [`PERHAPS_TENDER`] and [`NEAR`], with the number of its row:
+/// 0 is `TENDER`, then the others in this order. Stories are long, so all are found at once.
+static ROWS: LazyLock<(Names, Vec<usize>)> = LazyLock::new(|| {
+    let rows = || {
+        let others = PERHAPS_TENDER.iter().chain(&NEAR).copied();
+        iter::once(&TENDER[..]).chain(others).enumerate()
+    };
+    let words = rows().flat_map(|(_, row)| row.iter().copied());
+    let numbers = rows().flat_map(|(number, row)| row.iter().map(move |_| number));
+    (Names::new(words), numbers.collect())
+});
+
+fn rows_in(texts: &[String]) -> BTreeSet<usize> {
+    let (words, rows) = &*ROWS;
+    let found = texts.iter().flat_map(|text| words.find(text));
+    found.map(|at| rows[at]).collect()
+}
+
 fn has_marks(lines: &[&Line]) -> bool {
     let lines: Vec<String> = lines.iter().map(|line| plain(&line.text)).collect();
-    let says = |word: &str| lines.iter().any(|text| find_word(text, word).is_some());
     let begins_so = |word: &str| TENDER_BEGINNINGS.iter().any(|one| word.starts_with(one));
     let mut words = (lines.iter()).flat_map(|text| text.split(|c: char| !c.is_alphabetic()));
-    words.any(begins_so)
-        || TENDER.iter().any(|word| says(word))
-        || (PERHAPS_TENDER.iter())
-            .filter(|row| row.iter().any(|word| says(word)))
-            .count()
-            > 1
+    if words.any(begins_so) {
+        return true;
+    }
+    let rows = rows_in(&lines);
+    rows.contains(&0) || rows.range(1..=PERHAPS_TENDER.len()).count() > 1
 }
 
 fn may_be_near(lines: &[&Line]) -> bool {
     let lines: Vec<String> = lines.iter().map(|line| plain(&line.text)).collect();
-    let says = |word: &&str| lines.iter().any(|text| find_word(text, word).is_some());
-    let rows = PERHAPS_TENDER.iter().chain(&NEAR);
-    rows.filter(|row| row.iter().any(says)).count() > 1
+    rows_in(&lines).range(1..).count() > 1
 }
 
 /// What stands between two marks, without apostrophes. "Not here" is left out where the
