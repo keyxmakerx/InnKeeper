@@ -47,6 +47,7 @@ import { LINE } from "./whole";
 import { type OutfitWish, saveOutfit, takeOutfit, type Worn } from "./worn";
 import { labelsFor, meantBy, wantsMap } from "./formap";
 import { isOnMap, pageOf, Sights } from "./sights.svelte";
+import { isForNarrator } from "./tied";
 import { MapCard, OTHERS_PLAY } from "./mapcard.svelte";
 import { agesOf } from "./played";
 
@@ -879,6 +880,7 @@ export class Talk {
       content: `[${where}${kept && `, ${kept}`}${about}${map}${this.onlyAsks() ? WRITE_NOW : ""}]\n${written && `[${written}]\n`}${pages.map((one) => `[${one}]\n`).join("")}${words}${how()}`,
     };
     const answered = await this.answerTo([...this.messages, asked], choice, desk, signal);
+    if (desk.leftOut && (!this.problem || this.problem === NO_CARD)) this.problem = desk.leftOut;
     // Only what was said stays. Each later request would carry the rest again, and small
     // models would do again what stood under it. `kept` says what became of the drafts.
     const answer = spoken(answered.slice(this.messages.length + 1)).filter(({ role }) => role === "assistant").map(({ content }) => content);
@@ -1601,7 +1603,7 @@ function finishWith(gaps: readonly Gap[], isAgain: boolean, asked: string, writt
   const bare = gaps.filter(({ what }) => what === "outfit");
   const outfit = bare.length && `An outfit was asked for, and nobody has one under outfits yet. Whom it was meant for: ${bare.map(({ name, title }) => `${title}, ref ${name}`).join("; ")}. Draft only outfits with the ref of whoever fits.`;
   const apart = gaps.filter(({ what }) => what === "ties");
-  const tied = apart.length && `Nobody says yet who the others are to them: ${apart.map(({ name, title }) => `${title}, ref ${name}`).join("; ")}. Draft only ties, with back, and one between two of them is enough. If they do not know each other, draft nothing for it.`;
+  const tied = apart.length && `Nobody says yet who the others are to them: ${apart.map(({ name, title }) => `${title}, ref ${name}`).join("; ")}. Draft only ties, with back, and one between two of them is enough. If they do not know each other, draft nothing for it.${isForNarrator(asked) ? " They want that only the narrator knows something. If that is who one of them is to another, this one tie gets knows narrator, and no other." : ""}`;
   const how = isAgain && (people.length || scenes.length) ? ' Call the draft tool with kind "character" for the first of them now, and then for the next.' : "";
   return `[The person asked: “${inBrackets([...asked].slice(0, MOST_ASKED).join(""))}”${written && `\n${written}`}\n${[who, name, cast, more, happens, stranger, outfit, tied, age].filter(Boolean).join(" ")} Make up the rest and ask nothing.${how}]`;
 }

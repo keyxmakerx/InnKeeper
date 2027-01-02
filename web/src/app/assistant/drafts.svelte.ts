@@ -8,6 +8,7 @@ import type { Piece } from "../../protocol/Piece";
 import type { Reader } from "../../protocol/Reader";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Scene } from "../../protocol/Scene";
+import type { Section } from "../../protocol/Section";
 import type { Shows } from "../../protocol/Shows";
 import { standFor } from "../characters/homes";
 import { numberedFace } from "../characters/faces";
@@ -562,18 +563,8 @@ export class Drafts {
         problems.push("A section needs a short title.");
         continue;
       }
-      // Never a word about a section that no AI may read, not even that it is there.
-      const open = "sections" in now ? now.sections.filter(({ reader }) => reader !== "nobody") : [];
-      const same = open.filter((one) => isSame(one.title, title));
-      // A title that only resembles it does not lead to more readers.
-      const known = same.length
-        ? same
-        : open.filter((one) => isSameTitle(one.title, title) && !meantFor(reader, one.reader));
+      const { known, readBy } = sectionFor({ collection: draft.collection, kind: draft.kind, fields }, now, title, reader);
       const [there] = known;
-      // The person took one of this title from every AI, or it was drafted for fewer before.
-      const isClosed =
-        ("sections" in now && now.sections.some((one) => one.reader === "nobody" && isSameTitle(one.title, title))) ||
-        fields.some((one) => one.what === "section" && one.reader !== "everyone" && isSameTitle(one.title, title));
       if (known.length > 1) problems.push(`More than one section is called “${title}”.`);
       else if (there?.locked) problems.push(`“${title}” is locked, so it stays as it is.`);
       else {
@@ -585,7 +576,7 @@ export class Drafts {
           what: "section",
           title: there?.title ?? title,
           text: text.trim(),
-          reader: there?.reader ?? readerFor(draft.collection, reader ?? (isClosed ? undefined : usualReader(draft.kind, title))),
+          reader: readBy,
           ...(there ? { target: there.id } : {}),
           ...(theirs ? { own: true } : {}),
           ...(meant ? { meant } : {}),
@@ -1532,6 +1523,23 @@ const newBook = (): Book => ({
  * Situation, and its people have to know that. */
 const usualReader = (kind: NewKind | undefined, title: string): Reader | undefined =>
   kind && usualSections(kind).find((one) => isSameTitle(one.title, title))?.reader;
+
+/** Which sections of a page a title means, and who reads what is drafted there. */
+export function sectionFor({ collection, kind, fields }: Pick<Draft, "collection" | "kind" | "fields">, now: Content, title: string, reader: string | undefined): { known: Section[]; readBy: Reader } {
+  // Never a word about a section that no AI may read, not even that it is there.
+  const open = "sections" in now ? now.sections.filter(({ reader }) => reader !== "nobody") : [];
+  const same = open.filter((one) => isSame(one.title, title));
+  // A title that only resembles it does not lead to more readers.
+  const known = same.length
+    ? same
+    : open.filter((one) => isSameTitle(one.title, title) && !meantFor(reader, one.reader));
+  const [there] = known;
+  // The person took one of this title from every AI, or it was drafted for fewer before.
+  const isClosed =
+    ("sections" in now && now.sections.some((one) => one.reader === "nobody" && isSameTitle(one.title, title))) ||
+    fields.some((one) => one.what === "section" && one.reader !== "everyone" && isSameTitle(one.title, title));
+  return { known, readBy: there?.reader ?? readerFor(collection, reader ?? (isClosed ? undefined : usualReader(kind, title))) };
+}
 
 /** Never for no AI, and if in doubt the narrowest. */
 export function readerFor(collection: ThingKind, wanted: string | undefined): Reader {
