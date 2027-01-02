@@ -89,4 +89,11 @@ function over(own: CloseChoices, above: CloseChoices): CloseChoices {
   return { ...NO_CHOICES, ...above, ...Object.fromEntries(chosen) };
 }
 
+/** What the buttons for Keeper write, here so that Keeper knows them for a wish. */
+export const askKeeperTo = {
+  nsfw: "Work on my NSFW menu with me. ",
+  edge: "Work on my Edge menu with me. ",
+  story: "In this story, when it gets close: ",
+} as const;
+
 export const levelName = { nsfw: "NSFW", edge: "Edge" } as const;

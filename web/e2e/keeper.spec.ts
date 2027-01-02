@@ -1841,6 +1841,17 @@ for (const size of ["computer", "phone"] as const) {
   });
 }
 
+test("a bare press on the page of a menu is enough to work on it with Keeper", async ({ page }) => {
+  await enter(page);
+  await page.goto("/#/settings/nsfw");
+  ai.moves = [{ close_menu: { of: "nsfw" } }, "Nothing is set there yet. What should change?"];
+  await button(page, "Work on it with Keeper").click();
+  await panel(page).getByRole("button", { name: "Ask", exact: true }).click();
+  await button(page, "Let it read").click();
+  await expect(panel(page)).toContainText("What should change?");
+  expect(JSON.stringify(ai.asked.at(-1)!.messages.at(-1))).toContain("choices");
+});
+
 test("where the old word still stands after a change, the card says so, and one press asks for the rest", async ({ page }) => {
   await enter(page);
   await page.locator("button[data-row]").filter({ hasText: "Marta Quill" }).first().click();

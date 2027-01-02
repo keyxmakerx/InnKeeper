@@ -11,6 +11,7 @@ import { ASKS_NO_CLOSE, asksClose, goesOnClose, hintOf, isStillClose, isTheirThe
 import { watchKept } from "./kept";
 import { PretendAi } from "./pretendAi";
 import { Talk } from "./talk.svelte";
+import { askKeeperTo } from "../close/choices";
 import { answerOf, modelsOf, person, Store } from "./testing";
 
 loadVault();
@@ -48,9 +49,9 @@ afterEach(() => {
 });
 
 /** Says yes or no to each question, and gives how many there were. */
-async function says(words: string, yes = true): Promise<number> {
+async function says(words: string, yes = true, given = ""): Promise<number> {
   let count = 0;
-  const sending = talk.send(words);
+  const sending = talk.send(words, undefined, false, given);
   const timer = setInterval(() => {
     if (!talk.question) return;
     count++;
@@ -104,6 +105,31 @@ test("only the person's own words about such scenes ask for it", () => {
   expect(picksClose(before, "Edge").levels).toEqual(["edge"]);
   expect(picksClose(before, "Only this story").story).toBe(true);
   expect(picksClose(ASKS_NO_CLOSE, "Edge").any).toBe(false);
+});
+
+test("a button of the pages is enough, with nothing or a new line behind it", async () => {
+  for (const [given, of] of [[askKeeperTo.nsfw, "nsfw"], [askKeeperTo.edge, "edge"]] as const)
+    for (const more of ["", "\nslower, please"]) {
+      talk.startOver();
+      ai.moves = [call({ of }), "This."];
+      await says(`${given}${more}`.trim(), true, given);
+      expect(offered(), given + more).toBe(true);
+      expect(JSON.stringify(ai.results.at(-1))).toContain("choices");
+    }
+  const { id } = story();
+  talk.startOver();
+  ai.moves = [call({ of: "story" }), "This."];
+  await says(askKeeperTo.story.trim(), true, askKeeperTo.story);
+  expect(JSON.stringify(ai.results.at(-1))).toContain("choices");
+  expect(talk.said.length).toBeGreaterThan(0);
+  expect((await storyNow(id)).close).toBeFalsy();
+
+  // Any other line that a page gives is no wish of theirs.
+  talk.startOver();
+  ai.moves = ["Hm."];
+  const given = "A tale about my NSFW menu, when it gets close";
+  await says(`Who is in this?\n${given}`, true, given);
+  expect(offered()).toBe(false);
 });
 
 test("longer words go on with the menu too, until they speak of something else", async () => {

@@ -18,7 +18,7 @@
   import type { Inside } from "../shell/screens";
   import { askBeforeLeaving } from "../shell/unsent.svelte";
   import Ask from "./Ask.svelte";
-  import { choicesAt, type ClosingLevel, inWords, levelName, questions, type Question } from "./choices";
+  import { askKeeperTo, choicesAt, type ClosingLevel, inWords, levelName, questions, type Question } from "./choices";
   import { CLOSE_LIMITS, OwnClose } from "./close.svelte";
   import DoesNotOpen from "./DoesNotOpen.svelte";
   import Fields from "./Fields.svelte";
@@ -83,7 +83,7 @@
       </p>
       {#if !own.problem}
         <div class="keeper">
-          <Button icon="quill" onclick={() => askKeeper({ words: `Work on my ${name} menu with me. ` })}>Work on it with {NAME}</Button>
+          <Button icon="quill" onclick={() => askKeeper({ words: askKeeperTo[level] })}>Work on it with {NAME}</Button>
         </div>
       {/if}
     </header>

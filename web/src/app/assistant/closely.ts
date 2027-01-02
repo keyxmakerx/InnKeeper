@@ -1,4 +1,4 @@
-import { chosen, type Question, questions } from "../close/choices";
+import { askKeeperTo, chosen, type Question, questions } from "../close/choices";
 import { CLOSE_LIMITS, closeOf, NO_CHOICES, readClose, saveClose, withClose } from "../close/close.svelte";
 import type { CloseChoices } from "../../protocol/CloseChoices";
 import type { CloseField } from "../../protocol/CloseField";
@@ -200,6 +200,10 @@ function levelsIn(words: string): CloseLevel[] {
   const named = CLOSE_LEVELS.filter((one) => NAMED[one].test(words));
   return !named.length && BOTH.test(words) ? [...CLOSE_LEVELS] : named;
 }
+const BUTTONS: ReadonlySet<string> = new Set(Object.values(askKeeperTo).map((one) => one.trim()));
+/** What the person wrote, and what they pressed on the pages of the menus. No other line that a
+ * page gave along counts as a wish of theirs. */
+export const withButtons = (words: string, own: string): string => [...words.split("\n").filter((line) => BUTTONS.has(line.trim())), own].join("\n");
 /** Of something new, “a slow scene” says nothing about a menu. */
 export function asksClose(words: string, isNew: boolean): AsksClose {
   const levels = levelsIn(words);

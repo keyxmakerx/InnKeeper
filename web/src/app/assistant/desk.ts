@@ -47,7 +47,7 @@ import { NARRATOR } from "../aloud/script";
 import { GROWN, isStated, isWrittenYoung, soundsYoung, textsOf, youngElsewhere } from "./ages";
 import type { Voicings } from "./voicing.svelte";
 import { givenAway, givenAwayBy, leftOver, isForAll, isSameTitle, sayYou, tellSecrets, tidy, usualSections } from "./tidy";
-import { asksClose, type AsksClose, ASKS_NO_CLOSE, type Choice, CHOICE_NAMES, choicesOf, type CloseAs, CLOSE_LEVELS, closeAs, type CloseLevel, closeStanding, goesOnClose, isStillClose, isTheirTheme, picksClose, saysFirstMove, saysWhoLeads, tellsOfYoung, USES, WHENS, wantsAsking, withClosePart } from "./closely";
+import { asksClose, type AsksClose, ASKS_NO_CLOSE, type Choice, CHOICE_NAMES, choicesOf, type CloseAs, CLOSE_LEVELS, closeAs, type CloseLevel, closeStanding, goesOnClose, isStillClose, isTheirTheme, picksClose, saysFirstMove, saysWhoLeads, tellsOfYoung, USES, WHENS, wantsAsking, withButtons, withClosePart } from "./closely";
 import { questions } from "../close/choices";
 import { CLOSE_LIMITS, closeOf } from "../close/close.svelte";
 import { ASKS_NOTHING, asksFor, type AsksFor, goesOn, picks, LEVEL_NAMES, LEVELS, LONGEST_NOTE } from "./ownwords";
@@ -1061,7 +1061,7 @@ export class Desk {
     this.wish = isNewWish ? own : this.clears ? `${this.wish}\n${own}` : "";
     const asks = asksFor(own, isNew);
     this.asksOf = asks.any ? asks : words.length <= SHORT_ANSWER ? goesOn(this.asksOf, own) : ASKS_NOTHING;
-    const close = asksClose(own, isNew);
+    const close = asksClose(withButtons(words, own), isNew);
     this.hasDraftedClose = false;
     this.asksClose = close.any ? close : words.length <= SHORT_ANSWER || isStillClose(this.asksClose, own, isNew) ? goesOnClose(this.asksClose, own) : ASKS_NO_CLOSE;
     // The card belongs to what they wrote before.
