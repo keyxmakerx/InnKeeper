@@ -18,7 +18,7 @@ import { explain as explainLibrary } from "../library/words";
 import { address, type Screen } from "../shell/address";
 import { describe } from "../together/services";
 import { ASKED } from "../together/words";
-import type { Field } from "./apply";
+import { type Field, NotApplied } from "./apply";
 import { ALL_THERE, Desk, type Found, type Gap, type Link, type Question } from "./desk";
 import { type Draft, Drafts, isThrownAway, wordsFor } from "./drafts.svelte";
 import { type Topic, topicsFor } from "./help";
@@ -44,6 +44,7 @@ import type { Waiting } from "./waiting";
 import { isEmptied } from "./ownwords";
 import { asksToMake, drawsWhole, inBrackets, isNobody, isPlainYes, offersToClear, saysDraft, wantsCleared, wantsNew, wantsTelling, withoutLines } from "./words";
 import { LINE } from "./whole";
+import { type OutfitWish, saveOutfit, takeOutfit, type Worn } from "./worn";
 import { labelsFor, meantBy, wantsMap } from "./formap";
 import { isOnMap, pageOf, Sights } from "./sights.svelte";
 import { MapCard, OTHERS_PLAY } from "./mapcard.svelte";
@@ -175,6 +176,8 @@ export class Talk {
   /** How often something was saved, here or elsewhere. Whoever shows what stands in the
    * records looks again. */
   changes = $state(0);
+  /** The same for messages, which hold what the Ledger says. */
+  tellings = $state(0);
   /** Why the last answer did not come, in words. */
   problem = $state("");
   /** The answer broke off, and what was finished by then is here. */
@@ -368,6 +371,7 @@ export class Talk {
       if (data.problem === "closed") return this.close();
       // The messages of a story say nothing about who is in it.
       if (changes.some(({ collection }) => collection !== "message")) this.changes++;
+      else this.tellings++;
       const look = Promise.all([
         this.lookAt(changes.map(({ id }) => id)),
         changes.some(({ collection }) => collection === "settings") ? this.lookAtLevels(changes.map(({ id }) => id)) : undefined,
@@ -683,6 +687,28 @@ export class Talk {
   async lacking(screen = this.options.screen()): Promise<Missing[]> {
     await this.drafts.settled();
     return this.closed ? [] : this.desk.lacking(screen);
+  }
+  /** Who wears something in the open story that is no outfit yet. No AI is asked for that either. */
+  async outfitless(screen = this.options.screen()): Promise<Worn[]> {
+    await this.drafts.settled();
+    return this.closed ? [] : this.desk.outfitless(screen);
+  }
+  /** The person pressed “Save”. Gives why it was not saved. */
+  async saveOutfit(worn: Worn, wish: OutfitWish): Promise<string> {
+    await this.things.ready();
+    const story = this.things.get(worn.story.id);
+    if (story?.collection !== "chat") return wordsFor(new NotApplied("gone"));
+    // The outfit can be named after a place. This says no if others wrote anything in the story.
+    const isOwn = await this.things.hasOwnMap(story.id).catch(() => false);
+    return saveOutfit(this.options.data, worn, wish, !isOwn).then(() => "", wordsFor);
+  }
+  undoOutfit(worn: Worn, wish: OutfitWish): Promise<string> {
+    return takeOutfit(this.options.data, worn, wish).then(() => "", wordsFor);
+  }
+  /** They do not want to be asked about these clothes in this story, or after all they do. */
+  async leaveClothes(ids: readonly string[], story: string, isLeft: boolean): Promise<readonly string[] | undefined> {
+    const changed = await this.markEmpty(ids.map((id) => ({ id, parts: ["clothes"] })), story, isLeft);
+    return changed?.map(({ id }) => id);
   }
   /** The map of what is open, for the places on it. */
   readonly sights: Sights;

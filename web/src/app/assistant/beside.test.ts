@@ -250,6 +250,7 @@ test("somebody new is dressed in the same answer, and nobody is asked for it", a
 test("what somebody new wears is made to fit", () => {
   expect(dressedIn("grey cloak, boots (wet)")).toBe("grey cloak, boots (wet)");
   expect(dressedIn("Flour-dusted apron over a grey wool shirt with rolled sleeves, a scarf tied over her long dark hair, no hat, boots, boots")).toBe("Flour-dusted apron, grey wool shirt, scarf, boots");
+  expect(dressedIn("a heavy ring of kitchen keys at her belt, a long coat of the finest black lamb's wool")).toBe("heavy ring of kitchen keys, long coat");
   expect(["none", "Nothing yet", ""].map(dressedIn)).toEqual(["", "", ""]);
   expect(dressedIn(Array.from({ length: 20 }, (_, at) => `ring ${at}`).join(", ")).split(", ")).toHaveLength(12);
 });

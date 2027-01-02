@@ -100,7 +100,7 @@ const FIELDS: Record<string, string> = {
   kind: "Kind",
   for_story: "Made for a story",
   left_empty: "Parts that stay empty",
-  clothes_left: "Whose clothes stay unnoted",
+  clothes_left: "Whose clothes aren’t asked about",
   plain_left: "Places that stay without a description",
   limits: "What must not happen",
   wishes: "Secret wishes",

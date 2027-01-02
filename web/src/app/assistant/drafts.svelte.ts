@@ -1476,6 +1476,8 @@ const REASONS: Record<string, string> = {
   not_a_number: "The age has to be a number.",
   does_not_fit: "That does not fit here.",
   not_as_outfit: "Put a comma between the pieces. There is room for 12, each with a name of up to 30 letters and only once, and for 30 outfits.",
+  outfit_without_name: "Give the outfit a name first.",
+  has_outfit: "They have an outfit with that name by now. Give this one another.",
   not_as_starts: "A page has room for 12 lines of up to 120 letters. For clothes put a comma between the pieces: up to 12, each only once, with names of up to 30 letters.",
   not_as_says: "Say “Few words”, “Usual” or “A lot”.",
   not_as_speaks_up: "That goes from 0% to 100%.",

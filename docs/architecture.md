@@ -2371,6 +2371,15 @@ same assistant with the open card in view.
     change nothing about it. "Fill in" takes along the Ledger and the end of the newest
     messages, without what is covered, and only clothes of those people get onto the card.
     "Leave empty" stands in the story there, as `clothes_left`, and leaves with nothing;
+  - below that it offers to save what somebody wears as an outfit, while they have none
+    (`assistant/worn.ts`, `OutfitLine.svelte`). No model has a part in it. Only what is worn
+    now counts, without secrets and without what the persona can't see, and a story with
+    others gets no offer. The person changes name and clothes before it is saved, and says
+    whether it is for this story alone or goes onto the original. Either way it gets
+    `drafted_from_outside` if others may have written something in the story or on its map.
+    It gets no `drafted_from_private`, because outfits leave with nothing. The same goes for
+    an outfit that is saved in the Ledger itself (`Story.saveOutfit`).
+    "Not now" is `clothes_left` too;
   - the same line names places that are only a name on the map of the open scene or story
     (`MapPage.undescribed`): only what the persona sees there, where somebody is first and then
     what was named last. A spoiler is never named, a page with any text for anybody counts as

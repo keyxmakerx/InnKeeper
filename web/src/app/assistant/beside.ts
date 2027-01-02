@@ -47,7 +47,7 @@ const isLine = (line: StartLine["line"], title: string) => {
 };
 
 /** “Grey cloak, boots (open), knife (up the sleeve, secret)”. */
-function clothesText(all: readonly { name: string; state: string; secret?: boolean }[]): string {
+export function clothesText(all: readonly { name: string; state: string; secret?: boolean }[]): string {
   return all
     .map(({ name: called, state: how, secret }) => {
       // They have a meaning in this text.
@@ -82,9 +82,11 @@ export function dressedIn(text: string): string {
   const fitting = text.split(/[,;\n](?![^()]*\))/u).map(oneLine).flatMap((part) => {
     const isLong = [...part].length > longestName && !part.includes("(");
     // “A scarf tied over her hair”, and then “an apron over a shirt”.
-    const all = isLong ? part.replace(/ (?:with|that|which|tied|from|of|in|at|on) .*$/i, "").split(/ (?:over|under|and|beneath) /i) : [part];
+    const all = isLong ? part.replace(/ (?:with|that|which|tied|from|in|at|on) .*$/i, "").split(/ (?:over|under|and|beneath) /i) : [part];
     return all.flatMap((one) => {
-      const name = one.replace(/^(?:and|an?|the|his|her|their) /i, "");
+      const whole = one.replace(/^(?:and|an?|the|his|her|their) /i, "");
+      // “Heavy ring of kitchen keys” says more than “heavy ring”, if there is room for it.
+      const name = [...whole].length > longestName && !whole.includes("(") ? whole.replace(/ of .*$/i, "") : whole;
       // “No hat” is nothing to wear.
       return /^no /i.test(name) ? [] : (clothesIn(name) ?? []);
     });

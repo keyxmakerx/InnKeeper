@@ -749,7 +749,7 @@ for (const size of ["computer", "phone"] as const) {
     await scene.getByRole("link", { name: "Open it" }).click();
     if (size === "phone") await button(page, "Ask Keeper").click();
     ai.moves = [{ ages: {} }, { ages: { give: [{ who: "Wren Ash", age: 34 }, { who: "Tolly Marsh", age: 61 }] } }, "Two guesses."];
-    await panel(page).getByRole("button", { name: "Fill in the missing ages" }).click();
+    await panel(page).getByRole("button", { name: "Fill in the missing ages of Wren Ash and Tolly Marsh" }).click();
     const card = panel(page).getByRole("region", { name: "Draft: Ages in The Quay" });
     await expect(card.getByText("Nothing says how old they are, this is a guess")).toHaveCount(2);
     await expect(card.getByRole("button", { name: /^Keep (all|the rest)/ })).toHaveCount(0);
@@ -757,7 +757,7 @@ for (const size of ["computer", "phone"] as const) {
     if (process.env.PICTURES) await panel(page).screenshot({ path: `${process.env.PICTURES}/ages-${size}.png` });
     await card.getByRole("button", { name: "Keep Age of Wren Ash" }).click();
     await card.getByRole("button", { name: "Keep Age of Tolly Marsh" }).click();
-    await expect(panel(page).getByRole("button", { name: "Fill in the missing ages" })).toHaveCount(0);
+    await expect(panel(page).getByRole("button", { name: /^Fill in the missing age/ })).toHaveCount(0);
   });
 }
 
@@ -1553,6 +1553,7 @@ test("on the page of a story a change stays in that story, and it leads to what 
 
 for (const size of ["computer", "phone"] as const) {
   test(`in the middle of a story it changes the Ledger and what is remembered, on a ${size}`, async ({ page }) => {
+    test.slow();
     await page.setViewportSize(sizes[size]);
     await enter(page);
     await page.goto(page.url().replace(/\/write$/, ""));
@@ -1595,6 +1596,17 @@ for (const size of ["computer", "phone"] as const) {
     await panel(page).getByRole("button", { name: "Start over" }).click();
     const line = panel(page).getByRole("group", { name: "What is still empty" });
     await expect(line).toContainText("Robin, Osric Vane, and Pim Hallow have no clothes in the Ledger yet.");
+    await expect(panel(page).getByRole("button", { name: "Fill in the missing age of Robin" })).toBeVisible();
+    // It starts below the edge, and the window says that there is more.
+    if (size === "phone") {
+      const more = panel(page).getByRole("button", { name: "More below" });
+      await expect(more).toBeVisible();
+      await expectAccessible(page);
+      if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/more-below-${size}.png` });
+      await more.click();
+      await expect(more).toBeHidden();
+      await expect(line.getByRole("button", { name: "Fill in" })).toBeInViewport();
+    }
     await expectAccessible(page);
     await line.scrollIntoViewIfNeeded();
     if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/clothes-line-${size}.png` });
@@ -1606,6 +1618,31 @@ for (const size of ["computer", "phone"] as const) {
     await expect(draft).toContainText("wet with snow");
     await expect(draft).not.toContainText("Not asked for");
     if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/clothes-card-${size}.png` });
+    expect(ai.asked.length - before).toBe(1);
+
+    // What they wear can be saved as an outfit, and no AI has a part in it.
+    await draft.getByRole("button", { name: "Keep all" }).click();
+    await expect(draft.getByRole("button", { name: /^Keep / })).toHaveCount(0);
+    const clothes = panel(page).getByRole("group", { name: "Clothes that are no outfit yet" });
+    await expect(clothes).toContainText("What Robin, Marta Quill, and Osric Vane wear here is not saved as an outfit yet.");
+    await settled(page);
+    await expectAccessible(page);
+    await clothes.scrollIntoViewIfNeeded();
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/outfit-line-${size}.png` });
+    await clothes.getByRole("button", { name: /^Save as/ }).click();
+    const outfit = panel(page).getByRole("group", { name: "Outfit of Osric Vane", exact: true });
+    await expect(outfit.getByLabel("Clothes")).toHaveValue("fur coat (wet with snow)");
+    await expect(outfit.getByRole("radio", { name: "This story" })).toBeChecked();
+    await outfit.getByLabel("Name", { exact: true }).fill("Winter");
+    await outfit.getByLabel("Clothes").fill("fur coat, tall boots");
+    await settled(page);
+    await expectAccessible(page);
+    await outfit.scrollIntoViewIfNeeded();
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/outfit-form-${size}.png` });
+    await outfit.getByRole("radio", { name: "Every story" }).check();
+    await expect(outfit).toContainText("Goes onto the page of Osric Vane in your collection.");
+    await outfit.getByRole("button", { name: "Save" }).click();
+    await expect(outfit).toContainText("Saved as “Winter”, for every story.");
     expect(ai.asked.length - before).toBe(1);
     await button(page, "Close Keeper").click();
 
