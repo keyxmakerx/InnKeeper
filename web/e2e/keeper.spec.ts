@@ -528,7 +528,8 @@ for (const size of ["computer", "phone"] as const) {
     await expect(card).toContainText("Kept");
 
     const change = (ref: string) => ({ draft: { ref, sections: [{ title: "Personality", text: "Cheerful, and first to start a song." }] } });
-    ai.moves = [change("draft-1")];
+    // It gets the text as it stands first, and then writes it again.
+    ai.moves = [change("draft-1"), change("draft-1")];
     await ask(page, "Make her cheerful");
     const again = card.last();
     // What they picked on this card stays.
@@ -1721,7 +1722,9 @@ test("where the old word still stands after a change, the card says so, and one 
   await expect(line).toHaveValue("An otter who keeps the inn.");
   await expect(draft).not.toContainText("Nothing changes");
 
-  ai.moves = [{ draft: { ref: "draft-1", sections: [{ title: "Tail", text: "A short badger tail." }] } }, "She is a badger now."];
+  // The first time it gets the text as it stands, and only the second one is drafted.
+  const badger = { draft: { ref: "draft-1", sections: [{ title: "Tail", text: "A short badger tail." }] } };
+  ai.moves = [badger, badger, "She is a badger now."];
   await ask(page, "Make her a badger");
   await expect(draft).toContainText("“otter” still stands in the line. An AI in the story reads that too.");
   await expect(draft).not.toContainText("“lantern”");

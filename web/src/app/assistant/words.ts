@@ -56,9 +56,11 @@ const EXCEPT = /\b(?:except(?:ing)?(?: for)?|excluding|apart from|aside from|oth
 /** What the person wants to keep, in their own words: “everything except Vera”. */
 export const exceptIn = (words: string): string => [...words.matchAll(EXCEPT)].map(([, rest]) => rest).join("\n");
 const TAKES_BACK = /\b(?:no|nope|not|don['’]?t|never ?mind|stop|wait|hold on|keep|leave|instead|forget it|cancel|undo|changed my mind)\b/iu;
+/** “No, keep them”. */
+export const takesBack = (words: string): boolean => TAKES_BACK.test(words);
 const ALL_OF_IT = /\b(?:all|every(?:thing|one|body)|them|both|those|these|it)\b/iu;
 /** “Yes” or “everything I built”, after the person typed that they want something deleted. */
-export const goesOnClearing = (words: string): boolean => !TAKES_BACK.test(words) && (YES.test(words) || ALL_OF_IT.test(words));
+export const goesOnClearing = (words: string): boolean => !takesBack(words) && (YES.test(words) || ALL_OF_IT.test(words));
 /** “Shall I delete them?” */
 export const offersToClear = (text: string): boolean => (text.match(/[^.!?\n]+\?/gu) ?? []).some(wantsCleared);
 const YES = /^\P{L}*(?:yes|yeah|yep|yup|sure|ok|okay|please|go ahead|go on|do it|do that|do so|of course|all of them|both of them)\b/iu;
@@ -98,6 +100,10 @@ const TELLS = /^\W*(?:(?:ok(?:ay)?|hey|hi|so|now|and|please|just|keeper|can you|
 const MAKES = /\b(?:make|write|draft|create|build|invent|add|change|edit|update|fix|rewrite|give|turn|put|flesh|fill|new)\b/iu;
 export const wantsTelling = (words: string): boolean => TELLS.test(words) && !MAKES.test(words.replace(NOT, " "));
 
+/** “Can you add voices?” is a wish, though it ends like a question. */
+const ASKS_TO = /\b(?:can|could|would|will) (?:you|keeper)\b[^.!?;\n]*/giu;
+export const asksToMake = (words: string): boolean => (words.match(ASKS_TO) ?? []).some((one) => MAKES.test(one));
+
 /** Means what happens in a story of theirs. */
 const STORY = /\b(?:stor(?:y|ies)|rp|role-?plays?|chats?|messages?|so far|happen(?:s|ed|ing)?|last (?:night|time|scene|message)|(?:we|i|they) (?:just )?(?:met|saw|did|found|left|went|were|was|talked|said))\b/iu;
 export const meansStory = (words: string): boolean => STORY.test(words.replace(NOT, " "));
@@ -135,7 +141,7 @@ export function howMany(words: string): number {
 
 /** What an AI writes that means to show a draft, and may have shown none. Only its own words. */
 const SAYS_DRAFT =
-  /\bI(?:['’](?:ve|ll|m)| have| will| am)?(?: \p{L}+)? (?:draft(?:ed|ing)?|wr(?:ite|iting|itten|ote)|ma(?:de|ke|king)|creat(?:e|ed|ing)|updat(?:e|ed|ing)|add(?:ed|ing)?|chang(?:e|ed|ing)|rewr(?:ite|iting|itten|ote))\b|\b(?:the|your|an?|this|these|new|updated) (?:drafts?|cards?)\b/iu;
+  /\bI(?:['’](?:ve|ll|m)| have| will| am)?(?: \p{L}+)? (?:draft(?:ed|ing)?|wr(?:ite|iting|itten|ote)|ma(?:de|ke|king)|creat(?:e|ed|ing)|updat(?:e|ed|ing)|add(?:ed|ing)?|chang(?:e|ed|ing)|rewr(?:ite|iting|itten|ote))\b|\b(?:the|your|an?|this|these|new|updated) (?:drafts?|cards?)\b|(?<!\b(?:nothing|nobody|none) )\b(?:is|are|stands?) (?:now |all |also |both )?drafted\b|\bdrafts? (?:is|are|stands?)\b|\bon (?:the|your) screen\b/iu;
 export const saysDraft = (text: string): boolean => SAYS_DRAFT.test(text.replace(NOT, " "));
 
 /** For the line in square brackets before the person's words. A name or a line can be

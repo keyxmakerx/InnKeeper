@@ -42,7 +42,7 @@ import { type Thing, Things } from "./things";
 import { Voicings } from "./voicing.svelte";
 import type { Waiting } from "./waiting";
 import { isEmptied } from "./ownwords";
-import { drawsWhole, inBrackets, isNobody, isPlainYes, offersToClear, saysDraft, wantsCleared, wantsNew, wantsTelling, withoutLines } from "./words";
+import { asksToMake, drawsWhole, inBrackets, isNobody, isPlainYes, offersToClear, saysDraft, wantsCleared, wantsNew, wantsTelling, withoutLines } from "./words";
 import { LINE } from "./whole";
 import { labelsFor, meantBy, wantsMap } from "./formap";
 import { isOnMap, pageOf, Sights } from "./sights.svelte";
@@ -108,6 +108,9 @@ const MOST_WRITTEN = 2;
 const ONLY_READS = ["search", "read", "library", "explain", "open", "ages"];
 /** Scenes to pick from on buttons. */
 const MOST_TO_PICK = 6;
+/** “The card is on the screen”, “I can't delete that”, “Let me look”. */
+const SAYS_CARD = /\bcard\b|\b(?:can['’]?t|cannot|can not|unable|let me|I['’]ll|I will)\b/iu;
+const NO_CLEARING = "[No card for deleting shows: words alone make none. Call clear_out now with what they want gone. If there is nothing like that, say so in one sentence.]";
 const NOT_SHOWN = "[Nothing shows: words alone make no card. Call the tool for it now, with all of the text. If there is nothing to draft or change, say so in one sentence.]";
 const PLACE_NOW = "\n[Each place needs both its line, which says in a few words what it is, and one section “Description”: in two to four sentences what everybody sees, hears or smells there, as it always is. Nothing secret, and not what happens there now. Draft a place without a page with the kind place and exactly its name. Describe all of them in this answer, one call for each, and look nothing up.]";
 const NOTHING_TO_FILL = "Nothing was asked, because the AI may not read it or nothing is missing any more.";
@@ -539,6 +542,7 @@ export class Talk {
       published: this.published,
       has: this.options.has,
       ask: async (question) => isNow() && this.askPerson(question),
+      sees: (text) => this.sees(text),
       showFound: (found) =>
         isNow() && this.show("found", this.unseen("found", found, ({ thing }) => thing.id)),
       showPublished: (found) =>
@@ -605,6 +609,7 @@ export class Talk {
     this.said = [];
     this.coming = [];
     this.messages = [];
+    this.before = [];
     this.problem = "";
     this.hasRest = false;
     this.isFull = false;
@@ -1154,6 +1159,10 @@ export class Talk {
     let cuts = 0;
     /** It called something that puts a card or buttons there, or hears why not. */
     let tried = false;
+    /** It was told once of the parts that it wanted to write without their text. */
+    let saidBlind = false;
+    /** It was told that there is no card for deleting. */
+    let saidNoCard = false;
     /** What it wrote before it was told that nothing shows. */
     let spoken: string | undefined;
     const comesLast = ({ what }: Gap) => what === "events" || what === "known" || what === "outfit";
@@ -1237,6 +1246,12 @@ export class Talk {
           now.push({ role: "assistant", content: text || ON_SCREEN }, { role: "user", content: finishWith(gaps, isAgain, desk.asked, cuts ? this.writtenOf(gaps.map(({ name }) => name)) : "") });
           continue;
         }
+        if (!this.plain && !saidBlind && desk.leftBlind) {
+          saidBlind = true;
+          this.update((one) => ({ text: one.text.replace(text.trim(), () => "").trim() }));
+          now.push({ role: "assistant", content: text || ON_SCREEN }, { role: "user", content: `[Still as it was: ${desk.leftBlind}. If their wish changes it, draft it now with its text before you, and keep everything else in it. If not, leave it, and say in one sentence what you drafted.]` });
+          continue;
+        }
         // A draft can be the whole answer.
         if (!text.trim() && this.hasShown()) return [...now, { role: "assistant", content: ON_SCREEN }];
         if (!text.trim() && one.thought && reason === "length") throw new NotAnswered(ONLY_THOUGHT);
@@ -1255,6 +1270,12 @@ export class Talk {
             now.push({ role: "assistant", content: text }, { role: "user", content: NOT_SHOWN });
             continue;
           }
+        }
+        if (!this.plain && !isCut && !tried && !saidNoCard && desk.lacksCard && SAYS_CARD.test(text) && !text.trim().endsWith("?")) {
+          saidNoCard = true;
+          this.update((one) => ({ text: one.text.replace(text.trim(), () => "").trim() }));
+          now.push({ role: "assistant", content: text }, { role: "user", content: NO_CLEARING });
+          continue;
         }
         // It may only have spoken of cards, and what it wrote then was the answer.
         if (spoken && !tried && !this.problem) this.update((one) => ({ text: `${spoken}\n\n${one.text}`.trim() }));
@@ -1310,7 +1331,7 @@ export class Talk {
     const words = this.said.findLast(({ from }) => from === "person")?.text ?? "";
     // It may ask something first.
     if (text.trim().endsWith("?")) return false;
-    return desk.awaitsDraft || (!wantsTelling(words) && !words.includes("?") && !desk.mayClear && saysDraft(text));
+    return desk.awaitsDraft || (!wantsTelling(words) && (!words.includes("?") || asksToMake(words)) && !desk.mayClear && saysDraft(text));
   }
 
   /** The last two answers were questions, and nothing is drafted. */
@@ -1363,6 +1384,16 @@ export class Talk {
     return topicsFor(this.said.findLast(({ from }) => from === "person")?.text ?? "", this.options.screen().name);
   }
 
+  /** What the AI had before it when it was asked last. */
+  private before: readonly ChatMessage[] = [];
+  /** By its beginning and its end, as a long text can come in several pages. */
+  private sees(text: string): boolean {
+    const plain = (one: string) => one.replace(/\\+[nrt"]/g, "").replace(/[^\p{L}\p{N}]+/gu, "");
+    const all = plain(this.before.map(({ content, tool_calls }) => content + (tool_calls ?? []).map((one) => one.arguments).join(" ")).join(" "));
+    const wanted = plain(text);
+    return all.includes(wanted.slice(0, 120)) && all.includes(wanted.slice(-120));
+  }
+
   private request(messages: readonly ChatMessage[], { target, context_tokens }: Choice): Chat {
     const context = contextOf({ target, context_tokens });
     const reply = Math.min(MOST_REPLY, Math.floor(context / 4));
@@ -1370,9 +1401,10 @@ export class Talk {
     const tools = this.plain ? [] : [...this.desk.tools];
     const taken = sizeOf([system]) + sizeOfTools({ tools });
     const room = Math.min(MOST_ROOM, Math.floor(context * 0.9) - reply - taken);
-    const said = this.plain ? spoken(messages) : messages;
+    const said = shorten(this.plain ? spoken(messages) : messages, room);
+    this.before = said;
     return {
-      messages: [system, ...shorten(said, room)],
+      messages: [system, ...said],
       params: { max_tokens: reply },
       // Somebody waits, and each step would begin with thoughts of its own.
       background: "form",
