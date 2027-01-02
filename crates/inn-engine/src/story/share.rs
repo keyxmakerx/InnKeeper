@@ -138,7 +138,11 @@ pub fn share_story(whole: WholeStory, choice: ShareChoice) -> Result<Shared, Pub
         maps,
     } = whole;
     let adjust = |piece: &Piece| adjusted(piece, story);
-    let cast: Vec<Piece> = cast.iter().map(adjust).collect();
+    let mut cast: Vec<Piece> = cast.iter().map(adjust).collect();
+    for member in &mut cast {
+        // Whom somebody played before is in the cast without one.
+        member.voice.get_or_insert_default();
+    }
     let lore: Vec<(&Book, Vec<Piece>)> = books
         .iter()
         .map(|(book, pieces)| (*book, pieces.iter().map(adjust).collect()))
@@ -1370,6 +1374,21 @@ mod tests {
         assert_eq!(play.messages[1].from, Speaker::Persona(robin.id));
         assert_eq!(play.story.personas.len(), 2);
         assert_eq!(play.story.playing, id(500));
+    }
+
+    #[test]
+    fn a_persona_who_joined_the_cast_goes_along() {
+        let mut example = example();
+        // A new persona has no voice, and keeps none when they stay in the story.
+        let wren = example.cast.iter_mut().find(|one| one.id == id(WREN));
+        wren.unwrap().voice = None;
+        let share = make(&example, ShareChoice::default());
+        share.check().unwrap();
+        let play = receive(&share).play.unwrap();
+        play.story.check().unwrap();
+        let with_voice = make(&self::example(), ShareChoice::default());
+        let with_voice = receive(&with_voice).play.unwrap();
+        assert_eq!(play.story.cast.len(), with_voice.story.cast.len());
     }
 
     #[test]
