@@ -22,7 +22,7 @@ import { pageOf } from "./sights.svelte";
 import { collectionOf, sectionFor, isThrownAway, labelOf, type Draft, type DraftedTie, type Drafts, isNewKind, isSame, NEW_KINDS, type NewKind, type Wanted } from "./drafts.svelte";
 import { isTopic, TOPICS } from "./help";
 import { playedWith } from "./played";
-import { fewest, isAboutTies, isForNarrator, isTooYoung, tieIn, tieOf, tieText, tiesForAi, tiesIn } from "./tied";
+import { fewest, isAboutTies, isForNarrator, tellsTheUnaware, isTooYoung, tieIn, tieOf, tieText, tiesForAi, tiesIn } from "./tied";
 import { bondOf, sortByWord, suggested, WHOEVER_PLAYS } from "../characters/ties";
 import type { Reader } from "../../protocol/Reader";
 import { type Circle, circleOf, isPlace, type Member, type Place, type Told, toldOf } from "./circle";
@@ -3111,6 +3111,7 @@ export class Desk {
     const { ties: tied, others, unfit: untied } = this.tiesOf(draft, wanted.ties, service, pieceOf(now.content), all.name, all.age, story, played);
     const ties = !adds ? tied : adds.isWho ? [] : (adds.only ? this.onlyMissingTies(draft, now.content, tied, service) : tied).filter(({ to, title }) => !standing(now.content, { what: "tie", title, ...(to ? { to } : {}) } as Field) && !draft.fields.some((one) => one.what === "tie" && one.state !== "gone" && (to ? one.to === to : isSame(one.title, title))));
     const isBlind = isUnread && (!!fitting.beside?.length || (!adds?.isWho && !!(adds?.only ? ties : tied).length) || !!fitting.traits?.some(({ off }) => off));
+    if (!draft.exists && draft.collection === "character") now.content = draft.start = secretFromThem(draft, fitting);
     const quiet = this.quietly(draft, isUnread ? draft.start : now.content, isBlind ? { ...fitting, beside: [], traits: fitting.traits?.filter(({ off }) => !off) ?? [] } : fitting, isBlind ? [] : ties);
     let stands = {};
     const had = JSON.stringify(draft.fields);
@@ -3225,7 +3226,10 @@ export class Desk {
   /** Takes out what says that only the narrator may know it, where somebody else reads it too.
    * The AI is asked once for each draft to write that anew. */
   private quietly(draft: Draft, now: Thing["content"], wanted: Wanted, ties: readonly DraftedTie[]): { wanted: Wanted; held: readonly DraftedTie[]; problem: string } {
-    const isSecretTold = (text: string | undefined, before = "") => !!text && isForNarrator(text) && !isForNarrator(before);
+    // What somebody does not know themselves is not for the AI that plays them either.
+    const names = draft.collection === "character" ? [...draft.names, now.name, wanted.name ?? ""] : [];
+    const isForNobodyThere = (text: string) => isForNarrator(text) || tellsTheUnaware(text, names);
+    const isSecretTold = (text: string | undefined, before = "") => !!text && isForNobodyThere(text) && !isForNobodyThere(before);
     const sections = wanted.sections.filter(({ title, text, reader, theirs }) => {
       const { known, readBy } = sectionFor(draft, now, title, reader);
       return !theirs && readBy !== "narrator" && isSecretTold(text, known[0]?.text);
@@ -3634,6 +3638,14 @@ const sayingOf = ({ name, text }: Pick<SavedMessage, "name" | "text">) => `${nam
 
 const textIn = (value: unknown): string | undefined =>
   typeof value === "string" ? value : typeof value === "number" ? String(value) : undefined;
+
+/** Somebody new, whose page still has an empty part for secrets. If what goes there is a secret
+ * from themselves, only the narrator reads it. */
+function secretFromThem({ start, names }: Draft, { name = "", sections }: Wanted): Draft["start"] {
+  const isOne = ({ title }: { title: string }) => isSameTitle(title, "Secrets");
+  if (!("sections" in start) || !sections.some((one) => isOne(one) && !one.theirs && tellsTheUnaware(one.text, [...names, name]))) return start;
+  return { ...start, sections: start.sections.map((one) => (isOne(one) && one.reader === "character" && !one.text ? { ...one, reader: "narrator" } : one)) };
+}
 
 /** Whom a scene is given. Some models write one text, or an object for each, or say beside a
  * name who that is. */

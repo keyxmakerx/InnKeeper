@@ -15,7 +15,7 @@ import { opener } from "./opener.svelte";
 import { type Move, PretendAi } from "./pretendAi";
 import { Talk } from "./talk.svelte";
 import { answerOf, EVENTS, modelsOf, person, section, Store, WHOLE } from "./testing";
-import { isAboutTies, isForNarrator, isTooYoung, tieIn, tieText, tiesIn } from "./tied";
+import { isAboutTies, isForNarrator, isTooYoung, tellsTheUnaware, tieIn, tieText, tiesIn } from "./tied";
 
 loadVault();
 const HOME = "3f0c2f0e-8f5b-4c0e-9a51-0d6c3f0b7a11";
@@ -529,4 +529,51 @@ test("a connection that says so is drafted on neither side unless the narrator a
   await talk.send("Connect her to her father. Only the narrator may know that");
   expect([draftOf("Mara Quill"), draftOf("Tomas Reed")].flatMap(({ fields }) => fields.flatMap(({ what, reader }) => (what === "tie" ? [reader] : [])))).toEqual(["narrator", "narrator"]);
   expect(talk.problem).toBe("");
+});
+
+test("words that say what somebody does not know are told from a plain riddle, and from somebody else's page", () => {
+  const ofIdra = (text: string) => tellsTheUnaware(text, ["Idra the elder sister"]);
+  for (const one of [
+    "She does not know that Aldric the groom, now working in the stables, is her real father.",
+    "She half remembers a man singing in a stable and does not know that Aldric is her father.",
+    "Idra doesn't yet know that the letter is false.",
+    "She keeps a key. She has no idea that it opens the mill.",
+    "She does not know her brother is alive.",
+  ])
+    expect(ofIdra(one), one).toBe(true);
+  for (const one of [
+    "She does not know who killed the miller.",
+    "She does not know his name.",
+    "She doesn't know her way around, and is often lost.",
+    "She knows that Aldric is her father.",
+    "Aldric is a groom. He does not know that she saw him.",
+    "She hides it from Mirren, who does not know that the letter is false.",
+    "The two are her daughters, and neither knows it.",
+  ])
+    expect(ofIdra(one), one).toBe(false);
+});
+
+test("a new secret that somebody does not know themselves goes to the narrator alone", async () => {
+  const text = "She does not know that Tomas is her father.";
+  const withSecret = (part: object) => ({ ...whole("Mara Quill"), sections: [...whole("Mara Quill").sections.filter(({ title }) => title !== "Secrets"), { title: "Secrets", text, reader: "character", ...part }] });
+  ai.moves = [{ draft: withSecret({}) }, "Here."];
+  await talk.send("Make a woman who sells fish");
+  const secret = () => draftOf("Mara Quill").fields.find(({ title }) => title === "Secrets");
+  expect(secret()).toMatchObject({ text, reader: "narrator" });
+  // It takes no other request.
+  expect(ai.asked).toHaveLength(1);
+  expect(talk.problem).toBe("");
+
+  talk.startOver();
+  ai.moves = [{ draft: withSecret({ text: "She sank the boat." }) }, "Here."];
+  await talk.send("Make a woman who sells fish");
+  expect(secret()).toMatchObject({ reader: "character" });
+});
+
+test("in any other part it stays out, as what only the narrator may know", async () => {
+  const mara = whole("Mara Quill");
+  ai.moves = [{ draft: { ...mara, sections: mara.sections.map((one) => (one.title === "Profile" ? { ...one, text: "Mara sells fish. She does not know that Tomas is her father." } : one)) } }, "Here."];
+  await talk.send("Make a woman who sells fish");
+  expect(draftOf("Mara Quill").fields.find(({ title }) => title === "Profile")).toBeUndefined();
+  expect(talk.problem).toContain("left out “Profile” of Mara Quill");
 });

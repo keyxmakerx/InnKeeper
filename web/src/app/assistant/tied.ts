@@ -86,6 +86,29 @@ const ALONE = [
  * knows something, and no secret that somebody keeps. */
 export const isForNarrator = (words: string): boolean => ALONE.some((one) => one.test(words));
 
+/** What somebody knows nothing of is told all the same by saying so. “She does not know who did
+ * it” tells nothing. */
+const UNAWARE =
+  /\b(?:(?:does|do|did)(?: not|n['’]t) (?:yet |even |actually )?(?:know|realise|realize|suspect)(?: yet)?|(?:is|are|was|were) unaware|ha(?:s|ve|d) no idea) (?:that \S+ \S|(?:he|she|they|his|her|their|\p{Lu}\p{L}*)\b[^.,;!?]*\b(?:is|are|was|were|has|had|did)\b)/u;
+/** Whether words about somebody say what they themselves don't know. Only if it is clear that
+ * they are meant: on a father's page “she” is somebody else. */
+export function tellsTheUnaware(text: string, names: readonly string[]): boolean {
+  const own = new Set(names.flatMap((one) => one.match(/\p{L}+/gu) ?? []));
+  const namesOthers = (words: string) => (words.match(/\p{Lu}\p{L}+/gu) ?? []).some((one) => !own.has(one) && !/^(?:She|He|They|His|Her|Their|The|An?|It|In|At|On|When|But|And|Now|Once|This|That)$/.test(one));
+  let before = "";
+  for (const sentence of text.split(/(?<=[.!?])\s+|\n+/)) {
+    const at = UNAWARE.exec(sentence)?.index;
+    const [subject = ""] = sentence.match(/^\W*\p{L}+/u) ?? [];
+    const who = subject.replace(/\W/gu, "");
+    if (at !== undefined && (own.has(who) || (/^(?:She|He|They)$/.test(who) && !namesOthers(before)))) {
+      const between = sentence.slice(subject.length, at);
+      if (!/\b(?:he|she|they|who|neither|nobody|none|both)\b/u.test(between) && !namesOthers(between)) return true;
+    }
+    before += `${sentence} `;
+  }
+  return false;
+}
+
 /** The app knows a home by one word alone. */
 const HOME = /^(?:(?:their |her |his )?home|house|residence|lives (?:here|there|in|at))$/iu;
 
