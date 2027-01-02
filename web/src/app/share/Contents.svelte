@@ -1,8 +1,11 @@
 <script lang="ts">
+  import { mapSecrets } from "../../engine/map";
   import type { Share } from "../../protocol/Share";
   import Button from "../../ui/Button.svelte";
   import KindBadge from "../../ui/KindBadge.svelte";
+  import Switch from "../../ui/Switch.svelte";
   import Shown from "../characters/Shown.svelte";
+  import PublicMap from "../library/PublicMap.svelte";
   import { contentsOf } from "./contents";
 
   type Props = {
@@ -18,6 +21,9 @@
   let shown = $state(STEP);
   /** Only what is open is on the page. A stranger can put very much in a copy. */
   let open = $state<Record<number, boolean>>({ 0: true });
+  const secrets = $derived(mapSecrets(share.story));
+  const covers = $derived(!!secrets && [...secrets.places, ...secrets.maps, ...secrets.own].includes(true));
+  let spoilers = $state(false);
   let messages = $state(false);
 </script>
 
@@ -31,6 +37,16 @@
         {#if group.off}<span class="off">Switched off, and comes along</span>{/if}
       </summary>
       {#if open[at]}
+        {#if group.map}
+          <PublicMap story={share.story} {spoilers} picture={src} />
+          {#if covers}
+            <Switch
+              label="Show what is marked as a spoiler"
+              hint="It stays marked in the copy, and the map there does not show it."
+              bind:checked={spoilers}
+            />
+          {/if}
+        {/if}
         {#each group.pictures as number (number)}
           {const address = $derived(src(number))}
           {#if address}<img src={address} alt="Comes with {group.title}" />

@@ -251,6 +251,71 @@ test("sexual content needs an age, which is then kept with the character", async
   await expect(age).toHaveValue("31");
 });
 
+test("a story takes its map along, if somebody wants that", async ({ browser }) => {
+  test.slow();
+  const [here, there] = [await person(browser), await person(browser)];
+  const mark = (page: Page, name: string) => main(page).locator("[data-mark]").filter({ hasText: name });
+  await writeStory(here);
+  const story = here.url();
+  await here.locator('[data-part="world"]').getByRole("link", { name: "Map" }).click();
+  await expect(mark(here, "The Lantern Inn")).toBeVisible();
+  await button(here, "Add").click();
+  await button(here, "Place").click();
+  await here.getByRole("group", { name: "New place", exact: true }).getByRole("button", { name: "Name" }).click();
+  await here.getByRole("textbox", { name: "Name", exact: true }).fill("Old Mill");
+  await here.keyboard.press("Enter");
+  await button(here, "Done").click();
+  // Everything is saved before the page is left.
+  await expect.poll(() => here.evaluate(() => dispatchEvent(new Event("beforeunload", { cancelable: true })))).toBe(true);
+  await here.goto(story);
+  await button(here, "Share privately").click();
+  await answer(here, "No").check();
+
+  // It says so if the map stays.
+  const copy = here.getByRole("complementary", { name: "The copy as it stands" });
+  await button(here, "Look it over").click();
+  await expect(main(here)).toContainText("The map stays with you");
+  await button(here, "Change something").click();
+  const goes = here.getByRole("switch", { name: "The map", exact: true });
+  await expect(goes).not.toBeChecked();
+  await goes.check();
+  await expect(here.getByRole("checkbox", { name: "Old Mill" })).toBeChecked();
+  await expect(copy).toContainText(/The map, \d+ places/);
+  await expectAccessible(here);
+  await picture(here, "share-map-choose-computer");
+  await here.setViewportSize(sizes.phone);
+  await expectAccessible(here);
+  expect(await cutOff(here)).toEqual([]);
+  await here.getByRole("checkbox", { name: "Old Mill" }).scrollIntoViewIfNeeded();
+  await picture(here, "share-map-choose-phone");
+  await button(here, "Look it over").click();
+  await expect(main(here)).not.toContainText("The map stays with you");
+  await main(here).getByText("The map", { exact: true }).click();
+  await expect(mark(here, "Old Mill")).toBeVisible();
+  await expectAccessible(here);
+  await mark(here, "Old Mill").scrollIntoViewIfNeeded();
+  await picture(here, "share-map-look-phone");
+  await here.setViewportSize(sizes.computer);
+  await button(here, "Make the link").click();
+  await button(here, "Copy link").click();
+  const link = await here.evaluate(() => navigator.clipboard.readText());
+
+  await there.goto(link);
+  await button(there, "Open it").click();
+  await button(there, "Show it").click();
+  await main(there).getByText("The map", { exact: true }).click();
+  await expect(mark(there, "Old Mill")).toBeVisible();
+  await expectAccessible(there);
+  await picture(there, "share-map-received-computer");
+  await button(there, "Add a persona").click();
+  await there.getByRole("textbox", { name: "Name", exact: true }).fill("Quinn");
+  await button(there, "Add").click();
+  await button(there, "Keep it").click();
+  await expect(there.getByRole("textbox", { name: "Title" })).toHaveValue("Snowed In at the Lantern");
+  await there.locator('[data-part="world"]').getByRole("link", { name: "Map" }).click();
+  await expect(mark(there, "Old Mill")).toBeVisible();
+});
+
 test("a link can be pasted, stopped, or broken", async ({ browser }) => {
   const page = await person(browser);
   await writeStory(page);

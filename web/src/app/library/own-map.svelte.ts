@@ -88,9 +88,10 @@ export class OwnMaps {
   readonly secret: ReadonlySet<string> = $derived.by(() => {
     const { story } = this.page;
     const { saved } = story;
-    if (this.played || !saved) return new Set<string>();
-    const cast = saved.cast.flatMap(({ piece }) => story.pieces.get(piece) ?? []);
-    const open = new Set([...saved.books, ...cast.flatMap(({ spoiler, voice }) => (spoiler ? [] : (voice?.books ?? [])))]);
+    if (!saved) return new Set<string>();
+    const people = [...story.pieces.values()];
+    // Lore of a story alone is in a book with the story's id.
+    const open = new Set([this.story, ...saved.books, ...people.flatMap(({ spoiler, voice }) => (spoiler ? [] : (voice?.books ?? [])))]);
     const theirs = story.books.filter(({ book }) => !open.has(book.id));
     return new Set(theirs.flatMap(({ pieces }) => pieces.map(({ id }) => `piece:${id}`)));
   });
@@ -150,8 +151,12 @@ export function usualPick(
   forOwn = false,
   /** Those whose texts are for the user to pick, see `OwnMaps`. */
   written: ReadonlySet<string> = new Set(),
+  /** Those that would tell of somebody who is a spoiler, see `OwnMaps`. */
+  secret: ReadonlySet<string> = new Set(),
 ): MapPick {
-  const goes = offer.places.filter(({ source }) => source === "own" || (forOwn && source === "spoiler"));
+  const goes = offer.places.filter(
+    ({ place, source }) => forOwn ? source !== "story" : source === "own" && !secret.has(place),
+  );
   const places = goes.map(({ place }) => place);
   const has = new Set(places);
   return {
@@ -173,7 +178,13 @@ export function usualPick(
 /** What goes along with a scene until the user picks: all places that are theirs, with the
     maps inside. What only an AI may have named is for them to pick, as are names, and what
     would tell of somebody who is a spoiler, see `OwnMaps.secret`. */
-export function scenePick(offer: MapOffer, map: string, secret: ReadonlySet<string> = new Set()): MapPick {
+export function scenePick(
+  offer: MapOffer,
+  map: string,
+  secret: ReadonlySet<string> = new Set(),
+  /** It was played, so a way that nobody drew can say where somebody went. */
+  played = false,
+): MapPick {
   const maps = new Set([map]);
   const has = new Set<MapPlace>();
   // The outer ones come first.
@@ -189,7 +200,9 @@ export function scenePick(offer: MapOffer, map: string, secret: ReadonlySet<stri
     inner: [...maps].filter((one) => one !== map),
     places: [...has],
     texts: [],
-    ways: offer.ways.filter(({ between }) => between.every((one) => has.has(one))).map(({ between }) => between),
+    ways: offer.ways
+      .filter(({ between, drawn }) => (drawn || !played) && between.every((one) => has.has(one)))
+      .map(({ between }) => between),
     names: [],
     pictures: [],
   };

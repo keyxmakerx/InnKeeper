@@ -12,10 +12,12 @@ import type { Piece } from "../../protocol/Piece";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Share } from "../../protocol/Share";
+import { type Marked, marked } from "../characters/drafted";
 import { sourcesOf, storyHere } from "../chat/sources";
 import { withoutWaiting } from "../chat/waiting";
 import type { Data } from "../data";
 import { ApiError } from "../data";
+import { finishMap, type OwnMap, piecesIn } from "../library/publish";
 import type { Shareable } from "../shell/address";
 import { redraw } from "../characters/pictures.svelte";
 import { isPerson } from "../characters/story/values";
@@ -32,6 +34,8 @@ export interface Kept {
 export interface Gathered {
   name: string;
   what: { character: Piece } | "lorebook" | { story: SavedRoleplay };
+  /** The story as it is saved, without what is only so in it by now. */
+  saved?: SavedRoleplay;
   cast: Kept[];
   personas: Kept[];
   /** With the character or the lorebook itself, if that is what is shared. */
@@ -128,6 +132,7 @@ export async function gather(data: Data, what: Shareable, id: string): Promise<G
     ...nothing,
     name: story.name,
     what: { story: { ...roleplay, books: roleplay.books.map(as) } },
+    saved: story,
     cast: keep(roleplay.cast.map(({ piece }) => piece), "character"),
     personas: keep(own, "persona"),
     books: here.books.map(({ book, pieces }) => ({
@@ -157,6 +162,8 @@ export interface Chosen extends ShareChoice {
   messages: boolean;
   /** Ids of the lorebooks that go along. */
   books: readonly string[];
+  /** The map, if it goes along with its story. */
+  map?: OwnMap | undefined;
   /** Ids of ties that go along by name, though whom they lead to does not. */
   ties: readonly string[];
 }
@@ -208,9 +215,37 @@ export function peopleIn(all: Gathered, chosen: Chosen): Kept[] {
   return [...people, ...played];
 }
 
+/** Places on the map whose lorebook stays behind, but whose names go along. */
+export function onlyOnMap(all: Gathered, { books, map }: Chosen): Kept[] {
+  const placed = new Set(map ? piecesIn(map).map(({ id }) => id) : []);
+  return all.books
+    .filter(({ book }) => !books.includes(book.id))
+    .flatMap(({ book, pieces }) =>
+      pieces
+        .filter(({ id }) => placed.has(id))
+        .map((piece): Kept => ({ piece, collection: "lore", parent: book.id })),
+    );
+}
+
+/** Written by the assistant after it read private things, and not read over yet. Out of
+    a `story` everything is as it is there. */
+export function toRead(all: Gathered, chosen: Chosen, story?: string): Marked[] {
+  const as = ({ piece, ...place }: Kept): Marked => ({ ...place, content: piece, ...(story && { story }) });
+  const books = all.books.filter(({ book }) => all.what === "lorebook" || chosen.books.includes(book.id));
+  return marked([
+    ...[...all.pieces, ...all.cast].map(as),
+    ...(all.saved ? [{ collection: "chat" as const, parent: null, content: all.saved }] : []),
+    ...books.flatMap(({ book, pieces }): Marked[] => [
+      { collection: "lorebook", parent: null, content: book },
+      ...pieces.map((piece) => as({ piece, collection: "lore", parent: book.id })),
+    ]),
+    ...onlyOnMap(all, chosen).map(as),
+  ]);
+}
+
 /** The copy without its pictures, and what the screen has to say about it. */
 export function put(all: Gathered, chosen: Chosen): Shared {
-  const { messages, books, ties, ...choice } = chosen;
+  const { messages, books, ties, map, ...choice } = chosen;
   const { what } = all;
   const pieces = (kept: readonly Kept[]) => kept.map(({ piece }) => piece);
   const story: ToShare =
@@ -221,11 +256,14 @@ export function put(all: Gathered, chosen: Chosen): Shared {
             cast: pieces(all.cast),
             personas: pieces(all.personas),
             messages: messages ? all.messages : [],
+            ...(map && { maps: [map.whole, map.pick] }),
           },
         }
       : what;
   const ticked = all.books.filter(({ book }) => what === "lorebook" || books.includes(book.id));
-  return makeShare(story, ticked, all.kinds, all.characters, choice, ties);
+  const made = makeShare(story, ticked, all.kinds, all.characters, choice, ties);
+  if (map) finishMap(made.share, map.look, ticked.length);
+  return made;
 }
 
 /** What the server takes, before the lock adds its bytes. */

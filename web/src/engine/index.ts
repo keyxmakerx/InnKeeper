@@ -41,6 +41,8 @@ import type { ImportedCard } from "./types/ImportedCard";
 import type { ImportedChat } from "./types/ImportedChat";
 import type { KeptBack } from "./types/KeptBack";
 import type { Lorebook } from "./types/Lorebook";
+import type { WholeMaps } from "./map";
+import type { MapPick } from "./types/MapPick";
 import type { MessageReader } from "../protocol/MessageReader";
 import type { Form } from "./types/Form";
 import type { LoreQuestion } from "./types/LoreQuestion";
@@ -726,6 +728,8 @@ export type ToShare =
         personas: Piece[];
         /** The branch on screen, oldest first. Empty unless the user ticked it. */
         messages: SavedMessage[];
+        /** With what the user picked of them. */
+        maps?: [WholeMaps, MapPick];
       };
     };
 

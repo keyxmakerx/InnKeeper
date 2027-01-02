@@ -201,7 +201,7 @@ pub fn read_map_steps(
 /// A story's maps and everything that is on them.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Whole {
+pub(crate) struct Whole {
     story: Uuid,
     seed: u32,
     maps: Vec<StoryMap>,
@@ -211,7 +211,7 @@ struct Whole {
 }
 
 impl Whole {
-    fn all(&self) -> WholeMaps<'_> {
+    pub(crate) fn all(&self) -> WholeMaps<'_> {
         WholeMaps {
             story: self.story,
             seed: self.seed,

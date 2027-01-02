@@ -261,16 +261,22 @@ function preparedMap({ whole, pick, look }: OwnMap, kinds: readonly Kind[], numb
 }
 
 /** Elsewhere the app would guess another look, from the words of another story. */
-function keepLook({ story }: Prepared, look: string) {
+function keepLook({ story }: Pick<Prepared, "story">, look: string) {
   for (const { theme } of mapsOf(story)?.maps ?? []) theme.from ||= look;
 }
 
 /** The scene with its map. A hidden place out of a lorebook that stays needs one for its name. */
 function withMap(scene: Prepared, { whole, pick, look }: OwnMap, kinds: readonly Kind[]): Prepared {
   const made = addMaps(scene, whole, pick, kinds);
-  keepLook(made, look);
-  for (const book of made.story.books.slice(scene.story.books.length)) book.name = "Places on the map";
+  finishMap(made, look, scene.story.books.length);
   return made;
+}
+
+/** What the engine leaves open of a map that came along: its look, and the name of the
+    lorebook after the user's own ones. */
+export function finishMap(made: Pick<Prepared, "story">, look: string, books: number): void {
+  keepLook(made, look);
+  for (const book of made.story.books.slice(books)) book.name = "Places on the map";
 }
 
 /** A map may have no name of its own, and shows the story's then. Elsewhere it goes
