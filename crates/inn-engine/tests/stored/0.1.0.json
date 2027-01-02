@@ -222,6 +222,7 @@
     }
    },
    "drafted_from_private": true,
+   "made": 1798761600000,
    "drafted_from_outside": true,
    "for_story": true,
    "left_empty": [
@@ -689,6 +690,7 @@
     "below": 3
    },
    "drafted_from_private": true,
+   "made": 1798761600000,
    "drafted_from_outside": true
   }
  ],

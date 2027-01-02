@@ -1,0 +1,137 @@
+[
+  {
+    "id": "00000000-0000-4000-8000-000000000028",
+    "collection": "scene",
+    "content": {
+      "id": "00000000-0000-4000-8000-000000000028",
+      "name": "Harbour",
+      "summary": "An evening at the ferry.",
+      "picture": "00000000-0000-4000-8000-000000000029",
+      "tags": [
+        "calm"
+      ],
+      "creator": "A made-up name",
+      "sections": [
+        {
+          "id": "00000000-0000-4000-8000-000000000030",
+          "title": "Situation",
+          "text": "Words about situation.",
+          "reader": "everyone",
+          "locked": false,
+          "place": null,
+          "shows": null
+        }
+      ],
+      "cast": [],
+      "groups": [],
+      "books": [],
+      "narrator": {
+        "style": {
+          "beside_cast": {
+            "speaks": "first_each_round"
+          }
+        },
+        "instructions": "Short sentences."
+      },
+      "turns": {
+        "order": "list",
+        "most": 5,
+        "repeat": true
+      },
+      "openings": [
+        {
+          "id": "00000000-0000-4000-8000-000000000027",
+          "title": "Fog",
+          "text": "Fog lies on the water.",
+          "speaker": null,
+          "stage": [],
+          "stamp": {
+            "time": "Day 3, evening",
+            "place": "The bakery"
+          }
+        }
+      ],
+      "page": {
+        "accent": "blue",
+        "blocks": [
+          {
+            "heading": {
+              "text": "The harbour",
+              "accent": "teal"
+            }
+          },
+          {
+            "text": {
+              "text": "A *quiet* place.",
+              "accent": null
+            }
+          },
+          "divider",
+          {
+            "picture": {
+              "picture": "00000000-0000-4000-8000-000000000032",
+              "description": "Boats at dusk"
+            }
+          }
+        ]
+      },
+      "level": "nsfw",
+      "note": {
+        "text": "It is raining.",
+        "below": 3
+      },
+      "drafted_from_private": true,
+      "made": 1798761600000,
+      "drafted_from_outside": true
+    }
+  },
+  {
+    "id": "00000000-0000-4000-8000-000000000950",
+    "collection": "settings",
+    "content": {
+      "about": "trash",
+      "form": 1,
+      "at": 1798761600000,
+      "chosen": [
+        "00000000-0000-4000-8000-000000000005",
+        "00000000-0000-4000-8000-000000000018"
+      ],
+      "things": [
+        {
+          "id": "00000000-0000-4000-8000-000000000005",
+          "sum": 1
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000018",
+          "sum": 1
+        }
+      ],
+      "places": [
+        {
+          "scene": "00000000-0000-4000-8000-000000000028",
+          "member": {
+            "piece": "00000000-0000-4000-8000-000000000005",
+            "importance": "critical",
+            "group": "00000000-0000-4000-8000-000000000031"
+          },
+          "group": {
+            "id": "00000000-0000-4000-8000-000000000031",
+            "name": "Crew"
+          },
+          "speaks": [
+            "00000000-0000-4000-8000-000000000027"
+          ],
+          "stands": [
+            "00000000-0000-4000-8000-000000000027"
+          ]
+        }
+      ],
+      "books": [
+        {
+          "scene": "00000000-0000-4000-8000-000000000028",
+          "book": "00000000-0000-4000-8000-000000000018"
+        }
+      ]
+    }
+  }
+]
