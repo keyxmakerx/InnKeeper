@@ -15,7 +15,7 @@
   import FoundList from "./FoundList.svelte";
   import type { Handover } from "./handover.svelte";
   import HandoverLine from "./HandoverLine.svelte";
-  import { AGES, ideasFor } from "./links";
+  import { AGES, ideasFor, type Idea as Start, labelForAges } from "./links";
   import MissingLine from "./MissingLine.svelte";
   import { NAME } from "./name";
   import { type Idea, moreFor } from "./more";
@@ -33,16 +33,16 @@
     if (matchMedia("(max-width: 640px)").matches) opener.open = false;
   };
 
-  /** Somebody in the open story or scene has no age. */
-  let lacksAges = $state(false);
+  /** Who in the open story or scene has no age. */
+  let ageless = $state.raw<string[]>([]);
   $effect(() => {
     let isOver = false;
     void [talk.busy, talk.changes];
-    void talk.lackAges(screen).then((those) => !isOver && (lacksAges = those.length > 0));
+    void talk.lackAges(screen).then((those) => !isOver && (ageless = those.map(({ name }) => name)));
     return () => (isOver = true);
   });
   // Last, because it comes a moment later than the others and must not move them.
-  const starts = $derived([...ideasFor(screen), ...(lacksAges ? [AGES] : [])]);
+  const starts: (Start & { label?: string })[] = $derived([...ideasFor(screen), ...(ageless.length ? [{ ...AGES, label: labelForAges(ageless) }] : [])]);
 
   const uid = $props.id();
   let page: HTMLElement;
@@ -199,8 +199,8 @@
 
 {#snippet ideas()}
   <div class="starts">
-    {#each starts as { icon, text } (text)}
-      <button type="button" onclick={() => talk.send(text)}><Icon name={icon} />{text}</button>
+    {#each starts as { icon, text, label = text } (text)}
+      <button type="button" onclick={() => talk.send(text)}><Icon name={icon} /><Shown text={label} /></button>
     {/each}
   </div>
   <!-- Last, because it comes a moment later than the others and must not move them. -->

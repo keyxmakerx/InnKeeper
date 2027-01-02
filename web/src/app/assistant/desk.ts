@@ -46,6 +46,7 @@ import { besideForAi, besideIn, dressedIn, isAboutBeside, WEARS, wantsOutfit } f
 import { describing, filledBy, type Gap as Empty, gapsOf, isBare, type Missing, onlyMissing, toFill } from "./missing";
 import { type Adds, onlyAdded } from "./more";
 import { lackingIn, meansOther, withoutPeople } from "./whole";
+import { nameFor, wearing, type Worn } from "./worn";
 import { exceptIn, givesNickname, goesOnClearing, howMany, inBrackets, isForScene, isLeftAlone, isNamedIn, isNobody, isPlayer, isRole, looksWide, meansStory, meansThem, nicknameIn, noesIn, points, saysAll, saysHome, saysMany, saysOneHome, staysOutOfScene, takesBack, wantsCleared, wantsNew, wantsSeveral, withoutNames } from "./words";
 import {
   kindForAi,
@@ -2475,6 +2476,27 @@ export class Desk {
   }
 
   // What is missing
+
+  /** Who wears something in the open story and has no outfit, neither there nor in the
+   * collection. No AI is asked. In a story with others nothing is offered. */
+  async outfitless(screen: Screen): Promise<Worn[]> {
+    const { things, drafts } = this.options;
+    await things.ready();
+    const place = this.placeOn(screen);
+    if (place?.collection !== "chat" || this.isPlayedByOthers(place.id)) return [];
+    const story = await things.inStory(place.content);
+    const one = "piece" in screen && screen.piece ? screen.piece : opener.entry;
+    const worn = new Map(story?.dressed().map((it) => [it.id, it]));
+    const all = (await this.peopleOn(place)).flatMap(({ thing }): Worn[] => {
+      const now = worn.get(thing.id);
+      const original = things.get(thing.id);
+      const has = [thing, original].some((it) => it && isPerson(it) && it.content.voice?.ledger.outfits.length);
+      const isDrafted = drafts.all.some(({ id, fields }) => id === thing.id && fields.some(({ what, state }) => what === "outfit" && !state));
+      if (!now || has || isDrafted) return [];
+      return [{ id: now.id, name: now.name, outfit: nameFor(now.place), clothes: wearing(now.clothes), story: { id: place.id, name: place.name } }];
+    });
+    return all.some(({ id }) => id === one) ? all.filter(({ id }) => id === one) : all;
+  }
 
   /** Whose map belongs to the open page. None while one person or one page of it is open, or if
    * others play there too, unless it is the map itself. */

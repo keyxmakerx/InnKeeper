@@ -457,19 +457,26 @@ export class Story {
     }
   }
 
-  /** Saves an outfit with somebody. It is theirs in every story. Outfits never leave
-   * with a character, so a story drafted from a private one does not mark them. If
-   * they ever do, `drafted_from_private` and `drafted_from_outside` have to come along. */
-  async saveOutfit(whose: string, outfit: Outfit): Promise<boolean> {
+  /** Saves an outfit with somebody. It is theirs in every story. Keeper reads it there later,
+   * so `byOthers` marks them if others may have written some of this story. Outfits never
+   * leave with a character, so a private story does not mark them. If they ever do,
+   * `drafted_from_private` has to come along. */
+  async saveOutfit(whose: string, outfit: Outfit, byOthers: boolean): Promise<boolean> {
     const who = this.same.find(({ piece }) => piece === whose)?.is ?? whose;
     try {
-      await this.changePiece(who, (now) => withOutfit(now, outfit));
+      await this.changePiece(who, (now) => ({ ...withOutfit(now, outfit), ...(byOthers ? { drafted_from_outside: true } : {}) }));
       this.unsaved = undefined;
       return true;
     } catch (error) {
       if (!this.isClosed()) this.unsaved = saveProblem(error, "");
       return false;
     }
+  }
+
+  /** Changes the outfits of somebody, for this story alone or for all of them. */
+  changeOutfits(whose: string, change: (now: Piece) => Piece, everywhere: boolean): Promise<void> {
+    const who = this.same.find(({ piece }) => piece === whose)?.is ?? whose;
+    return everywhere ? this.changePiece(who, change) : this.changeHere(whose, change);
   }
 
   // The story's own versions

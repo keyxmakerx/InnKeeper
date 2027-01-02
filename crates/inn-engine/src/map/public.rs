@@ -17,6 +17,7 @@ use uuid::Uuid;
 use super::ground::{Atlas, Ground, KnownPlace, draw_to_change};
 use crate::library::Prepared;
 use crate::private_debug;
+use crate::story::share::for_no_ai;
 use crate::story::{Numbers, PublishError, Selection, Subject, publish};
 
 /// A story's maps, with everything that is on them.
@@ -150,8 +151,10 @@ pub struct PublishedMaps {
     pub story: PublicStory,
     /// As in [`Published`](crate::story::Published).
     pub pictures: Vec<Uuid>,
-    /// Sections of the picked texts that stay behind because no AI may read them.
+    /// Sections and ties of the picked texts that stay behind because no AI may read them.
     pub left_out: Vec<Uuid>,
+    /// As in [`Published`](crate::story::Published).
+    pub ties_left_out: Vec<Uuid>,
     pub beside: MapBeside,
 }
 
@@ -478,9 +481,7 @@ pub fn publish_maps(
         let by_name = piece.is_some() && is_line && named.insert(MapPlace::loose(&name));
         let goes = match (with_text, piece) {
             (Some(piece), _) => {
-                let hidden = piece.sections.iter();
-                let hidden = hidden.filter(|one| one.reader == Reader::Nobody);
-                left_out.extend(hidden.map(|one| one.id));
+                left_out.extend(for_no_ai([piece]));
                 Some(piece.clone())
             }
             (None, Some(piece)) if piece.spoiler || !by_name => Some(bare(piece)),
@@ -517,6 +518,7 @@ pub fn publish_maps(
             books: if pieces.is_empty() { &[] } else { &books },
             kinds,
             characters: &[],
+            ties: &[],
         },
         numbers,
     )?;
@@ -640,6 +642,7 @@ pub fn publish_maps(
         },
         pictures: out.pictures,
         left_out,
+        ties_left_out: published.ties_left_out,
         beside: MapBeside {
             under,
             suggested,
@@ -1925,7 +1928,7 @@ mod tests {
         let lore = [told.pieces[0].clone(), salt];
         let books = [(&book, &lore[..])];
         let what = crate::library::ToPublish::Scene(&scene, &[]);
-        let made = crate::library::prepare(what, &books, &[], &[], Numbers::default());
+        let made = crate::library::prepare(what, &books, &[], &[], &[], Numbers::default());
         let mut made = made.unwrap();
         let before = made.story.clone();
         let mut pick = told.usual();

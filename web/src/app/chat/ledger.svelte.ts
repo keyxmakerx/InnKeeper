@@ -94,6 +94,8 @@ interface Options {
   maps: () => readonly StoryMap[];
   /** What the map takes beside it while several people play. */
   others?: () => MapOthers | undefined;
+  /** Whether others may have written some of the story, or of its map. */
+  isByOthers?: () => Promise<boolean>;
   /** Whether a reply would have to wait for a request now. */
   busy?: () => boolean;
   /** Somebody sets out for another place. */
@@ -778,7 +780,8 @@ export class StoryLedger {
     // What only they know of is not for a list of clothes.
     const worn = pieces.filter((one) => one.name && !one.secret);
     const outfit = { id, name, pieces: worn.map(({ name, state }) => ({ name, state })) };
-    if (!(await this.options.story.saveOutfit(whose, outfit))) {
+    const byOthers = (await this.options.isByOthers?.()) ?? true;
+    if (!(await this.options.story.saveOutfit(whose, outfit, byOthers))) {
       this.problem = "The outfit could not be saved on this device.";
     }
   }

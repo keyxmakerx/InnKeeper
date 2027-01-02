@@ -243,6 +243,8 @@ pub fn prepare_maps(whole: &str, pick: &str, kinds: &str, numbers: &str) -> Answ
         pictures: made.pictures,
         numbers,
         left_out: made.left_out,
+        // Nobody picks any for a map, but the screen says which.
+        ties_left_out: made.ties_left_out,
         tags_left_out: Vec::new(),
     };
     let beside: MapBeside = made.beside;

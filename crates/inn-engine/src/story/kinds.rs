@@ -161,6 +161,7 @@ pub fn new_piece(kind: KindRef, kinds: &[Kind], new_id: &mut dyn FnMut() -> Uuid
         usage,
         place,
         links: Vec::new(),
+        ties: Vec::new(),
         spoiler: false,
         voice: voice.then(Voice::default),
         plan: plan.then(Plan::default),

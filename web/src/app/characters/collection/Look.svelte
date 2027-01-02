@@ -25,6 +25,7 @@
   import ForGood from "../trash/ForGood.svelte";
   import { NO_ROOM, NoRoom, throwOne } from "../trash/throwing";
   import Shown from "../Shown.svelte";
+  import { behind } from "../ties";
   import { download, writeBook, without, writeCharacter, type Written } from "./files";
 
   type Props = {
@@ -41,6 +42,8 @@
     src?: string;
     /** Where it came from, if another one has the same name. */
     origin?: string;
+    /** Where whom their ties lead to is looked for. */
+    known?: readonly Piece[];
     uses: () => Promise<number>;
     /** Where it stands: among the templates, or with the stories it was made for. */
     stands?: { template: boolean; line: string; onmove: () => Promise<void> };
@@ -48,7 +51,7 @@
     whole?: boolean;
     onclose: () => void;
   };
-  let { data, piece, book, moreBooks, lore, persona, src, origin, uses, stands, whole = false, onclose }: Props = $props();
+  let { data, piece, book, moreBooks, lore, persona, src, origin, known = [], uses, stands, whole = false, onclose }: Props = $props();
 
   // Closed before it goes away, so that focus returns to where it was.
   let open = $state(true);
@@ -107,15 +110,20 @@
     return marked(its);
   });
 
+  const all = $derived([...(piece ? [piece] : []), ...(book?.pieces ?? [])]);
+  const ties = $derived(behind(all, all.flatMap(({ ties = [] }) => ties.map(({ id }) => id)), known));
   const titles = $derived(
-    new Map(
-      [...(piece ? [piece] : []), ...(book?.pieces ?? [])].flatMap((one) =>
-        one.sections.map((section) => [
-          section.id,
-          `${section.title || "Untitled"}${one === piece ? "" : ` (${one.name})`}`,
-        ]),
+    new Map([
+      ...all.flatMap((one) =>
+        one.sections.map(({ id, title }) => [id, `${title || "Untitled"}${one === piece ? "" : ` (${one.name})`}`] as const),
       ),
-    ),
+      ...ties.map(({ id, label }) => [id, label] as const),
+    ]),
+  );
+
+  /** All that a ticked tie gives away beside its name, by its id. */
+  const saying = $derived(
+    new Map(ties.map(({ id, line, reader, hidden }) => [id, hidden ? "Their page says what it is." : [line, readerNames[reader]].filter(Boolean).join(" · ")])),
   );
 
   const change = (list: string[], section: string, add: boolean) =>
@@ -246,7 +254,19 @@
         <Switch
           look="box"
           label="Put in: {titles.get(section) ?? 'a note'}"
+          hint={saying.get(section)}
           bind:checked={() => include.includes(section), (on) => (include = change(include, section, on))}
+        />
+      {/each}
+    {/if}
+    {#if offered?.tiesLeftOut.length}
+      <h3>Left out, because they lead to somebody who isn’t in the file</h3>
+      {#each offered.tiesLeftOut as tie (tie)}
+        <Switch
+          look="box"
+          label="Put in: {titles.get(tie) ?? 'a connection'}"
+          hint={saying.get(tie)}
+          bind:checked={() => include.includes(tie), (on) => (include = change(include, tie, on))}
         />
       {/each}
     {/if}
@@ -256,6 +276,7 @@
         <Switch
           look="box"
           label="Put in: {titles.get(section) ?? 'a section'}"
+          hint={saying.get(section)}
           bind:checked={
             () => !exclude.includes(section), (on) => (exclude = change(exclude, section, !on))
           }
@@ -288,6 +309,7 @@
       </Notice>
     {/if}
     {#if !piece}<p>Its {book!.pieces.length} entries of lore go with it.</p>{/if}
+    {#if known.some(({ ties = [] }) => ties.some(({ to }) => to !== null && [piece?.id, book?.book.id].includes(to)))}<p>The connections of others keep the name.</p>{/if}
     <ForGood bind:checked={forGood} disabled={busy} />
     {#if closed.length}<Losing stories={closed} {name} />{/if}
   {/if}

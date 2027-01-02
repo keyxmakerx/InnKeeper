@@ -394,7 +394,8 @@ export class Data {
     return this.lies.all().filter(({ trash }) => trash.things.length > 0);
   }
 
-  /** Only for the page of the trash can. Everybody else asks `get`. */
+  /** For the page of the trash can, and to keep a surprise covered that lies there.
+   * Everybody else asks `get`. */
   async getLying<T>(id: string): Promise<Item<T> | undefined> {
     const { pending, confirmed } = await this.local.find(id);
     const row = pending ?? confirmed;

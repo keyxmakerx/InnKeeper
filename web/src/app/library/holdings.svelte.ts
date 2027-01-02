@@ -12,6 +12,7 @@ export class Own {
 
   readonly all: Holdings = $derived.by(() => ({
     characters: this.shelf.characters,
+    personas: this.shelf.personas,
     scenes: this.shelf.scenes,
     stories: this.stories,
     kinds: this.kinds,

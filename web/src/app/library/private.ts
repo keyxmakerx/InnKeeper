@@ -21,13 +21,16 @@ export interface Found {
 const PASSAGE = 8;
 const WORD = /[\p{L}\p{M}\p{N}]+/gu;
 
-type Text = { at: string; text: string; prose: boolean };
+/** `prose` says whether a name in it can give way. In a name, only all of it can. */
+type Text = { at: string; text: string; prose: boolean | "name" };
 
 const textsOf = (parts: readonly Part[]): Text[] =>
   parts.flatMap(({ title, lines }) => [
     { at: title, text: title, prose: false },
-    ...lines.filter(({ setting }) => !setting).flatMap(({ label, title: own, text, prose = false }) => [
-      ...(own ? [{ at: `the title of ${title}: ${label}`, text: own, prose: false }] : []),
+    ...lines.filter(({ setting }) => !setting).flatMap(({ label, title: own, text, prose = false, tie }) => [
+      ...(tie?.name ? [{ at: `the name in ${title}: ${label}`, text: tie.name, prose: tie.isHere ? false : ("name" as const) }] : []),
+      ...(tie?.what ? [{ at: `who that is in ${title}: ${label}`, text: tie.what, prose: true }] : []),
+      ...(own && !tie ? [{ at: `the title of ${title}: ${label}`, text: own, prose: false }] : []),
       { at: `${title}: ${label}`, text, prose },
     ]),
   ]);
@@ -54,7 +57,8 @@ function namesIn(texts: readonly Text[], what: Found["what"], names: Iterable<Re
       for (const { 0: words, index } of text.matchAll(name)) {
         if (spellings.has(words)) continue;
         spellings.add(words);
-        found.push({ what, words, at, around: around(text, index, words.length), canGive: prose && what === "persona" });
+        const gives = prose === "name" ? words === text.trim() : prose;
+        found.push({ what, words, at, around: around(text, index, words.length), canGive: gives && what === "persona" });
       }
     }
   }

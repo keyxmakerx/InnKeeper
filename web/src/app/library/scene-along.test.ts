@@ -187,3 +187,43 @@ test("whoever takes the scene has the map below their copy, with its own places"
   expect(inns[0]!.place).toMatch(/^piece:/);
   copy.close();
 });
+
+test("a scene with its map takes only the ticked connection along, and a hidden place brings none", async () => {
+  const tie = (at: number, name: string) => ({
+    id: `00000000-0000-4000-8000-0000000000a${at}`,
+    to: null,
+    name,
+    what: "aunt",
+    line: "",
+    reader: "everyone" as const,
+  });
+  const [ticked, other, hidden] = [tie(1, "Petra Holt"), tie(2, "Maud Ferris"), tie(3, "Silas Crewe")];
+  const away = (at: number) => ({ to: `00000000-0000-4000-8000-0000000000b${at}` });
+  const { all, own, cave, maps } = await inn((records, scene) => {
+    const give = (id: string, ties: Piece["ties"] & object) => {
+      const one = records.find((one) => one.id === id)!;
+      one.content = { ...(one.content as Piece), ties };
+    };
+    give(scene.cast[0]!.piece, [{ ...ticked, ...away(1) }, { ...other, ...away(2) }]);
+    // They are in the collection, but not in the scene.
+    const somebody = records.find(({ id }) => id === scene.cast[0]!.piece)!;
+    for (const [at, { name }] of [ticked, other].entries()) {
+      const id = away(at + 1).to;
+      records.push({ ...somebody, id, content: { ...(somebody.content as Piece), id, name, ties: [] } });
+    }
+    give(records.find(({ content }) => (content as Piece).name === "Whisper Cave")!.id, [{ ...hidden, ...away(3) }]);
+  });
+  const withCave = own((pick) => ({ ...pick, places: [...pick.places, `piece:${cave}`] }));
+  const { story, pictures, tiesLeftOut } = draft(withCave, all, [], {}, undefined, [ticked.id]);
+  checkStory(story, false, pictures.length);
+  expect(mapsOf(story)).toBeDefined();
+  const { cast } = (story.body as Extract<PublicStory["body"], { scene: unknown }>).scene;
+  expect(cast.flatMap(({ piece }) => piece.ties ?? []).map(({ name }) => name)).toEqual(["Petra Holt"]);
+  expect(tiesLeftOut.map(({ id }) => id)).toEqual([other.id]);
+  expect(tiesLeftOut[0]!.label).toContain("Maud Ferris");
+  // The cave came only for the map.
+  expect(story.books[0]!.pieces).toMatchObject([{ name: "Whisper Cave" }]);
+  expect(story.books[0]!.pieces[0]!.ties ?? []).toEqual([]);
+  for (const name of ["Maud Ferris", "Silas Crewe"]) expect(JSON.stringify(story)).not.toContain(name);
+  maps.close();
+});
