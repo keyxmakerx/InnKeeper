@@ -3176,6 +3176,9 @@ export class Desk {
       const word = suggested.people.find(({ what }) => isSame(what, one.what))?.back;
       const back = one.back ?? (word && (one.knows ?? "everyone") === "everyone" ? { what: word, line: "" } : undefined);
       if (!back) continue;
+      // Without a line an AI makes one up. This one has both names in it, and fits on both pages
+      // unless only this one knows it.
+      if (!back.line && one.knows !== "character") back.line = one.line;
       const said = { from: draft, back, ...(one.knows === "narrator" ? { knows: one.knows } : {}) };
       if (isFound) others.push({ ...said, to: drafted ?? thing! });
       else this.untied.push({ ...said, name: one.who });

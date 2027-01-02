@@ -76,6 +76,16 @@ test("a brother stands on both pages once both cards are kept", async () => {
 });
 
 const whole = (name: string, more: object = {}) => ({ kind: "character", name, age: 40, line: "Works at the harbour.", ...WHOLE, ...more });
+
+test("without a line for the other side the same one stands on both pages, unless only one of them knows it", async () => {
+  for (const name of ["Marta", "Tobias", "Jory"]) add(name);
+  const line = "Tobias owes Marta a boat.";
+  const ties = [{ who: "Tobias", what: "brother", line, back: "sister" }, { who: "Jory", what: "uncle", line: "Jory is her real father, and only Marta knows.", back: "niece", knows: "character" }];
+  await say("Make Tobias the brother and Jory the uncle of Marta", { search: { words: "marta" }, "search#2": { words: "tobias" }, "search#3": { words: "jory" } }, { read: { ref: "Marta" } }, { more_of_them: { ref: "Marta", ties } }, "Here.");
+  expect(partsOf(draftOf("Tobias"))).toEqual([["Connection: Marta", "", `sister: ${line}`]]);
+  expect(partsOf(draftOf("Jory"))).toEqual([["Connection: Marta", "", "niece"]]);
+});
+
 const fair = { kind: "scene", name: "The Fair", sections: [{ title: "Situation", text: "Snow falls on the stalls." }, ...EVENTS], cast: ["Mara Quill", "Tomas Reed"] };
 
 test("two people of a new scene are tied together, whoever is written first", async () => {
