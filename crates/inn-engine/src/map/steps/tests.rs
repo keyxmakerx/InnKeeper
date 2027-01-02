@@ -1967,3 +1967,57 @@ fn ground_around_a_place_does_not_go_under_the_one_beside_it() {
     let dorms = page.area(id(1));
     assert!(dorms.corners().iter().all(|corner| !cells.holds(*corner)));
 }
+
+#[test]
+fn what_stays_empty_goes_with_the_name_it_was_said_of() {
+    let left = |page: &Page| {
+        let first = page.maps.iter().find(|map| map.id == first_map(STORY));
+        first.unwrap().plain_left.clone()
+    };
+    let leave = |names: &[&str], empty| MapStep::LeaveEmpty {
+        places: names.iter().map(|name| place(name)).collect(),
+        empty,
+    };
+    let mut page = Page::new(&["inn", "mill"]);
+    page.done(&[
+        put("barn", MapWhere::Anywhere),
+        leave(&["inn", "mill", "barn"], true),
+    ]);
+    page.knows("barn");
+    page.known.last_mut().unwrap().been = false;
+    page.done(&[leave(&["inn"], true)]);
+    assert_eq!(left(&page), [place("mill"), place("barn"), place("inn")]);
+    page.done(&[leave(&["inn"], false)]);
+
+    // Another name takes it along, and a page of its own ends it.
+    let looks = MapLooks {
+        name: Some("Old barn".into()),
+        ..MapLooks::default()
+    };
+    page.done(&[MapStep::Look {
+        item: at("barn"),
+        looks,
+    }]);
+    assert_eq!(left(&page), [place("mill"), place("old barn")]);
+    page.known.retain(|one| one.place != place("barn"));
+    page.knows("old barn");
+    let now = MapPlace::Piece(id(9));
+    page.done(&[MapStep::Become {
+        place: place("old barn"),
+        now: now.clone(),
+    }]);
+    assert_eq!(left(&page), [place("mill")]);
+
+    // Only for what can be seen and is nothing but a name.
+    let hidden = (0, MapRefusal::Unknown);
+    assert_eq!(page.change(&[leave(&["cave"], true)]), [hidden]);
+
+    // The message that named it was written again. The next change forgets it.
+    page.known.retain(|one| one.place != place("mill"));
+    page.done(&[put("well", MapWhere::Anywhere)]);
+    assert_eq!(left(&page), []);
+
+    page.done(&[leave(&["inn"], true)]);
+    page.done(&[MapStep::TakeOff { item: at("inn") }]);
+    assert_eq!(left(&page), []);
+}

@@ -787,6 +787,7 @@ impl Out<'_> {
             // Where a name comes from, which the offer has said to the user.
             thought_of: _,
             suggested: _,
+            plain_left: _,
         } = &map;
         let mut public = PublicMap {
             name: name.clone(),
@@ -1420,6 +1421,7 @@ mod tests {
                 { "place": "loose:hushed ford", "name": "HUSHED ford" }],
             "thought_of": ["loose:old oak", "loose:pantry", "loose:hushed ford"],
             "suggested": ["loose:hushed ford"],
+            "plain_left": ["loose:hushed ford"],
         });
         let inside = json!({
             "id": id(20), "name": "HUSHED rooms", "inside": inn,

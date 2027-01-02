@@ -15,7 +15,9 @@ import { LONGEST_LEVEL } from "../levels/levels.svelte";
 import { address, type Screen } from "../shell/address";
 import { type Field, pieceOf } from "./apply";
 import { asksForEvents, isSpokenOf, asWanted, EVENTS, eventsIn, eventsOf, type Happening, strangersIn, wantsNoEvents } from "./events";
+import type { MapPlace } from "../../protocol/MapPlace";
 import type { MapPlaceOf } from "./formap";
+import { pageOf } from "./sights.svelte";
 import { collectionOf, isThrownAway, labelOf, type Draft, type Drafts, isNewKind, isSame, NEW_KINDS, type NewKind, type Wanted } from "./drafts.svelte";
 import { isTopic, TOPICS } from "./help";
 import { type Circle, circleOf, isPlace, type Member, type Place, type Told, toldOf } from "./circle";
@@ -41,7 +43,7 @@ import { givenAway, leftOver, isForAll, isSameTitle, sayYou, tellSecrets, tidy, 
 import { ASKS_NOTHING, asksFor, type AsksFor, goesOn, picks, LEVEL_NAMES, LEVELS, LONGEST_NOTE } from "./ownwords";
 import { traitIn } from "./traits";
 import { besideForAi, besideIn, dressedIn, isAboutBeside, WEARS, wantsOutfit } from "./beside";
-import { filledBy, type Gap as Empty, gapsOf, isBare, type Missing, onlyMissing, toFill } from "./missing";
+import { describing, filledBy, type Gap as Empty, gapsOf, isBare, type Missing, onlyMissing, toFill } from "./missing";
 import { type Adds, onlyAdded } from "./more";
 import { lackingIn, meansOther, withoutPeople } from "./whole";
 import { exceptIn, givesNickname, goesOnClearing, howMany, inBrackets, isForScene, isLeftAlone, isNamedIn, isNobody, isPlayer, isRole, looksWide, meansStory, meansThem, nicknameIn, noesIn, points, saysAll, saysHome, saysMany, saysOneHome, staysOutOfScene, takesBack, wantsCleared, wantsNew, wantsSeveral, withoutNames } from "./words";
@@ -1320,7 +1322,8 @@ export class Desk {
   wantsMore(): boolean {
     const { drafts } = this.options;
     if (this.adds?.only) {
-      return this.naked.length > 0 || [...this.filling].some((id) => !this.wrote.some(({ thing }) => thing === id));
+      const isOpen = (place: MapPlace) => !drafts.all.some((one) => one.place === place);
+      return this.naked.length > 0 || [...this.placing.keys()].some(isOpen) || [...this.filling].some((id) => !this.wrote.some(({ thing }) => thing === id));
     }
     const people = drafts.all.flatMap((one) => drafts.peopleOf(one));
     return people.length ? people.some(({ draft }) => !draft) : wantsSeveral(this.words);
@@ -1442,12 +1445,14 @@ export class Desk {
     return !things.of("chat").every((one) => things.mayGoTo(one, service));
   }
 
-  /** The open map in words, if this service may read its story. Asks if it may not. */
-  async mapInWords(service: ServiceRef, words = this.options.asked()): Promise<{ map: string; places: string; scene: string } | undefined> {
-    const { things, map } = this.options;
+  /** The open map in words, if this service may read its story. Asks if it may not. `toFill` is
+   * one on which places are described, and then what happened there goes along too. */
+  async mapInWords(service: ServiceRef, words = this.options.asked(), toFill?: OpenMap): Promise<{ map: string; places: string; scene: string } | undefined> {
+    const { things } = this.options;
+    const map = toFill ? () => toFill : this.options.map;
     await things.ready();
     const story = things.get(map()?.of ?? "");
-    if (!story || this.unsure) return undefined;
+    if (!story || map()?.unsure) return undefined;
     // Names of the map that it already has tell nothing new.
     const strange = this.texts || [...this.maps].some((one) => one !== story.id);
     const isDrafted = story.collection === "scene" && !!map()?.isDrafted;
@@ -1462,7 +1467,9 @@ export class Desk {
     const circle = isPlace(now) ? await circleOf(things, now) : undefined;
     const isOwnText = isPlace(now) && (await isOurs(now.content));
     // “Draw the school as in the story” means what was played, too.
-    const told = now?.collection === "chat" && meansStory(this.words) ? await this.toldForMap(now) : "";
+    // What is written about a place goes to whoever plays there too. They may not know all of it.
+    const goesAlong = toFill ? !this.isPlayedByOthers(story.id) : meansStory(this.words);
+    const told = now?.collection === "chat" && goesAlong ? await this.toldForMap(now) : "";
     if (told === undefined || (isPlace(now) && this.placesKeptFrom(now, service).length)) return undefined;
     // Before the last look at what is open, or that could change once more until it is told.
     await this.lookAtMap(story.id);
@@ -1480,7 +1487,7 @@ export class Desk {
       this.draftedMaps.add(story.id);
       this.mapsTo.push({ scene: story.id, service });
     }
-    this.toldOf.add(story.id);
+    if (!toFill) this.toldOf.add(story.id);
     const written = this.writtenOnMap(open, circle, service, words);
     for (const { thing, own, isStrange } of written.told) {
       this.takeOwn(circle!.place, own);
@@ -2039,6 +2046,8 @@ export class Desk {
     // What was kept a moment ago may still be on its way.
     await drafts.settled();
     await things.ready();
+    const page = this.pageFor(wanted);
+    if (page) return this.fill(page, wanted, service);
     const ref = typeof wanted.ref === "string" ? wanted.ref : "";
     const id = this.refs.get(ref);
     let draft = drafts.byRef(ref);
@@ -2449,6 +2458,16 @@ export class Desk {
 
   // What is missing
 
+  /** Whose map belongs to the open page. None while one person or one page of it is open, or if
+   * others play there too, unless it is the map itself. */
+  mapOf(screen: Screen): { story: string } | { scene: string } | undefined {
+    const isMap = screen.name === "map" || screen.name === "sceneMap";
+    if (!isMap && (!["play", "write", "change"].includes(screen.name) || opener.entry || ("piece" in screen && screen.piece))) return undefined;
+    const place = this.placeOn(screen);
+    if (!place || (!isMap && this.isPlayedByOthers(place.id))) return undefined;
+    return place.collection === "chat" ? { story: place.id } : { scene: place.id };
+  }
+
   /** Who has empty parts on the open page, for the person's own screen. No AI is asked. What is
    * hidden from the person is left out, as if it were not there. */
   async lacking(screen: Screen): Promise<Missing[]> {
@@ -2487,12 +2506,59 @@ export class Desk {
   get isDressing(): boolean {
     return this.dressing.size > 0;
   }
+  /** Places that get their page only now, with their names. */
+  private readonly placing = new Map<MapPlace, string>();
+  get isPlacing(): boolean {
+    return this.placing.size > 0 || [...this.filling].some((id) => this.options.things.get(id)?.collection === "lore");
+  }
+  /** The places among `adds.only` for the AI, with what is known of where they lie. */
+  private async readPlaces(service: ServiceRef): Promise<string[]> {
+    const { things } = this.options;
+    const { only, map } = this.adds ?? {};
+    const lacking = () => map?.undescribed().filter(({ place }) => only?.has(place)) ?? [];
+    const asked = lacking();
+    const told = map && asked.length ? await this.mapInWords(service, asked.map(({ name }) => name).join(", "), map) : undefined;
+    if (!told) return [];
+    const pages: string[] = [];
+    // A question may have been open for long.
+    for (const { place, name } of lacking()) {
+      const id = pageOf(place);
+      if (!id) {
+        this.placing.set(place, name);
+        continue;
+      }
+      const thing = things.get(id);
+      if (!thing || this.isSpoiler(thing)) continue;
+      const read = await this.read({ ref: this.refOf(thing) }, service);
+      if (!("text" in read)) continue;
+      this.filling.add(id);
+      pages.push(`${JSON.stringify(read)}\nMissing there: a description of the place`);
+    }
+    if (this.placing.size) pages.push(`Places without a page: ${[...this.placing.values()].map((name) => `“${inBrackets(name)}”`).join(", ")}\nMissing: a description of each`);
+    return pages.length ? [told.places, ...(told.scene ? [told.scene] : []), ...pages] : [];
+  }
+  /** The page that the AI means by a name, while it describes places. */
+  private pageFor({ ref, name }: Record<string, unknown>): Draft | undefined {
+    const { drafts } = this.options;
+    if (!this.adds?.only || (typeof ref === "string" && (this.refs.has(ref) || drafts.byRef(ref)))) return undefined;
+    const called = fold(textIn(name)?.trim() ?? "");
+    const [place, own] = [...this.placing].find(([, one]) => fold(one) === called) ?? [];
+    if (!place || !own) return undefined;
+    const there = drafts.all.find((one) => one.place === place);
+    if (there) return there;
+    const draft = this.beginNew("place");
+    drafts.isPageOf(draft, place, own);
+    return draft;
+  }
+
   /** The pages of `adds.only` for the AI, with what is empty there. It asks first, as for any
    * other reading. Call it after `where`. */
   async readToFill(service: ServiceRef): Promise<string[]> {
     const { things } = this.options;
     this.filling.clear();
     this.dressing.clear();
+    this.placing.clear();
+    const places = await this.readPlaces(service);
     const open = this.home === undefined ? undefined : things.get(this.home);
     const story = open?.collection === "chat" ? await things.inStory(open.content) : undefined;
     const unclothed = new Set(story?.unclothed());
@@ -2524,7 +2590,7 @@ export class Desk {
         pages.push(JSON.stringify(ledger), `The newest messages:\n${[...newest].slice(-FOR_CLOTHES).join("")}`);
       } else this.dressing.clear();
     }
-    return pages;
+    return [...places, ...pages];
   }
 
   /** Tells whose age is missing, or drafts it. It never changes an age that is stated. */
@@ -2760,6 +2826,8 @@ export class Desk {
     const { drafts } = this.options;
     if (!isNewKind(kind)) return false;
     await this.options.things.ready();
+    const page = this.pageFor(wanted);
+    if (page) return "draft" in (await this.fill(page, wanted, service));
     const name = tidy(wantedIn(wanted)).name?.trim();
     const last = drafts.all.findLast((one) => one.kind === kind);
     // The app has them already.
@@ -2824,7 +2892,9 @@ export class Desk {
     const texts = draft.kind === "scene" && draft.isNew && draft.awaited.length ? withoutPeople(all) : all;
     const { adds } = this;
     const asked = adds?.only && draft.collection === "character" && "sections" in now.content ? onlyMissing(texts, now.content as Piece, adds.only.get(draft.id) ?? []) : undefined;
-    const fitting = adds?.only ? (asked?.fitting ?? { sections: [] }) : adds ? onlyAdded(texts, draft, now.content, adds) : texts;
+    const isPlaced = !!adds?.only && draft.collection === "lore" && "sections" in now.content && (draft.place ? this.placing.has(draft.place) : this.filling.has(draft.id));
+    const described = isPlaced ? describing(texts, now.content as Piece, draft.place && this.placing.get(draft.place)) : undefined;
+    const fitting = adds?.only ? (described ?? asked?.fitting ?? { sections: [] }) : adds ? onlyAdded(texts, draft, now.content, adds) : texts;
     // Not before it is written, or nobody could answer again after an answer that broke off.
     if (adds?.isWho && (fitting.opening || fitting.sections.length)) draft.knowsYou = true;
     // Nor would the list of drafts, by what is on it: a part shows only where it changes something.

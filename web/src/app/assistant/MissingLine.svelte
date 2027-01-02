@@ -2,6 +2,7 @@
   import Button from "../../ui/Button.svelte";
   import type { Screen } from "../shell/address";
   import { type Missing, MOST_PEOPLE, saidOfAll } from "./missing";
+  import { onMap } from "./onmap.svelte";
   import { opener } from "./opener.svelte";
   import type { Talk } from "./talk.svelte";
 
@@ -15,7 +16,16 @@
     return () => (isOver = true);
   });
   const page = $derived(JSON.stringify([screen, opener.entry]));
-  const shown = $derived(talk.isFull ? [] : all.slice(0, MOST_PEOPLE));
+  $effect(() => {
+    void [talk.busy, opener.entry, onMap.map];
+    void talk.lookAround(screen);
+  });
+  const isMap = $derived(screen.name === "map" || screen.name === "sceneMap");
+  const shown = $derived.by(() => {
+    if (talk.isFull) return [];
+    const places = talk.undescribed;
+    return (isMap ? [...places, ...all] : [...all, ...places]).slice(0, MOST_PEOPLE);
+  });
 </script>
 
 {#if shown.length}

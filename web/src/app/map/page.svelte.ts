@@ -37,6 +37,7 @@ import { StoryMemory, WITHOUT_AI } from "../memory/memory.svelte";
 import { Maps } from "./maps.svelte";
 import { type Sowing, sowing } from "./mixes";
 import { copied, madeElsewhere, newHere, type Theirs } from "./own/others";
+import { hasNoText } from "../characters/whole";
 import { isOn, peopleOn } from "./people";
 import type { SceneAsStory } from "./scene.svelte";
 
@@ -51,6 +52,9 @@ const REFUSED: Record<MapRefusal, string> = {
   impossible: "That does not fit there.",
   unknown: "That is not on the map any more.",
 };
+
+/** What the buttons of the map call something new, until the person names it. */
+const APP_NAMED = /^(?:New place|Room)(?: \d+)?$/i;
 
 const TOO_DEEP = "Maps can lie in each other only five deep.";
 /** Something that the user may want next, to be offered once. */
@@ -1057,11 +1061,40 @@ export class MapPage<S extends MapStory = MapStory> {
       }));
       if (!isSaved) return undefined;
     }
-    const map = this.maps.all.find((one) => isOn(one, place));
-    // Where nobody put it on a map, its name leads from one to the other.
-    if (map) this.take([{ become: { place, now: `piece:${piece.id}` } }], undefined, map.id);
+    this.become(place, piece.id);
     return piece.id;
   }
+  private become(place: MapPlace, piece: string): void {
+    const map = this.maps.all.find((one) => isOn(one, place));
+    // Where nobody put it on a map, its name leads from one to the other.
+    if (map) this.take([{ become: { place, now: `piece:${piece}` } }], undefined, map.id);
+  }
+  /** The same, of a page that was made elsewhere. */
+  async becomes(place: MapPlace, piece: string): Promise<void> {
+    this.become(place, piece);
+    await this.maps.flush();
+    if (this.maps.failed) throw new Error("the map is not saved");
+  }
+
+  /** See `OpenMap`. Nothing that is hidden from the persona is named, and it does not count
+   * either. A place whose page says anything, for whomever, is not one of them. */
+  readonly undescribed = $derived.by((): { place: MapPlace; name: string }[] => {
+    const { known, maps, story } = this;
+    if (!known || story.unsure || !maps.canChange || !maps.settings?.on) return [];
+    const plain = new Set(maps.saved(maps.first)?.plain_left ?? []);
+    const pages = [...this.lore.values()];
+    const all = this.knows.names.filter(({ place, name }) => {
+      if (APP_NAMED.test(name) || !maps.atlas.maps.some((map) => isOn(map, place))) return false;
+      // A room is named with its house. A page for “Kitchen” would be one for every kitchen.
+      if (place.startsWith("loose:")) return place === loose(name) && !plain.has(place) && !pages.some((one) => same(one.name, name));
+      const page = this.piece(place);
+      return !!page && hasNoText(page);
+    });
+    // Where somebody is comes first, and then what was named last.
+    const people = known.people.filter(({ shown }) => !shown);
+    const isBusy = ({ place }: NamedPlace) => people.some(({ at, room }) => at === place || room === place);
+    return [...all].reverse().sort((one, two) => Number(isBusy(two)) - Number(isBusy(one)));
+  });
 
   private async savePiece(id: string, change: (now: Piece) => Piece): Promise<void> {
     try {

@@ -297,6 +297,12 @@ pub enum MapStep {
     /// Of the places that the steps before added or named: an AI thought of them, not
     /// the user. A name from the user takes that off again.
     Suggested(Vec<MapPlace>),
+    /// These places stay without a description, or no longer. Only for a place that is
+    /// nothing but a name.
+    LeaveEmpty {
+        places: Vec<MapPlace>,
+        empty: bool,
+    },
     /// Of the map itself.
     Map {
         name: Option<String>,
@@ -399,6 +405,7 @@ pub fn change(
             desk.is_lost = done.is_err();
         }
     }
+    desk.forget_gone();
     // A house that was laid out by itself stays unstored until it is changed.
     let laid_out = seen.houses.iter().filter(|house| house.id != map);
     let was: HashMap<Uuid, &StoryMap> = maps
@@ -797,6 +804,7 @@ impl<'a> Desk<'a> {
             MapStep::CopyFloor { floor, id } => self.copy_floor(*floor, *id),
             MapStep::TakeOffFloor { floor } => self.take_off_floor(*floor),
             MapStep::Suggested(places) => self.suggest(places),
+            MapStep::LeaveEmpty { places, empty } => self.leave_empty(places, *empty),
             MapStep::Map {
                 name,
                 distance,
@@ -1042,6 +1050,40 @@ impl<'a> Desk<'a> {
         checked(map)
     }
 
+    fn leave_empty(&mut self, places: &[MapPlace], empty: bool) -> Done {
+        for place in places {
+            self.knows(place)?;
+            if matches!(place, MapPlace::Piece(_)) {
+                return Err(MapRefusal::Impossible);
+            }
+        }
+        let first = self.first;
+        let map = self.maps.entry(first).or_insert_with(|| blank(first, ""));
+        map.plain_left.retain(|one| !places.contains(one));
+        if empty {
+            map.plain_left.extend(places.iter().cloned());
+        }
+        checked(map)
+    }
+
+    /// A name that the story took back does not stay in the list either.
+    fn forget_gone(&mut self) {
+        let Some(mut left) = self
+            .maps
+            .get_mut(&self.first)
+            .map(|map| take(&mut map.plain_left))
+        else {
+            return;
+        };
+        left.retain(|place| {
+            let mut maps = self.maps.values();
+            self.known.contains_key(place) || maps.any(|map| map.thought_of.contains(place))
+        });
+        if let Some(map) = self.maps.get_mut(&self.first) {
+            map.plain_left = left;
+        }
+    }
+
     /// The map on which a place lies, or the outer one of the places that it is in.
     fn map_with(&self, place: &MapPlace) -> Option<Uuid> {
         let mut place = place;
@@ -1119,6 +1161,12 @@ impl<'a> Desk<'a> {
             }
             // Under another name it counts by who thought of that one.
             map.suggested.retain(|one| one != place);
+            match now {
+                MapPlace::Loose(_) if !map.plain_left.contains(now) => {
+                    map.plain_left.iter_mut().for_each(swap);
+                }
+                _ => map.plain_left.retain(|one| one != place),
+            }
             for one in &mut map.within {
                 swap(&mut one.place);
                 swap(&mut one.inside);
@@ -1668,6 +1716,7 @@ impl<'a> Desk<'a> {
             map.ways
                 .retain(|way| way.from != *place && way.to != *place);
             map.called.retain(|one| one.place != *place);
+            map.plain_left.retain(|one| one != place);
             map.shapes.retain(|one| one.belongs != belongs);
             map.things.retain(|one| one.belongs != belongs);
             map.stairs.retain(|one| one.belongs != belongs);
