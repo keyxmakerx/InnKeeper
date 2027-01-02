@@ -212,7 +212,7 @@
     look = ownMaps.lookOf(map);
     const offered = offerMaps(ownMaps.whole, map);
     const last = link?.source.id === (isScene ? ownMaps.story : map) && link.pick?.map === map ? link.pick : undefined;
-    const usual = isScene ? scenePick(offered, map, ownMaps.secret) : usualPick(offered, map);
+    const usual = isScene ? scenePick(offered, map, ownMaps.secret) : usualPick(offered, map, false, undefined, ownMaps.secret);
     pick = last ? pickAgain(last, offered, before?.story) : usual;
     if (!isScene && ownMap) choose({ kind: "map", content: ownMap });
   }
@@ -825,7 +825,7 @@
             Others get the drawn map, as you see it below.
           </Notice>
         {/if}
-        <PickMap {offer} bind:pick written={ownMaps.written} secret={ownMaps.secret} scene={!isMap} />
+        <PickMap {offer} bind:pick written={ownMaps.written} secret={ownMaps.secret} along={isMap ? undefined : "scene"} />
         {#if made && mapsOf(made.story)}
           <h3>What others will see</h3>
           <PublicMap story={made.story} spoilers={spoiled} picture={pictureOf} />

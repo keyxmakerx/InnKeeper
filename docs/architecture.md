@@ -2137,6 +2137,9 @@ secret.
   or times. The screen points out the persona's name and offers to put
   `{{user}}` in its place.
 - The author's note and the user's own instructions stay out unless ticked.
+- The map stays out unless ticked. It is the same part as in a published scene (above), with
+  the same picks at first. Who is where and who lives where never go. The page says so if the
+  map stays behind. Whoever keeps the copy has it below the story and below its scene.
 - Every id is new, so two receivers cannot see that they got the same thing.
 - The confirmation screen shows all of it before it is sent.
 

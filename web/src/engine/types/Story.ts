@@ -57,6 +57,12 @@ changed?: Array<string>,
  */
 ways?: Array<DrawnWay>, 
 /**
+ * What ties lead to and is not in the story, if its name may be told: it was looked
+ * for and is no surprise, or was deleted. A tie to anything else that is missing here
+ * is told to nobody.
+ */
+beyond?: Array<string>, 
+/**
  * What the user wants in all their stories of a level. Only one of them is ever sent,
  * and none where other people play.
  */

@@ -184,6 +184,7 @@ mod tests {
             user: None,
             changed: Vec::new(),
             ways: Vec::new(),
+            beyond: Vec::new(),
             levels: None,
             turn_seed: 1,
         }

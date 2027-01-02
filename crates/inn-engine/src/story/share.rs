@@ -13,6 +13,8 @@ use super::copy::{Copied, CopiedSubject, copy_story};
 use super::names::{Names, names_of};
 use super::publish::{Numbers, PublishError, Selection, Subject, publish};
 use super::ties::to_whoever_plays;
+use crate::library::Prepared;
+use crate::map::{MapPick, WholeMaps, publish_with_scene};
 
 /// What the user ticked beside the story itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
@@ -48,6 +50,8 @@ pub struct WholeStory<'a> {
     pub ties: &'a [Uuid],
     /// The branch on screen, oldest first. Empty unless the user ticked it.
     pub messages: &'a [SavedMessage],
+    /// Its maps, and what the user picked of them. None unless they ticked it.
+    pub maps: Option<(WholeMaps<'a>, &'a MapPick)>,
 }
 
 #[derive(Clone, PartialEq, Serialize, TS)]
@@ -131,6 +135,7 @@ pub fn share_story(whole: WholeStory, choice: ShareChoice) -> Result<Shared, Pub
         characters,
         ties,
         messages,
+        maps,
     } = whole;
     let adjust = |piece: &Piece| adjusted(piece, story);
     let cast: Vec<Piece> = cast.iter().map(adjust).collect();
@@ -151,6 +156,18 @@ pub fn share_story(whole: WholeStory, choice: ShareChoice) -> Result<Shared, Pub
         },
         &mut numbers,
     )?;
+    let mut prepared = Prepared {
+        story: published.story,
+        pictures: published.pictures,
+        numbers,
+        left_out: Vec::new(),
+        tags_left_out: Vec::new(),
+        ties_left_out: published.ties_left_out,
+    };
+    if let Some((maps, pick)) = maps {
+        publish_with_scene(maps, pick, kinds, &mut prepared)?;
+    }
+    let numbers = &prepared.numbers;
     let in_cast = |id: Uuid| {
         let is_there = cast.iter().any(|piece| piece.id == id)
             && story.cast.iter().any(|member| member.piece == id);
@@ -215,7 +232,7 @@ pub fn share_story(whole: WholeStory, choice: ShareChoice) -> Result<Shared, Pub
     let share = Share {
         explicit: choice.explicit,
         adults_in_messages: choice.adults_in_messages,
-        story: published.story,
+        story: prepared.story,
         play: Some(play),
         pictures: Vec::new(),
     };
@@ -226,9 +243,9 @@ pub fn share_story(whole: WholeStory, choice: ShareChoice) -> Result<Shared, Pub
             Vec::new()
         },
         share,
-        pictures: published.pictures,
+        pictures: prepared.pictures,
         left_out,
-        ties_left_out: published.ties_left_out,
+        ties_left_out: prepared.ties_left_out,
         my_names: names.whole,
     })
 }
@@ -1044,6 +1061,7 @@ mod tests {
                 characters: &[],
                 ties: &[],
                 messages: &example.messages,
+                maps: None,
             },
             choice,
         );

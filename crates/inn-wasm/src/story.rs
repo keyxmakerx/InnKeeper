@@ -191,6 +191,9 @@ enum ToShare {
         cast: Vec<Piece>,
         personas: Vec<Piece>,
         messages: Vec<SavedMessage>,
+        /// With what the user picked. Only if they ticked it.
+        #[serde(default)]
+        maps: Option<Box<(crate::map::Whole, inn_engine::map::MapPick)>>,
     },
 }
 
@@ -232,6 +235,7 @@ pub fn make_share(
             cast,
             personas,
             messages,
+            maps,
         } => {
             let whole = story::WholeStory {
                 story: roleplay,
@@ -242,6 +246,7 @@ pub fn make_share(
                 characters: &characters,
                 ties: &ties,
                 messages,
+                maps: maps.as_deref().map(|(whole, pick)| (whole.all(), pick)),
             };
             story::share_story(whole, choice)
         }
