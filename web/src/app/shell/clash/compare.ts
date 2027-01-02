@@ -52,6 +52,10 @@ export const GUARDS: Record<string, (now: unknown, before: unknown) => boolean> 
   // AI on the user's own computer.
   taste: (now) => now === false,
   home: (now) => now === true,
+  // Of close moments: who may begin, and a theme that waits for a yes.
+  may_begin: (now) => now === false,
+  yes: (now) => now === false,
+  first_move: (now) => now === "only_me",
   // Of the map: it shows where people are that the persona cannot see.
   everyone: (now) => now === false,
   // Of a memory: who is never told it, and who was told it all the same.
@@ -103,7 +107,7 @@ export const WHOLE: readonly (readonly string[])[] = [
 ];
 
 /** What was made from a message's text, and says nothing beside another text. */
-const MADE_FROM_TEXT = ["revision", "mark", "ledger", "events", "hints", "stamp", "model", "ended"];
+const MADE_FROM_TEXT = ["revision", "mark", "ledger", "events", "hints", "first_move", "stamp", "model", "ended"];
 
 /** The fields of this record that stay together. */
 function groupOf(names: ReadonlySet<string>, here: Fields, there: Fields) {
@@ -218,6 +222,11 @@ function fields(
     // What one side wrote is not ours because the other side is.
     if (name === "shipped") {
       if (mine && theirs) joined[name] = true;
+      continue;
+    }
+    // Of a message: somebody may have begun in it, whichever device knows.
+    if (name === "first_move" && (mine === true || theirs === true)) {
+      joined[name] = true;
       continue;
     }
     const most = LEFT_EMPTY[name];

@@ -9,9 +9,9 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use inn_protocol::{
-    Audience, Book, GoneSection, MessageReader, OWN_LIMITS, OwnBy, OwnContent, OwnKind, OwnPiece,
-    OwnState, Piece, PlayerLimit, Presence, Present, Private, Reader, SavedMessage, SavedRoleplay,
-    Section, ShortForm, Speaker, Start, StoryPart, StoryProblem,
+    Audience, Book, ClosePerson, GoneSection, MessageReader, OWN_LIMITS, OwnBy, OwnContent,
+    OwnKind, OwnPiece, OwnState, Piece, PlayerLimit, Presence, Present, Private, Reader,
+    SavedMessage, SavedRoleplay, Section, ShortForm, Speaker, Start, StoryPart, StoryProblem,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -671,11 +671,32 @@ fn joined(roleplay: &SavedRoleplay, is: &dyn Fn(Uuid) -> Uuid) -> SavedRoleplay 
         kept.insert((one.whose, one.line.clone()))
     });
     rename_all(&mut roleplay.clothes_left, is);
+    join_close(&mut roleplay.close.people, is);
     for opening in &mut roleplay.openings {
         opening.speaker = opening.speaker.map(is);
         rename_all(&mut opening.stage, is);
     }
     roleplay
+}
+
+/// The line of whoever is meant counts. A "no" to who may begin counts from either, and a
+/// "yes" only for whom the user gave it.
+fn join_close(people: &mut Vec<ClosePerson>, is: &dyn Fn(Uuid) -> Uuid) {
+    let may_not = people.iter().filter(|one| one.may_begin == Some(false));
+    let may_not: HashSet<Uuid> = may_not.map(|one| is(one.piece)).collect();
+    people.sort_by_key(|one| is(one.piece) != one.piece);
+    let mut seen = HashSet::new();
+    people.retain_mut(|one| {
+        let who = is(one.piece);
+        if who != one.piece {
+            one.may_begin = None;
+        }
+        one.piece = who;
+        if may_not.contains(&one.piece) {
+            one.may_begin = Some(false);
+        }
+        seen.insert(one.piece)
+    });
 }
 
 fn rename_all(ids: &mut Vec<Uuid>, is: &dyn Fn(Uuid) -> Uuid) {

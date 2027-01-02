@@ -85,6 +85,7 @@ fn message(n: u128, from: Speaker, text: &str) -> SavedMessage {
             hint: id(904),
             what: HintStep::TurnedAway,
         }],
+        first_move: true,
         events: vec![EventChange {
             event: id(904),
             change: EventStep::Started,
@@ -127,6 +128,11 @@ fn story() -> SavedRoleplay {
         "ledger": { "starts": [
             { "whose": id(WREN), "line": "feeling", "now": "SECRET", "secret": true },
         ]},
+        "close": {
+            "choices": { "first_move": "either" },
+            "people": [{ "piece": id(WREN), "may_begin": true, "text": "SECRET" }],
+            "themes": [{ "id": id(906), "yes": true }],
+        },
     }))
     .unwrap();
     story.cast = vec![
@@ -221,6 +227,7 @@ fn leaves(sent: &impl Serialize) -> String {
     assert!(!text.contains("SECRET"), "{text}");
     // When somebody was made is for their owner alone.
     assert!(!text.contains("4242424242"), "{text}");
+    assert!(!text.contains("first_move") && !text.contains("may_begin"));
     let left = (1..NEW).find(|n| text.contains(&id(*n).to_string()));
     assert_eq!(left, None, "{text}");
     text

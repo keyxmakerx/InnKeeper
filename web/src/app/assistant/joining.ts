@@ -3,6 +3,7 @@ import type { Scene } from "../../protocol/Scene";
 import type { Draft } from "./drafts.svelte";
 import type { Thing } from "./things";
 import type { Things } from "./things";
+import { closeWithout } from "../close/close.svelte";
 
 /** An open story or scene that somebody new joins once they are kept. */
 export interface Joins {
@@ -78,7 +79,7 @@ export function withoutPerson<T extends SavedRoleplay | Scene>(content: T, id: s
       speaker: one.speaker === id ? null : one.speaker,
       stage: one.stage.filter((piece) => piece !== id),
     })),
-    ...("adjusted" in content ? { adjusted: content.adjusted.filter(({ piece }) => piece !== id) } : {}),
+    ...("adjusted" in content ? { adjusted: content.adjusted.filter(({ piece }) => piece !== id), ...closeWithout(content, id) } : {}),
     ...("groups" in content ? { groups: content.groups.filter((group) => cast.some((one) => one.group === group.id)) } : {}),
   };
 }

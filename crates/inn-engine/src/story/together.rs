@@ -396,6 +396,8 @@ pub fn shared_story(
         traits: _,
         moods: _,
         clothes_left: _,
+        // How somebody wants close moments is theirs alone.
+        close: _,
         colours: _,
         instructions: _,
         closing: _,
@@ -675,6 +677,7 @@ pub fn shared_messages(
             out_of_character,
             events: _,
             hints: _,
+            first_move: _,
             // Only through the Ledger's own functions.
             ledger: _,
             mark: _,
@@ -1074,6 +1077,7 @@ fn saved(
         out_of_character: None,
         events: Vec::new(),
         hints: Vec::new(),
+        first_move: false,
         ledger: LedgerNotes::default(),
         mark: None,
         model: None,
@@ -1224,6 +1228,7 @@ pub fn view_story(views: &Views) -> Result<ViewedStory, StoryProblem> {
         traits: None,
         moods: None,
         clothes_left: Vec::new(),
+        close: StoryClose::default(),
         colours: None,
         adjusted: Vec::new(),
         personas,

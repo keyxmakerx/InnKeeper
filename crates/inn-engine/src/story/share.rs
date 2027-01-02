@@ -320,6 +320,8 @@ pub(crate) fn scene_of(story: &SavedRoleplay) -> Scene {
         traits: _,
         moods: _,
         clothes_left: _,
+        // How somebody wants close moments is theirs alone.
+        close: _,
         colours: _,
         // It can show places that the receiver does not get.
         map: _,
@@ -403,6 +405,7 @@ impl Sharer<'_> {
             // They name records of the user, or say what the user thought.
             events: _,
             hints: _,
+            first_move: _,
             ledger: _,
             mark: _,
             model: _,
@@ -682,6 +685,7 @@ fn copy_play(
                 out_of_character: None,
                 events: Vec::new(),
                 hints: Vec::new(),
+                first_move: false,
                 ledger: LedgerNotes::default(),
                 mark: None,
                 model: None,
@@ -745,6 +749,7 @@ fn copy_play(
         traits: None,
         moods: None,
         clothes_left: Vec::new(),
+        close: StoryClose::default(),
         colours: None,
         narrator: scene.narrator.clone(),
         narrator_voice: VoiceSettings::default(),
@@ -859,6 +864,7 @@ mod tests {
                 hint: id(903),
                 what: HintStep::Given,
             }],
+            first_move: true,
             events: Vec::new(),
             ledger: LedgerNotes::default(),
             mark: Some(MemoryMark::Hurt),
@@ -995,6 +1001,18 @@ mod tests {
             traits: None,
             moods: None,
             clothes_left: Vec::new(),
+            close: StoryClose {
+                people: vec![ClosePerson {
+                    piece: id(WREN),
+                    may_begin: Some(true),
+                    text: private("SECRET"),
+                }],
+                themes: vec![ThemeAnswer {
+                    id: id(904),
+                    yes: true,
+                }],
+                ..StoryClose::default()
+            },
             colours: Some(StoryColours {
                 room: 265,
                 light: 75,
@@ -1091,7 +1109,17 @@ mod tests {
         share.check().unwrap();
         let json = serde_json::to_string(&share).unwrap();
         for left in [
-            "SECRET", "Sam", "Short.", "Slow.", "sees it", "1234567", "\u{200b}", "taste", "think",
+            "SECRET",
+            "Sam",
+            "Short.",
+            "Slow.",
+            "sees it",
+            "1234567",
+            "\u{200b}",
+            "taste",
+            "think",
+            "may_begin",
+            "first_move",
         ] {
             assert!(!json.contains(left), "{left} in {json}");
         }

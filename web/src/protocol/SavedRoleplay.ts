@@ -16,6 +16,7 @@ import type { SceneOpening } from "./SceneOpening";
 import type { Section } from "./Section";
 import type { ServiceRef } from "./ServiceRef";
 import type { Stamps } from "./Stamps";
+import type { StoryClose } from "./StoryClose";
 import type { StoryColours } from "./StoryColours";
 import type { Talk } from "./Talk";
 import type { Tidying } from "./Tidying";
@@ -171,6 +172,10 @@ moods: boolean | null,
  * an outfit while they have none. No AI is told, and it is never shared.
  */
 clothes_left?: Array<string>, 
+/**
+ * What differs here from the user's menus for close moments. It is never shared.
+ */
+close?: StoryClose, 
 /**
  * The colours of the page, set by hand. None takes them from the story's picture.
  * Only for whoever plays, and never shared.
