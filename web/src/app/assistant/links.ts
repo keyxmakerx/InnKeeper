@@ -20,6 +20,13 @@ export interface Idea {
 
 export const AGES: Idea = { icon: "people", text: "Fill in the missing ages" };
 
+/** Says whose, for the person alone. What is sent names nobody. */
+export function labelForAges(names: readonly string[]): string {
+  const those = names.slice(0, 3).map((name) => name.trim() || "somebody without a name");
+  const more = names.length - those.length;
+  return `Fill in the missing ${names.length > 1 ? "ages" : "age"} of ${new Intl.ListFormat("en").format([...those, ...(more ? [`${more} more`] : [])])}`;
+}
+
 /** Things to ask, by the page that is open. */
 export function ideasFor({ name }: Screen): readonly Idea[] {
   const make: Idea = { icon: "person", text: "Make a character with me" };

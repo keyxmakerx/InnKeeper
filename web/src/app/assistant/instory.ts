@@ -172,6 +172,19 @@ export class InStory {
     );
   }
 
+  /** What those at the newest message wear now, without what is off, out of date or a secret.
+   * Nobody of whom the person does not want to be asked. */
+  dressed(): { id: string; name: string; place: string; clothes: { name: string; state: string }[] }[] {
+    const { clothes_left = [] } = this.here.roleplay;
+    return (this.pages() ?? []).flatMap(({ id, name, page }) => {
+      if (clothes_left.includes(id) || !isThere(this.told, id)) return [];
+      const clothes = page.lines.flatMap(({ line, now, secret, last_seen }) =>
+        typeof line === "object" && "piece" in line && !secret && !last_seen && now !== "off" ? [{ name: line.piece, state: now }] : [],
+      );
+      return clothes.length ? [{ id, name, place: page.place?.place ?? "", clothes }] : [];
+    });
+  }
+
   /** The Ledger's page of each person. */
   pages(): { id: string; name: string; page: LedgerPage }[] | undefined {
     const { roleplay } = this.here;
