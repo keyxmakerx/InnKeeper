@@ -567,11 +567,14 @@ export abstract class Editing {
   /** Puts all changes in the store now. Whether it could is in `failed`. */
   flush(): Promise<void> {
     clearTimeout(this.timer);
-    // As it is now, because closing empties the page.
-    const [records, changed] = [this.records, [...this.dirty]];
+    const now = () => [this.records, [...this.dirty]] as const;
+    // Closing empties the page.
+    const before = now();
     return this.inTurn(async () => {
       try {
-        await this.write(records, changed);
+        // The one before may have put something from elsewhere on the page. Without that,
+        // this would save over it, and the change would go on waiting.
+        await this.write(...(this.isClosed() ? before : now()));
         this.failed = false;
       } catch {
         // The changes stay on the page, and go with the next one.
