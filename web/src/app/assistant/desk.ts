@@ -3172,8 +3172,9 @@ export class Desk {
       }
       // An AI that changes only the line does not say again who knows it.
       const place = { title, ...(isFound ? { to: id! } : {}) };
-      const pending = draft.fields.find((it) => it.what === "tie" && it.state === undefined && (place.to ? it.to === place.to : !it.to && isSame(it.title, title)));
-      const reader = one.knows ?? pending?.reader;
+      const pending = draft.fields.find((it) => it.what === "tie" && it.state === undefined && (place.to && it.to ? it.to === place.to : !it.to && isSame(it.title, title)));
+      // It may have led to a name alone until now.
+      const reader = one.knows ?? pending?.reader ?? (now && place.to && !tieOf(now, place) ? tieOf(now, { title })?.reader : undefined);
       ties.push({ ...place, text: tieText(one), ...(reader ? { reader } : {}), ...(collection === "lore" && isFound ? { isLore: true } : {}), ...(one.off ? { off: true } : {}) });
       if (one.off || isYou || collection === "lore") continue;
       // The other side, where it is sure or the AI said it.

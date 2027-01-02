@@ -460,3 +460,12 @@ test("over the limit of tokens nobody is asked to go on for events and ties alon
   expect(sent()).toContain("Nobody says yet who the others are to them");
   expect(answerOf(talk).drafts.map(({ title }) => title)).toEqual(["The Fair", "Mara Quill", "Tomas Reed"]);
 });
+
+test("who knows a connection to a mere name stays when it leads to somebody of that name", async () => {
+  add("Jory");
+  add("Marta", { ties: [newTie(null, "Jory", { what: "father", line: "Jory is her real father.", reader: "character" })] });
+  const anew = { more_of_them: { ref: "Marta", ties: [{ who: "Jory", what: "father", line: "Jory is Marta's true father." }] } };
+  await say("Word Marta's relation to her father Jory better", { search: { words: "marta" }, "search#2": { words: "jory" } }, { read: { ref: "Marta" } }, anew, "Here.");
+  expect(draftOf("Marta").fields.map(({ reader }) => reader)).toEqual(["character"]);
+  expect(draftOf("Jory")).toBeUndefined();
+});
