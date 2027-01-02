@@ -38,7 +38,7 @@ pub struct PublicMaps {
 pub enum PublicMapPlace {
     /// Only its name.
     Named(#[ts(as = "String")] Private<String>),
-    /// The number of a piece in the item's lorebook. Every place that is a spoiler
+    /// The number of a piece in one of the item's lorebooks. Every place that is a spoiler
     /// is one, because a name alone could not say so.
     Piece(u16),
 }
@@ -390,10 +390,9 @@ impl PublicMaps {
         })
     }
 
-    /// `pieces` are the numbers of the pieces in the item, all of which have to be
-    /// places here.
-    pub(crate) fn check(&self, meter: &mut Meter, pieces: &[u16]) -> Checked {
-        meter.heading(&self.name, &self.summary, &self.tags)?;
+    /// `pieces` are the numbers of the pieces in the item's lorebooks. If the item is
+    /// about these maps, `all` of them have to be places here.
+    pub(crate) fn check(&self, meter: &mut Meter, pieces: &[u16], all: bool) -> Checked {
         let limits = MAP_LIMITS;
         count(PART, self.maps.len(), limits.maps)?;
         count(PART, self.own.len(), limits.own)?;
@@ -442,7 +441,7 @@ impl PublicMaps {
             let mut places = self.places.iter();
             places.any(|place| *place == PublicMapPlace::Piece(**number))
         };
-        if pieces.iter().filter(on_a_map).count() < pieces.len() {
+        if all && !pieces.iter().all(|number| on_a_map(&number)) {
             return UNUSED;
         }
 
@@ -589,6 +588,47 @@ mod tests {
         let maps: PublicMaps = serde_json::from_value(maps()).unwrap();
         let debug = format!("{maps:?}");
         assert!(!debug.contains("Saltmarsh") && !debug.contains("Mill"));
+    }
+
+    #[test]
+    fn a_scene_can_bring_its_map() {
+        let mut scene = json!({ "name": "Marsh", "summary": "", "picture": null, "tags": [], "sections": [], "cast": [],
+            "groups": [], "narrator": crate::Narrator::default(), "turns": crate::Turns::default(), "openings": [],
+            "page": { "accent": "blue", "blocks": [] } });
+        let story = |scene: &Value| {
+            let story = json!({ "body": { "scene": scene }, "kinds": [], "books": [] });
+            serde_json::from_value::<PublicStory>(story).unwrap()
+        };
+        // Without one, it reads and is written as it always was.
+        let plain = story(&scene);
+        assert!(plain.maps().is_none());
+        assert_eq!(
+            serde_json::to_value(&plain).unwrap()["body"]["scene"],
+            scene
+        );
+
+        scene["map"] = maps();
+        scene["map"]["name"] = json!("");
+        story(&scene).check(true, 0).unwrap();
+        let unused = StoryProblem::Unused { part: PART };
+        let missing = StoryProblem::Missing { part: PART };
+        for (path, value, problem) in [
+            // The page shows those of the scene, so nobody would see these.
+            ("/map/name", json!("Marsh"), unused),
+            ("/map/summary", json!("Wet"), unused),
+            ("/map/tags", json!(["wet"]), unused),
+            ("/map/picture", json!(0), unused),
+            // What a published map may not hold, this one may not either.
+            ("/map/places/1", json!({ "piece": 4 }), missing),
+        ] {
+            let mut changed = scene.clone();
+            *changed.pointer_mut(path).unwrap() = value;
+            assert_eq!(story(&changed).check(true, 0), Err(problem), "{path}");
+        }
+        let share = json!({ "story": { "body": { "scene": scene }, "kinds": [], "books": [] },
+            "explicit": false, "adults_in_messages": false, "pictures": [], "play": null });
+        let share: crate::Share = serde_json::from_value(share).unwrap();
+        assert_eq!(share.check(), Err(unused));
     }
 
     #[test]

@@ -1,10 +1,15 @@
 import { checkStory, copyStory, EngineError } from "../../engine";
 import type { Kind } from "../../protocol/Kind";
+import { takeMaps } from "../../engine/map";
+import { saveMap } from "../../engine/saved";
 import type { LibraryItem } from "../../protocol/LibraryItem";
-import { recordsOf } from "../characters/records";
+import type { StoryMap } from "../../protocol/StoryMap";
+import { type NewRecord, recordsOf } from "../characters/records";
 import type { Data } from "../data";
+import { mapWith } from "../map/pictured";
 import { type LibraryApi, LibraryError } from "./api";
 import { type Into, placeMap } from "./into";
+import { mapsOf } from "./lines";
 import { saveTaken } from "./notes";
 
 /** The item breaks a rule of this app, so nothing of it was kept. */
@@ -93,18 +98,34 @@ export async function copyItem(
     one.state === "open" ? [one.content] : [],
   );
   const copied = copyStory(story, entry.creator.name, kinds);
+  const { subject, books } = copied;
+  // A scene can bring its map, which lies below the copy.
+  const scene = typeof subject === "object" && "scene" in subject ? subject.scene[0].id : undefined;
+  const maps = scene && mapsOf(story);
+  const taken = maps
+    ? takeMaps(maps, copied.numbers, { story: scene, maps: [], begun: false, loose: [], same: [], suggested: [] })
+    : { maps: [], pictures: [] };
+  const mapRecord = (map: StoryMap, saved: ReadonlyMap<string, string | null>): NewRecord => ({
+    id: map.id,
+    collection: "map",
+    parent: scene!,
+    content: JSON.parse(saveMap(mapWith(map, saved))) as unknown,
+  });
+  const pictured = [...copied.pictures, ...taken.pictures];
 
   // Before anything is saved, so that no copy is left half done.
   const blobs = new Map<number, Uint8Array>();
-  await twoAtATime([...new Set(copied.pictures.map(({ number }) => number))], async (number) => {
+  await twoAtATime([...new Set(pictured.map(({ number }) => number))], async (number) => {
     const bytes = await fetched(api, pictures[number]!);
     if (bytes) blobs.set(number, bytes);
   });
 
   const records = recordsOf(copied);
-  const none = new Map(copied.pictures.map(({ id }) => [id, null]));
-  await data.saveAll(records.map((one) => ({ ...one, content: withPictures(one.content, none) })));
-  const { subject, books } = copied;
+  const none = new Map(pictured.map(({ id }) => [id, null]));
+  await data.saveAll([
+    ...records.map((one) => ({ ...one, content: withPictures(one.content, none) })),
+    ...taken.maps.map((map) => mapRecord(map, none)),
+  ]);
   const record =
     subject === "lorebook" || subject === "map"
       ? books[0]!.book.id
@@ -120,7 +141,7 @@ export async function copyItem(
 
   const saved = new Map<string, string | null>(none);
   let missing = 0;
-  await twoAtATime(copied.pictures, async ({ number, id, record }) => {
+  await twoAtATime(pictured, async ({ number, id, record }) => {
     const bytes = blobs.get(number);
     try {
       if (!bytes) throw new LibraryError("not_found");
@@ -129,13 +150,16 @@ export async function copyItem(
       missing += 1;
     }
   });
-  const shown = new Set(copied.pictures.filter(({ id }) => saved.get(id)).map(({ record }) => record));
-  const changed = records.filter(({ id }) => shown.has(id));
+  const shown = new Set(pictured.filter(({ id }) => saved.get(id)).map(({ record }) => record));
+  const changed = [
+    ...records.filter(({ id }) => shown.has(id)).map((one) => ({ ...one, content: withPictures(one.content, saved) })),
+    ...taken.maps.filter(({ id }) => shown.has(id)).map((map) => mapRecord(map, saved)),
+  ];
   if (changed.length) {
     try {
-      await data.saveAll(changed.map((one) => ({ ...one, content: withPictures(one.content, saved) })));
+      await data.saveAll(changed);
     } catch {
-      missing = copied.pictures.length;
+      missing = pictured.length;
     }
   }
   return { record, missing, noted };
