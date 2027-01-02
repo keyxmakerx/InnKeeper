@@ -169,7 +169,8 @@ impl Service {
     }
 
     /// Tried on 2 January 2027 with questions about what was said before. DeepSeek's
-    /// without a thought had 6 of 22 right, and with few 22 of 22, half a second later.
+    /// without a thought had 6 of 22 right, and with few 14 of 16 in the app, half a second
+    /// later.
     /// GLM 5.3 by itself took up to half a minute to begin, and with few about 2 seconds.
     /// Not Qwen's, which then thinks for thousands of tokens at times.
     fn low_for_replies(&self) -> bool {

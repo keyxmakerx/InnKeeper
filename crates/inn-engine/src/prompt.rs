@@ -33,8 +33,8 @@ use crate::players::{plain_text, single_brackets};
 use crate::roleplay::listed;
 use crate::story::{Audience, MOST_MORE, limits_as_lines};
 use crate::talk::{
-    Closeness, closeness, goes_somewhere, is_close, is_talk, is_told_not_to_touch, is_told_to_stop,
-    is_wordy, is_wordy_for_all, talks_grandly, wants_it_told,
+    Closeness, closeness, goes_somewhere, is_close, is_said, is_talk, is_told_not_to_touch,
+    is_told_to_stop, is_wordy, is_wordy_for_all, talks_grandly, wants_it_told,
 };
 use crate::text::{count_sentences, estimate_tokens, find_word};
 use crate::turns::{MOST_QUIET, asks_back, it_passes, name_words, named_in, quiet_for_a_while};
@@ -280,7 +280,11 @@ const MOST_NICKNAMES: usize = 3;
 /// In place of `TALK` and of the length, while people talk. With up to four sentences for
 /// everything, two large models filled a plain answer with quips, orders and comparisons. The
 /// name of somebody who was just spoken of was asked for again, hence what is taken in.
-const PLAIN: &str = "[This is a talk. {{who}} the way an ordinary, busy person does at home or at work: first, out loud{{quotes}}, the plain answer to what was just said or asked, in a few words, and then at most one short sentence more, if something really needs saying. {{most}} No clever remarks, sayings, comparisons, warnings or orders that nobody needs, also if {{whose}} or earlier replies have them. They take in everything they are told, names too. At most one small thing they do, in ten plain words or fewer. Only somebody who is asked to explain or tell something says more, just as plainly.]";
+const PLAIN: &str = "[This is a talk. {{who}} the way an ordinary, busy person does at home or at work: first, out loud{{quotes}}, the plain answer to what was just said or asked, in a few words, and then at most one short sentence more, if something really needs saying. {{most}} No clever remarks, sayings, comparisons, warnings or orders that nobody needs, also if {{whose}} or earlier replies have them. They take in everything they are told, names too. At most one small thing they do, in ten plain words or fewer.{{amid}} Only somebody who is asked to explain or tell something says more, just as plainly.]";
+/// Stands in `PLAIN` in the middle of something. In six such moments of long stories one
+/// large model wrote 40 words on average with it and 82 without, and left out nothing that
+/// had just been done.
+const AMID: &str = " If {{user}} has just done something that matters, {{char}} answers that as well, just as plainly.";
 /// In its place for whoever is asked for a story or an explanation. With `PLAIN` alone they
 /// said one sentence and told nothing.
 const PLAINLY_TOLD: &str = "[This is a talk, and {{user}} wants to hear this told. {{who}} now, out loud{{quotes}}, in four to eight plain sentences: what happened, in order, the way an ordinary person tells it at home or at work. No clever remarks, sayings or comparisons, also if {{whose}} or earlier replies have them. They take in everything they are told, names too. At most one small thing they do, in ten plain words or fewer.]";
@@ -2170,8 +2174,8 @@ impl Build<'_> {
             })
     }
 
-    /// Whether people talk, and nobody has chosen how long or in which way it is told.
-    fn is_plain_talk(&self) -> bool {
+    /// Whether nobody has chosen how long a reply is or in which way it is told.
+    fn may_be_plain(&self) -> bool {
         !self.suggests
             && !self.is_told_their_way()
             && !self.has_own_closing()
@@ -2179,7 +2183,6 @@ impl Build<'_> {
             && self.scene.nudge.is_none()
             && self.scene.own_nudge.is_none()
             && self.scene.hint.is_none()
-            && is_talk(self.scene)
     }
 
     /// Whether the user has just asked for a story or an explanation, and nobody has
@@ -2198,7 +2201,12 @@ impl Build<'_> {
             None => self.on_stage().any(|member| talks_grandly(&member.card)),
         };
         let is_for_all = self.speaker.is_none() && self.scene.one_voice();
-        if is_grand || !(self.speaker.is_some() || is_for_all) || !self.is_plain_talk() {
+        if is_grand || !(self.speaker.is_some() || is_for_all) || !self.may_be_plain() {
+            return None;
+        }
+        let is_amid = !is_talk(self.scene);
+        // Tried only with people who have a voice of their own.
+        if is_amid && (self.speaker.is_none() || !is_said(self.scene)) {
             return None;
         }
         let is_told = self.is_to_be_told();
@@ -2234,7 +2242,12 @@ impl Build<'_> {
         } else {
             String::new()
         };
+        let amid = match self.speaker {
+            Some(speaker) if is_amid => AMID.replace("{{char}}", &plain_name(speaker.name())),
+            _ => String::new(),
+        };
         let cue = if is_told { PLAINLY_TOLD } else { PLAIN }
+            .replace("{{amid}}", &amid)
             .replace("{{quotes}}", quotes)
             .replace("{{most}}", most)
             .replace("{{whose}}", &whose)
@@ -2265,7 +2278,7 @@ impl Build<'_> {
     /// reply is told as usual.
     fn line_cue(&self) -> Option<String> {
         let speaker = self.speaker?;
-        let fits = self.scene.short_lines && self.is_plain_talk();
+        let fits = self.scene.short_lines && self.may_be_plain() && is_talk(self.scene);
         let sentences = match speaker.wordiness {
             Wordiness::FewWords => "one or two short sentences",
             Wordiness::Usual => "one to three short sentences",
@@ -3534,6 +3547,13 @@ mod tests {
             .replace("{{whose}}", "Ilse's description")
             .replace("{{quotes}}", "")
             .replace("{{most}}", "Most answers are two to fifteen words.")
+            .replace("{{amid}}", "")
+    }
+
+    /// The same in the middle of something.
+    fn plain_ilse_amid() -> String {
+        let amid = AMID.replace("{{user}}", "Sam").replace("{{char}}", "Ilse");
+        plain_ilse().replace("or fewer.", &format!("or fewer.{amid}"))
     }
 
     fn id(n: u128) -> Uuid {
@@ -6511,7 +6531,9 @@ mod tests {
                     line(who, &"word ".repeat(if n < 70 { 65 } else { words }))
                 })
                 .collect();
-            scene.branch.push(line(Speaker::User, "\"Slept well?\""));
+            scene
+                .branch
+                .push(line(Speaker::User, "I nod at both of them."));
         };
         let room = Room {
             context: 4000,
@@ -6760,7 +6782,7 @@ mod tests {
         let prompt = build(&scene, 1, ROOMY);
         assert!(!text(&prompt, 0).contains("bakery"));
         assert!(text(&prompt, 3).contains("LORE]\n\n[Now: Day 3 | The bakery]\n\nAnd now?"));
-        assert!(text(&prompt, 3).ends_with(&format!("{STAMP_CUE}\n\n{TALK_ILSE}")));
+        assert!(text(&prompt, 3).ends_with(&format!("{STAMP_CUE}\n\n{}", plain_ilse_amid())));
         scene.stamps = Stamps::Off;
         let sent = all(&build(&scene, 1, ROOMY));
         assert!(!sent.contains("[Now:") && !sent.contains("LORE"));

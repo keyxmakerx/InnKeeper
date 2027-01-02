@@ -738,10 +738,78 @@ pub(crate) fn is_talk(scene: &Roleplay) -> bool {
     marks + usize::from(is_shouted) < ENOUGH
 }
 
+/// Whether the user has just said something out loud, also in the middle of something else,
+/// where [`is_talk`] sees no talk. Of 136 replies to something said in three long stories
+/// [`is_talk`] found 85 and this 31 more. Those had been the longest of all.
+pub(crate) fn is_said(scene: &Roleplay) -> bool {
+    let story: Vec<&Line> = scene.story().map(|(_, line)| line).collect();
+    if scene.event_waits || story.len() < 2 {
+        return false;
+    }
+    let Some(at) = (story.iter()).rposition(|line| line.from == Speaker::User) else {
+        return false;
+    };
+    // What the narrator has told since then is what the next one answers to.
+    if at > 0 && has_come_in(story[at], story[at - 1])
+        || (story[at..].iter()).any(|line| line.from == Speaker::Narrator)
+    {
+        return false;
+    }
+    let text = &story[at].text;
+    let uses_quotes = (story.iter().rev())
+        .filter(|line| line.from == Speaker::User)
+        .take(LOOK_BACK)
+        .any(|line| line.text.contains(QUOTES));
+    let (said, told) = said_and_told(text, uses_quotes);
+    let marks: usize = (story.iter().rev().take(LOOK_BACK))
+        .map(|line| {
+            let is_users = line.from == Speaker::User;
+            marks_of_a_moment(&line.text, is_users && told == 0)
+        })
+        .sum();
+    said > 0 && !(said <= SHOUT && text.contains('!')) && marks < ENOUGH
+}
+
 #[cfg(test)]
 mod tender_tests {
     use super::*;
     use crate::testing::{line, scene};
+
+    #[test]
+    fn what_is_said_in_the_middle_of_something_is_found() {
+        let after = |story: &[(Speaker, &str)]| {
+            let mut scene = scene(&["Ilse"]);
+            scene.branch = story.iter().map(|(from, text)| line(*from, text)).collect();
+            (is_talk(&scene), is_said(&scene))
+        };
+        let ilse = Speaker::Character(uuid::Uuid::from_u128(1));
+        let user = Speaker::User;
+        let before = [(user, "I carry the boxes up."), (ilse, "She follows him.")];
+        let then = |more: &[(Speaker, &'static str)]| after(&[&before[..], more].concat());
+        assert_eq!(
+            then(&[(user, "\"Where do you want them?\"")]),
+            (false, true)
+        );
+        let walks = "I walk down to the shop on my own and go in. \"Hi. My case?\"";
+        assert_eq!(then(&[(user, walks)]), (false, true));
+        for more in [
+            &[(user, "I put the last one down.")][..],
+            &[(user, "\"Now!\"")],
+            &[(user, "I draw the knife. \"Where is it? The blood?\"")],
+            // That is what she answers to.
+            &[
+                (user, "\"Where do you want them?\""),
+                (Speaker::Narrator, "The lights go out."),
+            ],
+        ] {
+            assert_eq!(then(more), (false, false), "{more:?}");
+        }
+        let mut waits = scene(&["Ilse"]);
+        waits.branch = vec![line(ilse, "\"Yes?\""), line(user, "\"The key, please.\"")];
+        assert!(is_said(&waits));
+        waits.event_waits = true;
+        assert!(!is_said(&waits));
+    }
 
     #[test]
     fn going_somewhere_is_read_from_the_users_own_words() {
