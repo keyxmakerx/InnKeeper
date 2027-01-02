@@ -19,10 +19,10 @@ import { asksForEvents, isSpokenOf, asWanted, EVENTS, eventsIn, eventsOf, type H
 import type { MapPlace } from "../../protocol/MapPlace";
 import type { MapPlaceOf } from "./formap";
 import { pageOf } from "./sights.svelte";
-import { collectionOf, isThrownAway, labelOf, type Draft, type DraftedTie, type Drafts, isNewKind, isSame, NEW_KINDS, type NewKind, type Wanted } from "./drafts.svelte";
+import { collectionOf, sectionFor, isThrownAway, labelOf, type Draft, type DraftedTie, type Drafts, isNewKind, isSame, NEW_KINDS, type NewKind, type Wanted } from "./drafts.svelte";
 import { isTopic, TOPICS } from "./help";
 import { playedWith } from "./played";
-import { fewest, isAboutTies, isTooYoung, tieIn, tieOf, tieText, tiesForAi, tiesIn } from "./tied";
+import { fewest, isAboutTies, isForNarrator, isTooYoung, tieIn, tieOf, tieText, tiesForAi, tiesIn } from "./tied";
 import { bondOf, sortByWord, suggested, WHOEVER_PLAYS } from "../characters/ties";
 import type { Reader } from "../../protocol/Reader";
 import { type Circle, circleOf, isPlace, type Member, type Place, type Told, toldOf } from "./circle";
@@ -48,9 +48,10 @@ import { givenAway, givenAwayBy, leftOver, isForAll, isSameTitle, sayYou, tellSe
 import { ASKS_NOTHING, asksFor, type AsksFor, goesOn, picks, LEVEL_NAMES, LEVELS, LONGEST_NOTE } from "./ownwords";
 import { traitIn } from "./traits";
 import { besideForAi, besideIn, dressedIn, isAboutBeside, WEARS, wantsOutfit } from "./beside";
+import { NAME } from "./name";
 import { type Company, describing, filledBy, type Gap as Empty, gapsOf, isBare, isSecretTie, type Missing, onlyMissing, type Part, tieGapsOf, toFill } from "./missing";
 import { type Adds, onlyAdded } from "./more";
-import { lackingIn, meansOther, withoutPeople } from "./whole";
+import { LINE, lackingIn, meansOther, withoutPeople } from "./whole";
 import { wholeText } from "../characters/whole";
 import { nameFor, wearing, type Worn } from "./worn";
 import { exceptIn, givesNickname, goesOnClearing, howMany, inBrackets, isForScene, isLeftAlone, isNamedIn, isNobody, isPlayer, isRole, looksWide, meansStory, meansThem, nicknameIn, noesIn, points, saysAll, saysHome, saysMany, saysOneHome, staysOutOfScene, takesBack, wantsCleared, wantsNew, wantsSeveral, withoutNames } from "./words";
@@ -548,6 +549,7 @@ const NOT_ALL_FITS = "Not all of it fits what stands there now, and the rest is 
 /** Models tell the person that a draft is ready if this does not say that it is not. */
 const ONLY_OWN_WORDS = "The person's text for a level is read and written only with own_words, once they ask about it.";
 const EXAMPLES = "Example lines";
+const LINE_OF = "In one line";
 const notDrafted = (text: string) => problem(`Nothing is drafted, and the person sees nothing. ${text}`);
 
 /** For an AI that would otherwise go on looking. */
@@ -689,6 +691,8 @@ export class Desk {
   private readonly unseen = new Set<string>();
   /** Which parts, until it drafts them with their text before it. */
   private readonly blindOn = new Map<string, Set<string>>();
+  /** Parts that stay out, because more would have read what only the narrator may know. */
+  private readonly spoken = new Map<string, { draft: Draft; parts: ReadonlySet<string> }>();
   /** Words that it was told of as left over, by draft. Once is enough. */
   private readonly toldLeft = new WeakMap<Draft, Set<string>>();
   /** It was told that words alone do not find the scene they mean. */
@@ -997,6 +1001,7 @@ export class Desk {
     this.toldOf.clear();
     this.unseen.clear();
     this.blindOn.clear();
+    this.spoken.clear();
     this.hasAskedWhere = false;
     this.saysKeep = false;
     this.waits = false;
@@ -1306,7 +1311,7 @@ export class Desk {
       ...[...this.nameless, ...all.filter(hasNoName)].map(({ ref }): Gap => ({ key: `name ${ref}`, what: "name", name: ref })),
       ...all.flatMap((one) => (several && this.empty.has(one) && isEmptyScene(one) ? [{ key: `cast ${one.ref}`, what: "cast" as const, name: one.ref }] : [])),
       ...all.flatMap((one) =>
-        (this.filled.has(one) ? lackingIn(one) : []).map((part) => ({ key: `part ${one.ref} ${part}`, what: "part" as const, name: one.ref, title: inBrackets(one.nameForAi), part })),
+        (this.filled.has(one) ? this.lackingIn(one) : []).map((part) => ({ key: `part ${one.ref} ${part}`, what: "part" as const, name: one.ref, title: inBrackets(one.nameForAi), part })),
       ),
       // Without one a new story stands still. Asked for last: small models write the people
       // of a scene first and forget what else they were told of it.
@@ -3106,11 +3111,14 @@ export class Desk {
     const { ties: tied, others, unfit: untied } = this.tiesOf(draft, wanted.ties, service, pieceOf(now.content), all.name, all.age, story, played);
     const ties = !adds ? tied : adds.isWho ? [] : (adds.only ? this.onlyMissingTies(draft, now.content, tied, service) : tied).filter(({ to, title }) => !standing(now.content, { what: "tie", title, ...(to ? { to } : {}) } as Field) && !draft.fields.some((one) => one.what === "tie" && one.state !== "gone" && (to ? one.to === to : isSame(one.title, title))));
     const isBlind = isUnread && (!!fitting.beside?.length || (!adds?.isWho && !!(adds?.only ? ties : tied).length) || !!fitting.traits?.some(({ off }) => off));
-    const seen = isBlind ? { ...fitting, beside: [], traits: fitting.traits?.filter(({ off }) => !off) ?? [] } : fitting;
+    const quiet = this.quietly(draft, isUnread ? draft.start : now.content, isBlind ? { ...fitting, beside: [], traits: fitting.traits?.filter(({ off }) => !off) ?? [] } : fitting, isBlind ? [] : ties);
     let stands = {};
     const had = JSON.stringify(draft.fields);
-    const unfit = drafts.fill(draft, now.content, { ...seen, ties: isBlind ? [] : ties, cast: adds?.isWho || adds?.only ? [] : cast }, known?.content);
-    const problems = [...unknown, ...untied, ...(isBlind || (isUnread && unfit.length) ? [NOT_ALL_FITS] : unfit)];
+    const isHeld = (to: string | undefined, name: string) => quiet.held.some((one) => (one.to ? one.to === to : isSame(one.title, name)));
+    const backs = others.filter(({ to }) => !isHeld(to.id, ""));
+    this.untied = this.untied.filter(({ from, name }) => from !== draft || !isHeld(undefined, name));
+    const unfit = drafts.fill(draft, now.content, { ...quiet.wanted, cast: adds?.isWho || adds?.only ? [] : cast }, known?.content);
+    const problems = [...unknown, ...untied, ...(isBlind || (isUnread && (unfit.length || quiet.problem)) ? [NOT_ALL_FITS] : [...unfit, ...(quiet.problem ? [quiet.problem] : [])])];
     if (blind.length) {
       // It is told the text by the same way as when it reads, with every question that may take.
       const unseen = `You did not see ${blind.map((one) => `“${one}”`).join(" and ")} as it stands now, so it stays as it is.`;
@@ -3175,7 +3183,7 @@ export class Desk {
       this.aged.add(draft);
       problems.push("There is no age yet. Draft it with this ref, a number that fits the rest.");
     }
-    const lacks = this.filled.has(draft) ? [] : lackingIn(draft);
+    const lacks = this.filled.has(draft) ? [] : this.lackingIn(draft);
     if (lacks.length) {
       this.filled.add(draft);
       // First, because small models do only what they hear first.
@@ -3190,7 +3198,7 @@ export class Desk {
     this.bringIntoScene(draft);
     drafts.lead(draft);
     // Of somebody else only what is missing there too.
-    const back = adds?.only ? others.filter(({ to }) => this.tying.has(to.id) && ties.some((one) => one.to === to.id)) : others;
+    const back = adds?.only ? backs.filter(({ to }) => this.tying.has(to.id) && ties.some((one) => one.to === to.id)) : backs;
     const theirs = isBlind ? { problems: [], shown: [] } : await this.tieBack(draft, back, service);
     problems.push(...theirs.problems);
     // The same whether or not the person has somebody of that name.
@@ -3214,6 +3222,49 @@ export class Desk {
   }
 
   /** What it wanted to write anew without its text, and left at that. */
+  /** Takes out what says that only the narrator may know it, where somebody else reads it too.
+   * The AI is asked once for each draft to write that anew. */
+  private quietly(draft: Draft, now: Thing["content"], wanted: Wanted, ties: readonly DraftedTie[]): { wanted: Wanted; held: readonly DraftedTie[]; problem: string } {
+    const isSecretTold = (text: string | undefined, before = "") => !!text && isForNarrator(text) && !isForNarrator(before);
+    const sections = wanted.sections.filter(({ title, text, reader, theirs }) => {
+      const { known, readBy } = sectionFor(draft, now, title, reader);
+      return !theirs && readBy !== "narrator" && isSecretTold(text, known[0]?.text);
+    });
+    const page = pieceOf(now);
+    const held = ties.filter((one) => !one.off && ((page && tieOf(page, { title: one.title, ...(one.to ? { to: one.to } : {}) })?.reader) ?? one.reader ?? "everyone") !== "narrator" && isSecretTold(one.text));
+    const [line, examples, opening] = [isSecretTold(wanted.line), isSecretTold(wanted.examples), isSecretTold(wanted.opening?.text)];
+    const out = [...sections.map(({ title }) => title), ...(line ? [LINE_OF] : []), ...(examples ? [EXAMPLES] : []), ...(opening ? ["Opening"] : []), ...held.map(({ title }) => `Connection: ${title}`)];
+    const fits = {
+      ...wanted,
+      sections: wanted.sections.filter((one) => !sections.includes(one)),
+      ...(line ? { line: "" } : {}),
+      ...(examples ? { examples: "" } : {}),
+      ...(opening ? { opening: undefined } : {}),
+      ties: ties.filter((one) => !held.includes(one)),
+    };
+    // What it wrote anew is no longer out.
+    const before = this.spoken.get(draft.id)?.parts;
+    const isAnew = (part: string) => fits.sections.some(({ title }) => isSameTitle(title, part)) || (part === LINE_OF && !!fits.line) || (part === EXAMPLES && !!fits.examples) || (part === "Opening" && !!fits.opening) || fits.ties.some(({ title }) => part === `Connection: ${title}`);
+    if (before || out.length) this.spoken.set(draft.id, { draft, parts: new Set([...[...(before ?? [])].filter((one) => !isAnew(one)), ...out]) });
+    const those = out.map((one) => `“${inBrackets(one)}”`).join(" and ");
+    const problem = !out.length ? "" : before ? `That still stands in ${those}, so it stays out. Do not draft it again.` : `${those} would tell others what only the narrator may know, so that is not drafted. Draft it again without that. A section of its own with reader narrator, or a tie with knows narrator, can hold it.`;
+    return { wanted: fits, held, problem };
+  }
+
+  /** What stays out of the drafts, in words for the person. */
+  get leftOut(): string {
+    const all = [...this.spoken.values()].filter(({ parts }) => parts.size);
+    if (!all.length) return "";
+    const those = all.map(({ draft: { title }, parts }) => `${[...parts].map((one) => `“${one}”`).join(" and ")} of ${title}`).join(", and ");
+    return `${NAME} left out ${those}, because others in the story would have read there what only the narrator may know. Ask for it again, or write it yourself.`;
+  }
+
+  /** It was told why a part stays out, and is not asked for that as if it had forgotten it. */
+  private lackingIn(draft: Draft): string[] {
+    const out = [...(this.spoken.get(draft.id)?.parts ?? [])];
+    return lackingIn(draft).filter((part) => !out.some((one) => isSameTitle(one, part) || (part === LINE && one === LINE_OF) || (part === "example lines" && one === EXAMPLES)));
+  }
+
   get leftBlind(): string {
     return [...this.blindOn]
       .flatMap(([id, parts]) => {
