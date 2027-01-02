@@ -57,6 +57,7 @@ pub fn scene(names: &[&str]) -> Roleplay {
         links: Vec::new(),
         event_waits: false,
         event_begins: None,
+        event_called: None,
         event_secret_of: None,
         event_names: Vec::new(),
         branch: Vec::new(),

@@ -232,6 +232,7 @@ test("the scene director chooses, nudges and marks", () => {
     said: id,
     nudge: null,
     mark: "secret_out",
+    gone: null,
   });
   expect(engine.readTheDirector(question, [null, null, null]).said).toBeNull();
 });

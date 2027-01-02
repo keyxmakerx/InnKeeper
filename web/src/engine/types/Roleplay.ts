@@ -76,6 +76,11 @@ event_waits?: boolean,
  */
 event_begins?: string | null, 
 /**
+ * What it is called, if more is written about it than a line. That stands in the
+ * background then. Only the narrator's.
+ */
+event_called?: string | null, 
+/**
  * Whose secret that line is, if it is one that comes out now.
  */
 event_secret_of?: string | null, 

@@ -112,6 +112,7 @@ fn prompt(story: &Story, voice: Audience) -> Prompt {
     let room = Room {
         context: 8_000,
         reply: 500,
+        looks_back: 0,
     };
     build_prompt(&scene, speaker, Aim::Reply, room).unwrap()
 }

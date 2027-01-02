@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
+import { newPiece } from "../../engine";
 import { initSync } from "../../wasm/inn_wasm";
-import { isSaidCloser } from "./places.svelte";
+import { goesTo, isSaidCloser } from "./places.svelte";
 import { type Answer, playInn } from "./testing";
 
 beforeAll(() => {
@@ -441,4 +442,150 @@ test("closing takes everything off the page", async () => {
   expect(places.going).toBeUndefined();
   expect(places.news).toEqual([]);
   expect(places.map.crowd.people).toEqual([]);
+});
+
+/** The scene director is a model that writes, and says this about where Sam is. */
+async function directed(answers: Answer[]) {
+  const inn = await inTheInn([...answers]);
+  const { story, model, fills } = inn;
+  await story.save([], (now) => ({ ...now, director: { ...now.director, model: model.ref, marks: false } }));
+  const says = (words: string) => {
+    fills.push((form) => {
+      const [, number, rest = ""] = /Question (\d+): Where is Sam([^]*)/.exec(form) ?? [];
+      const option = new RegExp(`(\\d) = ${words}`).exec(rest)?.[1];
+      return `${number}: ${option}`;
+    });
+  };
+  return { ...inn, says };
+}
+
+test("whoever the user goes away from stays behind, and the story is at the place they named", async () => {
+  const inn = await directed([at("The harbour", "Gulls."), at("The common room", "Hm."), at("The harbour", "Waves."), "Cold.\n[Next: Sam]"]);
+  const { says, places, story, marta, osric } = inn;
+  places.news = [];
+  // The harbour is known from here on.
+  says("somewhere else, together");
+  await say(inn, '"Come on." We walk down to the water.');
+  says("somewhere else, together");
+  await say(inn, "We go back to the common room.");
+  expect(story.stage).toContain(marta);
+  expect(places.news).toMatchObject([{ what: "moved", place: "The common room" }]);
+
+  says("somewhere else, without");
+  await say(inn, '"Back soon." I walk down to the harbour.');
+  const sent = story.branch.find(({ text }) => text.includes("Back soon"))!;
+  expect(sent.stamp).toEqual({ stamp: { time: "Day 1, evening", place: "The harbour" }, by_hand: true });
+  expect(sent.present).toEqual({ known: expect.not.arrayContaining([marta]) });
+  expect(story.stage).not.toContain(marta);
+  expect(story.stage).not.toContain(osric);
+  // They answer for the place where the user is now, and nobody left behind does.
+  expect([{ character: marta }, { character: osric }]).not.toContainEqual(story.branch.at(-1)!.from);
+  const moved = places.news.find((one) => one.what === "moved");
+  const left = places.news.filter((one) => one.what === "left");
+  expect(left.map(({ who }) => who)).toEqual(expect.arrayContaining([marta, osric]));
+
+  // It was wrong: everybody is here, and has heard it.
+  await places.notMoved(moved!);
+  expect(story.stage).toEqual(expect.arrayContaining([marta, osric]));
+  expect(story.stampIn(null)?.place).toBe("The common room");
+  expect(story.find(sent.id)!.present).toEqual({ known: expect.arrayContaining([marta, osric]) });
+  expect(places.news).toEqual([]);
+});
+
+test("somebody who stays behind can come along after all", async () => {
+  const inn = await directed(["Dark.\n[Next: Sam]"]);
+  const { says, places, story, marta } = inn;
+  says("somewhere else, without");
+  await say(inn, "I walk out into the night.");
+  expect(story.stage).not.toContain(marta);
+  const left = places.news.find((one) => one.what === "left" && one.who === marta);
+  if (left?.what !== "left") throw new Error("nobody was left");
+  await places.notYet(left);
+  expect(story.stage).toContain(marta);
+  expect(inn.known()).toContain(marta);
+});
+
+test("who only tells of going, or says so aloud, moves nobody", async () => {
+  const inn = await directed(["Hm.\n[Next: Sam]", "Aye.\n[Next: Sam]"]);
+  const { says, places, story, marta, forms } = inn;
+  says("still here");
+  await say(inn, "I remember how I walked to the harbour.");
+  expect(forms.join()).toContain("Where is Sam");
+  const asked = forms.length;
+  await say(inn, '"Yesterday I went to the harbour."');
+  expect(forms.slice(asked).join()).not.toContain("Where is Sam");
+  expect(story.stage).toContain(marta);
+  expect(places.news).toEqual([]);
+});
+
+test("whoever is picked to answer does not hide that the user may have gone", async () => {
+  const inn = await directed([at("The harbour", "Gulls."), at("The common room", "Hm."), "Aye.\n[Next: Sam]"]);
+  const { says, places, playing, marta } = inn;
+  says("somewhere else, together");
+  await say(inn, "We walk down to the water.");
+  says("somewhere else, together");
+  await say(inn, "We go back to the common room.");
+  places.news = [];
+  playing.chosen = { character: marta };
+  says("still here");
+  await say(inn, '"Come." I walk to the harbour.');
+  expect(places.news).toMatchObject([{ what: "way", place: "The harbour" }]);
+});
+
+test("a slow scene director is waited for only if the user seems to go somewhere", async () => {
+  const inn = await directed(["Hm.\n[Next: Sam]", "Aye.\n[Next: Sam]"]);
+  const { says, story, playing, marta } = inn;
+  playing.director.took = 4000;
+  says("somewhere else, without");
+  await say(inn, "Evening Marta, cold out there.");
+  expect(story.stage).toContain(marta);
+  playing.director.took = 4000;
+  says("somewhere else, without");
+  await say(inn, "I walk out into the night.");
+  expect(story.stage).not.toContain(marta);
+});
+
+test("without a scene director the user is asked about a place that the story knows", async () => {
+  const inn = await inTheInn([at("The harbour", "Gulls."), at("The common room", "Hm."), "Ah.\n[Next: Sam]", "So.\n[Next: Sam]"]);
+  const { places, story, marta } = inn;
+  await say(inn, "We walk down to the water.");
+  await say(inn, "We turn back.");
+  await say(inn, 'I look at the harbour. "To the harbour?"');
+  expect(places.news).toEqual([]);
+  await say(inn, '"Come." I walk to the harbour.');
+  const [way] = places.news;
+  expect(places.news).toMatchObject([{ what: "way", place: "The harbour" }]);
+  expect(story.stampIn(null)?.place).toBe("The common room");
+  if (way?.what !== "way") throw new Error("nothing was asked");
+  await places.goThere(way);
+  expect(story.stampIn(null)?.place).toBe("The harbour");
+  expect(story.stage).toContain(marta);
+  expect(places.news).toMatchObject([{ what: "moved", place: "The harbour" }]);
+});
+
+test("a name of several words is found without its first ones", () => {
+  const clock = "Ruth's clock shop";
+  expect(goesTo("I walk across the street to the clock shop.", clock)).toBeGreaterThan(0);
+  expect(goesTo("I go to Ruth’s clock shop", clock)).toBeGreaterThan(0);
+  expect(goesTo("I look at the clock shop.", clock)).toBe(-1);
+  expect(goesTo("I walk to the shop.", clock)).toBe(-1);
+  expect(goesTo("I go to the innkeeper.", "The inn")).toBe(-1);
+  expect(goesTo("I go to (a+)+ and wait", "(a+)+")).toBeGreaterThanOrEqual(-1);
+});
+
+test("whoever names a hidden place by chance is not told that there is one", async () => {
+  const inn = await inTheInn([at("The common room", "Hm."), at("The common room", "Hm."), at("The common room", "Hm.")]);
+  const { places, store, story } = inn;
+  const place = (name: string, spoiler: boolean) => ({ ...newPiece({ built_in: "place" }, []), name, spoiler, summary: "Grey." });
+  const lore = [place("Silver Mine", true), place("Old Quarry", false)];
+  await store.saveAll(lore.map((one) => ({ id: one.id, collection: "lore" as const, parent: story.saved!.books[0]!, content: one })));
+  const news = async (words: string) => {
+    places.news = [];
+    await say(inn, words);
+    return places.news;
+  };
+  expect(await news("I walk to the Silver Mine.")).toEqual([]);
+  expect(await news("I walk to the Old Quarry.")).toMatchObject([{ what: "way", place: "Old Quarry" }]);
+  // By now it has been spoken of, and stands on the map with its name.
+  expect(await news("I walk to the Silver Mine.")).toMatchObject([{ what: "way", place: "Silver Mine" }]);
 });

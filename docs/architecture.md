@@ -1795,6 +1795,10 @@ every story that was shared or received, because it costs whoever plays.
 - One that thinks unless it is told not to, as DeepSeek's and Qwen 4 do, is told not to while the
   switch is off, unless the user has set how long it thinks. That is known only for
   RedPill, OpenRouter and DeepSeek's own service.
+- DeepSeek V4 and GLM 5.3 at RedPill and OpenRouter think a little ("low",
+  `low_for_replies`) before a character's reply, or a narrator's who writes them all.
+  Without a thought, what they were told long ago was in the request and not in the
+  answer. What the user has set counts more.
 - Thoughts use up what an answer may cost. So work in the background asks for few or
   none, and gives up to 4,000 tokens more to a model that thinks all the same, which
   it knows from the maker or once it has seen thoughts.
@@ -1939,6 +1943,10 @@ which one.
   than such a number, thoughts included. If a service does not say how much a model
   reads, the user's own number for that model counts. Without one, a service on the
   internet is taken to read 32,768 and a program at home 8,192.
+- Whoever is asked about something from long ago gets up to 8,000 tokens more of old
+  messages and memories for that reply (4,000 with Less), if the model reads 64,000 or
+  more and no number was set for it by hand. It goes behind the chat, so what is kept
+  of the chat does not change and a service still knows it again.
 - Beside the memories, the prompt gets the old messages that fit the moment best,
   word for word. They bring back small details that no summary kept. They are
   found by comparing words, in the browser and without an AI. Three searches

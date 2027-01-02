@@ -5,6 +5,7 @@ import {
   askWhoIsNext,
   buildPrompt,
   cameOut,
+  goesSomewhere,
   hasWords,
   hintAgain,
   hintDue,
@@ -57,6 +58,7 @@ import {
   sawThinking,
   stream,
   thinksByItself,
+  usualEffort,
 } from "../ai";
 import { type Choice, sameModel } from "../ai/mine.svelte";
 import type { Data } from "../data";
@@ -106,6 +108,9 @@ export const MOST_NOTICED = 520;
 const TICK_MS = 100;
 /** The most that the first answer to the user's message waits for the scene director. */
 const CALM_MS = 3000;
+/** And if the user's words sound as if they have gone somewhere. Without its word, whoever
+ * was left behind would answer. */
+const GONE_MS = 6000;
 /** Replies between two times that one has to wait for memory. */
 const BETWEEN_CATCHING_UP = 10;
 /** The same for the Ledger. Twenty messages after a change it would be too late. */
@@ -315,6 +320,8 @@ class Stretch {
   /** What the scene director was asked about the user's message, if something waits for
    * it: who answers, or whether this is the moment for a hint. */
   moment: Look | undefined;
+  /** Whether it was seen if the user went away with their message. */
+  hasGone = false;
 
   constructor(
     /** Where they are. */
@@ -824,7 +831,10 @@ export class Playing {
     const isDue = this.isHintDue() || this.isTasteDue();
     const look = this.look(new Stretch(this.here, null, null), newSeed(), isDue);
     // Whoever was picked answers, and then only a hint waits for it.
-    this.answer(null, isDue || !this.here.chosen ? look : undefined);
+    const told = isDue || !this.here.chosen ? look : undefined;
+    // Nobody asked the scene director about this one.
+    if (this.director.seesLeaving && !told?.isLeaving) this.offerWay();
+    this.answer(null, told);
   }
 
   /** What has been said about the story since it last went on. */
@@ -1060,6 +1070,7 @@ export class Playing {
     if (this.writing && !this.isThere(this.writing.id)) this.writing.after = id;
     await places.follow(sent, true);
     await places.callIn(sent);
+    if (!trip && !this.director.seesLeaving) places.offerWay(sent);
     // Words added while it was being saved stay.
     if (this[box].startsWith(typed)) this[box] = this[box].slice(typed.length);
     return true;
@@ -1432,9 +1443,17 @@ export class Playing {
     const pauses = ids.length > 0 || talk !== null;
     let spent = 0;
     if (stretch.moment && ids.length === 0) {
-      await this.isAnswered(stretch, stretch.moment);
-      // Without an answer the rules decide.
-      stretch.said = stretch.moment.found?.said ?? null;
+      const { moment } = stretch;
+      await this.isAnswered(stretch, moment);
+      // Trying again does not go there once more.
+      const isNew = !stretch.hasGone;
+      stretch.hasGone = true;
+      const gone = moment.found?.gone;
+      const last = gone ? lastHeard(this.now(group)) : undefined;
+      if (isNew && last && gone) await this.places.goWith(last, gone);
+      else if (isNew && moment.isLeaving && !moment.found) this.offerWay();
+      // Without an answer the rules decide, and so they do once others are there.
+      stretch.said = gone ? null : (moment.found?.said ?? null);
     }
     if (stretch.isNew) {
       const look = this.look(stretch, seed);
@@ -1768,12 +1787,20 @@ export class Playing {
     }
   }
 
+  /** Asks the user instead, if the scene director did not say in time. */
+  private offerWay(): void {
+    const last = lastHeard(this.now(this.here));
+    if (last) this.places.offerWay(last);
+  }
+
   /** Gives the scene director as long as a pause, but never long, and no time at all if
    * it was too slow the last time. Typing on does not hold it up, because the answer to
    * the user's message is not held either. */
   private async isAnswered(stretch: Stretch, look: Look): Promise<void> {
     const pause = (this.story.saved?.talk.pause ?? 0) * 1000;
-    const most = Math.min(pause, CALM_MS);
+    const last = look.isLeaving ? lastHeard(this.now(stretch.group)) : undefined;
+    const mayHaveGone = last !== undefined && (goesSomewhere(last.text) || this.places.mayGo(last));
+    const most = mayHaveGone ? GONE_MS : Math.min(pause, CALM_MS);
     if (this.director.took > most) return;
     const until = Date.now() + most;
     const decided = this.choices(stretch.group);
@@ -1945,13 +1972,17 @@ export class Playing {
     const own = this.tuningOf(model);
     const { roleplay } = moment;
     const settings = (thinks: Thinks) => settingsFor(roleplay, speaker, own, contextOf(model, own?.context_tokens), thinks);
-    const effort = settings("no").params.reasoning_effort ?? null;
     const { target } = model;
     const isWanted = roleplay.think_first && aim === "reply";
+    // Those were tried for people, and a narrator who writes them all is no other.
+    const isPeople = aim === "reply" && (typeof speaker === "object" || (speaker === "narrator" && roleplay.narrator.style === "voices_everyone"));
+    const set = settings("no").params.reasoning_effort ?? null;
+    const effort = set ?? (isPeople && !isWanted ? usualEffort(target) : null);
     const own_way = thinksByItself(target, effort, isWanted);
     const think = isWanted && mayThink && !own_way;
     const thinks = own_way ? "by_itself" : think ? "when_asked" : "no";
     const { params, room } = settings(thinks);
+    if (effort !== null) params.reasoning_effort = effort;
     if (canSkipThinking(target) && effort === null && !isWanted) params.no_thoughts = true;
     const rewrite = again && length ? { text: again.text, length } : undefined;
     const told = sceneOf(moment, speaker, seed, this.director.loreFor(moment));

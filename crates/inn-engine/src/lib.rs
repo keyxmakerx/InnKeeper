@@ -72,13 +72,14 @@ pub use story::{
     time_in_story, watch_for, what_events_do, where_events_stand,
 };
 pub use surprise::{Surprise, ask_to_surprise, read_surprises};
+pub use talk::goes_somewhere;
 pub use text::estimate_tokens;
 pub use text_file::{TextChoice, story_as_text};
 pub use tired::{NoPhrase, TiredPhrase, openings, same_tired, tired_phrase};
 pub use tuning::{SettingFrom, Thinks, TurnSettings, settings_for};
 pub use turns::{
-    Arrival, ArrivalReason, Direction, DirectorQuestion, Form, Left, NextQuestion, NextTurn, Over,
-    StopReason, Stretch, after_empty, arrivals, as_a_form, ask_the_director, ask_who_is_next,
+    Arrival, ArrivalReason, Direction, DirectorQuestion, Form, Gone, Left, NextQuestion, NextTurn,
+    Over, StopReason, Stretch, after_empty, arrivals, as_a_form, ask_the_director, ask_who_is_next,
     came_out, has_words, next_turn, read_the_director, read_the_form, read_who_is_next,
     says_it_again,
 };

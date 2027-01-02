@@ -628,9 +628,11 @@
     if (one.what === "met") {
       return `${inOneLine(one.people.map(nameIn))} ${one.people.length > 1 ? "are" : "is"} here.`;
     }
+    if (one.what === "left" && one.stays) return `${nameIn(one.who)} stays behind.`;
     if (one.what === "left") {
       return `${nameIn(one.who)} leaves${one.to ? ` for ${placeInWords(one.to)}` : ""}.`;
     }
+    if (one.what === "way") return `Do you go to ${placeInWords(one.place)}?`;
     const names = places.company.map(nameIn);
     const others = names.length ? `, with ${inOneLine(names)}` : "";
     return `You are at ${placeInWords(one.place)} now${others}.`;
@@ -815,6 +817,8 @@
           : undefined}
         also={{ label: "That’s wrong", onclick: () => void places.notMoved(one) }}
       />
+    {:else if one.what === "way"}
+      <StoryNote text={passed(one)} action={{ label: "Go there", onclick: () => void places.goThere(one) }} />
     {:else if one.what === "split"}
       <StoryNote text={passed(one)} />
     {:else if one.what === "waits"}
@@ -825,7 +829,7 @@
     {:else}
       <StoryNote
         text={passed(one)}
-        action={places.canUndo(one) ? { label: "Not yet", onclick: () => void places.notYet(one) } : undefined}
+        action={places.canUndo(one) ? { label: one.what === "left" && one.stays ? "They come along" : "Not yet", onclick: () => void places.notYet(one) } : undefined}
       />
     {/if}
   {/each}

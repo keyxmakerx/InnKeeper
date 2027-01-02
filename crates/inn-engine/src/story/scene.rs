@@ -196,6 +196,15 @@ pub fn secrets_told(story: &Story) -> HashMap<Uuid, Option<Uuid>> {
         .collect()
 }
 
+/// The events that run and wait to be told. None where nobody narrates by themselves.
+pub(super) fn untold(story: &Story) -> Vec<Uuid> {
+    if owners_tell(story) || states(story).is_empty() {
+        return Vec::new();
+    }
+    let scene = scene_with(story, Audience::Narrator, &HashMap::new());
+    scene.map_or_else(Vec::new, |scene| told_so_far(story, &scene).wait)
+}
+
 /// How it stands with a secret whose event has begun.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Begun {
@@ -437,6 +446,7 @@ fn scene_with(story: &Story, voice: Audience, secrets: &HashMap<Uuid, Begun>) ->
         narrator_length: saved.narrator_voice.length,
         event_waits: false,
         event_begins: None,
+        event_called: None,
         event_secret_of: None,
         event_names: Vec::new(),
         chosen: None,
@@ -472,6 +482,8 @@ fn scene_with(story: &Story, voice: Audience, secrets: &HashMap<Uuid, Begun>) ->
     scene.event_begins = waiting.and_then(|event| telling.in_a_line(event));
     scene.event_secret_of = waiting.and_then(|event| telling.secret_of(event));
     let of_the_cast = waiting.filter(|_| scene.event_secret_of.is_none());
+    let long = of_the_cast.filter(|_| scene.event_begins.is_none());
+    scene.event_called = long.and_then(|event| telling.at_length(event));
     if let Some(text) = of_the_cast.and_then(|event| telling.all_of(event)) {
         let mut stage = scene.cast.iter().filter(|member| member.on_stage());
         let char = match (stage.next(), stage.next()) {
@@ -1850,6 +1862,18 @@ impl<'a> Telling<'a> {
         let text = text.trim();
         let is_short = !text.contains('\n') && text.chars().count() <= LONGEST_LINE;
         (is_short && !text.is_empty()).then(|| text.to_owned())
+    }
+
+    /// The name of an event of which more is written than a line.
+    fn at_length(&self, event: Uuid) -> Option<String> {
+        let mut books = self.books_here().into_iter();
+        let piece = books.find_map(|(from, _)| from.pieces.iter().find(|one| one.id == event))?;
+        // What only the narrator reads may be what stands behind it.
+        let tells = |section: &Section| {
+            section.reader == Reader::Everyone && !section.text.expose().trim().is_empty()
+        };
+        let called = one_line(called(piece));
+        (piece.sections.iter().any(tells) && !called.is_empty()).then_some(called)
     }
 
     fn lore_piece(
