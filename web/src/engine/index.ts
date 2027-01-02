@@ -500,12 +500,13 @@ export const storyMessages = (scene: Roleplay) =>
 export const messageReader = (scene: Roleplay) =>
   answer<MessageReader>(() => core.messageReader(json(scene)));
 
+/** Whether the user's words sound as if they go somewhere, which may be nearby. */
+export const goesSomewhere = (text: string) => core.goesSomewhere(text);
+
 /**
  * The words, if the user typed `OOC:` or `((...))`. Only for the message box, at
  * the moment of sending. Never for text from an AI, a card or a library.
  */
-/** Whether the user's words sound as if they go somewhere, which may be nearby. */
-export const goesSomewhere = (text: string) => core.goesSomewhere(text);
 export const typedOutOfCharacter = (text: string) => core.typedOutOfCharacter(text);
 
 /**
