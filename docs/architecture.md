@@ -1456,7 +1456,7 @@ their own words (`close.rs` in `inn-protocol`, `web/src/app/close/`).
 - **Only the person says who may begin.** Somebody who is taken out of a story loses that,
   and of two devices or two people who are made one, the "no" counts.
 - **A record that does not open** is never taken for an empty one or written over. The word
-  of the user's own is then not known, and a page has to say so.
+  of the user's own is then not known, and the pages and the story say so.
 - **What is sent** is decided in `story/close.rs` of the engine, by code alone: nothing unless
   everybody is stated to be an adult, whom the user plays too, and nobody else plays or has
   played. Each voice gets only the lines that are for it, four at most, and those that are
@@ -1470,6 +1470,12 @@ their own words (`close.rs` in `inn-protocol`, `web/src/app/close/`).
   what it is for.
 - **No other request holds any of it**: not the scene director, the Scribe, the Ledger, a
   picture or a file. A line that an AI copies into its reply is taken out (`copied.rs`).
+- **The pages** are "NSFW" and "Edge" in the settings and "When it gets close" in a story.
+  What the user wants in every story of these levels stands there too, and is still part of
+  the record of the levels. A theme of "Ask me first" waits on "Worth a look", and which one
+  that is stays in memory until the page is closed (`asks.svelte.ts`).
+- **A choice is only offered if it was seen to change replies.** What did nothing in the
+  tests is not on the pages.
 
 ### What the user enjoys
 

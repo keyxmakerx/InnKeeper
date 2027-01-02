@@ -43,6 +43,9 @@ export type Screen =
   | { name: "tired" }
   /** What the user wants in all their stories of a level. */
   | { name: "levels" }
+  /** How it goes when people get close: in all stories of a level, and in one story. */
+  | { name: "close"; level: "nsfw" | "edge" }
+  | { name: "closeHere"; story: string }
   /** What waits for a yes or no: of this story, and of the user's taste. */
   | { name: "worth"; story?: string }
   | { name: "share"; what: Shareable; id: string }
@@ -100,6 +103,9 @@ export const address = {
   taste: "#/settings/taste",
   tired: "#/settings/tired",
   levels: "#/settings/levels",
+  nsfw: "#/settings/nsfw",
+  edge: "#/settings/edge",
+  close: (story: string) => `#/story/${story}/close`,
   worth: (story?: string) => (story ? `#/story/${story}/worth` : "#/worth"),
   security: "#/settings/security",
 } as const;
@@ -126,6 +132,8 @@ export function screenAt(hash: string): Screen {
   if (hash === address.taste) return { name: "taste" };
   if (hash === address.tired) return { name: "tired" };
   if (hash === address.levels) return { name: "levels" };
+  if (hash === address.nsfw) return { name: "close", level: "nsfw" };
+  if (hash === address.edge) return { name: "close", level: "edge" };
   if (hash === address.security) return { name: "security" };
   const inLibrary = libraryAt(hash);
   if (inLibrary) return { name: "library", page: inLibrary };
@@ -157,6 +165,7 @@ export function screenAt(hash: string): Screen {
     if (kind === "collection" && page === "change") return { name: "change", thing: id };
     if (kind === "collection" && page === "likes") return { name: "likes", persona: id };
     if (kind === "story" && page === "worth") return { name: "worth", story: id };
+    if (kind === "story" && page === "close") return { name: "closeHere", story: id };
     if (kind === "story" && page === "write") return { name: "write", story: id };
     if (kind === "story" && page === "map") return { name: "map", story: id };
     if (kind === "story" && page === "together") return { name: "together", story: id };

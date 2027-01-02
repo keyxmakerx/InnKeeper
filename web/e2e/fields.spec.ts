@@ -231,6 +231,11 @@ test("a story that is set up by hand", async ({ page }) => {
   await page.goto("/#/settings/levels");
   await expect(page.getByLabel("In all your SFW stories")).toBeVisible();
   await marks.fill("At a level", main(page));
+  for (const level of ["NSFW", "Edge"]) {
+    await page.goto(`/#/settings/${level.toLowerCase()}`);
+    await expect(page.getByLabel(`In all your ${level} stories`)).toBeVisible();
+    await marks.fill(level, main(page));
+  }
 
   await page.goto("/#/collection");
   await page.getByRole("radio", { name: "Lore" }).check();
@@ -303,8 +308,10 @@ test("a story that is set up by hand", async ({ page }) => {
   marks.expectSent(said, {
     "Your taste: In your words": LATER,
     "Your taste: In your words 2": LATER,
-    "At a level: In all your NSFW stories": LEVEL,
-    "At a level: In all your Edge stories": LEVEL,
+    "NSFW: A word of your own that ends it too": "Only the app looks for it. No AI is told.",
+    "NSFW: In all your NSFW stories": LEVEL,
+    "Edge: Another one": LEVEL,
+    "Edge: In all your Edge stories": LEVEL,
     "A lorebook: Name of the lorebook": "To find it in one's collection.",
     "A lorebook: In one line": "To find it in one's collection.",
     "In a lorebook: In one line": WHOLE,

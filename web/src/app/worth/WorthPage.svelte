@@ -3,6 +3,7 @@
   import Empty from "../../ui/Empty.svelte";
   import WayBack from "../../ui/WayBack.svelte";
   import { Models } from "../ai/mine.svelte";
+  import ThemeAsks from "../close/ThemeAsks.svelte";
   import { address } from "../shell/address";
   import type { Inside } from "../shell/screens";
   import IsThisYou from "../taste/IsThisYou.svelte";
@@ -25,6 +26,7 @@
   seen.now();
 
   let asks = $state<boolean>();
+  let closer = $state<boolean>();
   /** Known once the story is open. */
   let isShared = $state<boolean>();
   // With others in the story, the page is about that story alone.
@@ -32,7 +34,7 @@
   const isEmpty = $derived(
     story === undefined
       ? taste.ready && !taste.waiting
-      : asks === false && taste.ready && !(isTaste && taste.waiting),
+      : asks === false && closer === false && taste.ready && !(isTaste && taste.waiting),
   );
   const comes = $derived(
     [
@@ -59,6 +61,7 @@
       />
     </div>
   {/if}
+  {#if story}<ThemeAsks {data} {story} bind:has={closer} />{/if}
   {#if isTaste}<IsThisYou {taste} {models} />{/if}
   {#if story}<ScribeAsks {data} {story} {models} bind:has={asks} bind:isShared />{/if}
   {#if isTaste}<p><a href={address.taste}>Your taste</a></p>{/if}
