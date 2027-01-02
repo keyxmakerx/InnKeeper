@@ -342,7 +342,7 @@ const HARMLESS = [
   // Of a map: how things look, and what the persona still has to know first.
   "floors", "gone", "line", "main", "many", "upright",
   // Of close moments: what the user set for themselves.
-  "fields", "themes", "every_time", "checks_in", "calm_after",
+  "fields", "themes", "every_time", "checks_in",
   // Of memory: whether the user's own browser looks by meaning too.
   "by_meaning", "asks_after",
 ];

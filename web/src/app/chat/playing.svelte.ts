@@ -66,6 +66,7 @@ import type { MapOthers } from "../map/page.svelte";
 import { StoryMemory } from "../memory/memory.svelte";
 import { sameService } from "../ai/stream";
 import type { Tired } from "../tired/tired.svelte";
+import type { OwnClose } from "../close/close.svelte";
 import type { OwnLevels } from "../levels/levels.svelte";
 import { isHome, type Taste } from "../taste/taste.svelte";
 import { cutsIn } from "./cuts";
@@ -145,6 +146,8 @@ export interface PlayingOptions {
   taste?: Pick<Taste, "for" | "looksForMore" | "notice">;
   /** What the user wants in all their stories of a level. Leave out where others play. */
   levels?: Pick<OwnLevels, "notes" | "loaded">;
+  /** What they set for close moments. */
+  close?: Pick<OwnClose, "menus" | "loaded" | "problem">;
   /** What nobody may open with any more. Of the user whose AI is asked, also where others play. */
   tired?: Pick<Tired, "phrases" | "loaded">;
   /** What the map of a story with other people needs. */
@@ -267,6 +270,8 @@ interface Got {
   /** What was taken out of it, because the user is tired of it. */
   cut: readonly string[];
   problem: unknown;
+  /** Whoever wrote it was allowed to make the first move in it. */
+  first_move: boolean;
   aside: SavedMessage["out_of_character"];
   /** It thought first. The thoughts are gone, and nobody ever gets them. */
   thought: boolean;
@@ -551,7 +556,7 @@ export class Playing {
 
   async open(): Promise<void> {
     // Before anything can be sent, or the first reply would go without them.
-    await Promise.all([this.options.levels?.loaded, this.options.tired?.loaded]);
+    await Promise.all([this.options.levels?.loaded, this.options.close?.loaded, this.options.tired?.loaded]);
     await this.story.open();
     this.takeUp();
     await Promise.all([this.memory.open(), this.maps.open(), this.places.open()]);
@@ -1922,12 +1927,18 @@ export class Playing {
     const moment = this.story.moment(...of);
     if (!moment) throw new Unwritten("prompt");
     if (this.story.unsure) throw new Unwritten(this.story.arriving ? "arriving" : "unsure");
-    return { ...moment, met: this.met, levels: this.levels };
+    return { ...moment, met: this.met, levels: this.levels, close: this.closeMenus };
   }
 
   /** Never where the story is open to others, also before the first one is in it. */
   private get levels(): Moment["levels"] {
     return this.options.isShared() ? undefined : this.options.levels?.notes;
+  }
+
+  /** The same. */
+  private get closeMenus(): Moment["close"] {
+    const { close } = this.options;
+    return this.options.isShared() || close?.problem ? undefined : close?.menus;
   }
 
   /** The moment as it is for a group. */
@@ -1941,7 +1952,7 @@ export class Playing {
    * Undefined if the story is closed. */
   get momentHere(): Moment | undefined {
     const moment = this.story.moment(this.newest, undefined, this.idOf(this.here));
-    return moment && { ...moment, met: this.met, levels: this.levels };
+    return moment && { ...moment, met: this.met, levels: this.levels, close: this.closeMenus };
   }
 
   tuningOf({ ref }: Choice): Tuning | null {
@@ -2225,7 +2236,9 @@ export class Playing {
             again ? after : this.follows(after, group),
           );
           const hints = hint && !problem ? [{ hint: hint.hint, what: "given" as const }] : [];
-          return { ...made, events: eventsOf(moment, made, [], moved(this.story.saved!, placeNow(), moves)), hints };
+          // Another version takes the place of one in which somebody began.
+          const began = got.first_move || again?.first_move;
+          return { ...made, events: eventsOf(moment, made, [], moved(this.story.saved!, placeNow(), moves)), hints, ...(began && { first_move: true }) };
         };
         await save(
           () => [message()],
@@ -2398,7 +2411,7 @@ export class Playing {
     } else if (signal.aborted) all += left;
     const text = this.tidy(all, moment, speaker).trim();
     this.reading.come(writing.id, seam(begun, text));
-    const got = { text, stamp, next, enters, leaves, behind, missing, agreed, ended, cut, problem, aside, thought };
+    const got = { text, stamp, next, enters, leaves, behind, missing, agreed, ended, cut, problem, first_move: prompt.first_move, aside, thought };
     return unheard > 0 ? { ...got, next: null, enters: null, leaves: null, behind: [], missing: null, agreed: [], cut: [] } : got;
   }
 

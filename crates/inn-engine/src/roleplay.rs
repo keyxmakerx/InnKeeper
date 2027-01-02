@@ -12,7 +12,7 @@ use uuid::Uuid;
 use crate::mood::Mood;
 use crate::prompt::Sent;
 use crate::stamp::is_valid;
-use crate::story::{Audience, DueHint, DueTaste};
+use crate::story::{Audience, CloseHere, DueHint, DueTaste};
 use crate::turns::name_words;
 use crate::{Card, DepthNote, Left, LorePiece, Lorebook, Macros, private_debug};
 
@@ -146,6 +146,20 @@ pub struct Roleplay {
     #[serde(default)]
     #[ts(as = "Option<_>", optional)]
     pub grown: bool,
+    /// The user's own word that ends it like a clear stop. Found by code in what they say,
+    /// and no AI is told of it.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub stop_word: Option<String>,
+    /// They said it since they last came close, beside the story too, so it is over.
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub ended_by_word: bool,
+    /// What the user set for close moments, as far as it is for this voice. None if nothing
+    /// is set or may be sent.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub close: Option<CloseHere>,
     /// The user's own main instructions, in place of the built-in ones.
     #[serde(default)]
     #[ts(optional = nullable)]

@@ -7,6 +7,7 @@
 
 mod card;
 mod chat;
+mod copied;
 mod decorators;
 mod error;
 pub mod ledger;

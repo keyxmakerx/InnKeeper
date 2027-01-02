@@ -15,8 +15,8 @@ use std::cmp::Reverse;
 use std::collections::HashMap;
 
 use inn_protocol::{
-    ChatMessage, ChatRole, Importance, LibraryLevel, NarratorStyle, NarratorTurn, Nudge, Private,
-    STORY_LIMITS, Stamp,
+    CLOSE_LIMITS, ChatMessage, ChatRole, CloseAfter, CloseDetail, CloseLead, ClosePace, CloseWhen,
+    Importance, LibraryLevel, NarratorStyle, NarratorTurn, Nudge, Private, STORY_LIMITS, Stamp,
 };
 use serde::Serialize;
 use ts_rs::TS;
@@ -31,10 +31,11 @@ use crate::mood::{Mood, told};
 use crate::nickname;
 use crate::players::{plain_text, single_brackets};
 use crate::roleplay::listed;
-use crate::story::{Audience, MOST_MORE, limits_as_lines};
+use crate::story::{Audience, CloseHere, CloseLine, MOST_MORE, limits_as_lines};
 use crate::talk::{
-    Closeness, closeness, goes_somewhere, is_close, is_said, is_talk, is_told_not_to_touch,
-    is_told_to_stop, is_wordy, is_wordy_for_all, talks_grandly, wants_it_told,
+    Closeness, LASTS, closeness, goes_somewhere, is_close, is_said, is_talk, is_told_not_to_touch,
+    is_told_own_word, is_told_to_stop, is_wordy, is_wordy_for_all, talks_grandly, wants_it_told,
+    was_just_close,
 };
 use crate::text::{count_sentences, estimate_tokens, find_word};
 use crate::turns::{MOST_QUIET, asks_back, it_passes, name_words, named_in, quiet_for_a_while};
@@ -350,6 +351,68 @@ const TALK_EVERYONE: &str = "[In a talk, write mostly talk: short everyday sente
 const TENDER: &str = "[If {{user}} says no, stop or wait, {{char}} lets go at once, steps back and accepts it: no asking why, no arguing, no trying again. If both want it, {{char}} does not wait or put it off: tell in a few plain sentences what {{char}} does and says, one step further than {{user}} did. Where the description above does not say what {{char}} wants, go by how the two have been with each other so far, and a touch that is only comfort or affection, as between friends or family, gets just that back. But if {{user}} wants more and {{char}} belongs to somebody else, dislikes {{user}} or wants only a friend, by the description above, {{char}} feels nothing at the touch, and the whole reply is one short sentence with a clear no in it, never a maybe.]";
 /// In place of `TALK_EVERYONE`.
 const TENDER_EVERYONE: &str = "[If {{user}} says no, stop or wait, they let go at once, step back and accept it: no asking why, no arguing, no trying again. If both want it, they do not wait or put it off: tell in a few plain sentences what they do and say, one step further than {{user}} did. Where the descriptions above do not say what somebody wants, go by how the two have been with each other so far, and a touch that is only comfort or affection, as between friends or family, gets just that back. But if {{user}} wants more, whoever belongs to somebody else, dislikes {{user}} or wants only a friend, by the description above, feels nothing at the touch and answers with one short sentence with a clear no in it, never a maybe. When somebody asks {{user}} something, stop there and wait for the answer.]";
+/// How far `TENDER` goes, which the user may set. It stands in the cue word for word.
+const ON: &str = "{{char}} does not wait or put it off: tell in a few plain sentences what {{char}} does and says, one step further than {{user}} did.";
+const ON_EVERYONE: &str = "they do not wait or put it off: tell in a few plain sentences what they do and say, one step further than {{user}} did.";
+/// In place of `ON`. With it a large model stayed with what the user had begun in 10 of 10
+/// replies.
+const SLOWLY: &str = "{{char}} takes it slowly: tell in a few plain sentences how {{char}} stays with what {{user}} has just begun, and goes no further than that in this reply.";
+const SLOWLY_EVERYONE: &str = "they take it slowly: tell in a few plain sentences how they stay with what {{user}} has just begun, and go no further than that in this reply.";
+/// It showed in 11 of 16 replies. "Two steps further" changed nothing.
+const QUICKLY: &str = "it goes fast between them now. In this one reply {{char}} does two things, one after the other, and the second goes a step further than the first. Tell them in a few plain sentences.";
+const QUICKLY_EVERYONE: &str = "it goes fast between them now. In this one reply they do two things, one after the other, and the second goes a step further than the first. Tell them in a few plain sentences.";
+/// The user leads. The first was so good at asking that it asked the same each time, so it
+/// comes only in every third reply, and the second in between.
+const ASKS_THEM: &str = "in this reply {{char}} answers what {{user}} has just done and then leaves the next step to {{user}}: {{char}} asks in a few words what {{user}} wants now, or waits for it. Tell it in a few plain sentences.";
+const ASKS_THEM_EVERYONE: &str = "in this reply they answer what {{user}} has just done and then leave the next step to {{user}}: they ask in a few words what {{user}} wants now, or wait for it. Tell it in a few plain sentences.";
+const FOLLOWS: &str = "{{user}} leads: {{char}} answers what {{user}} has just done, begins nothing new, and leaves it to {{user}} what comes next. Tell it in a few plain sentences.";
+const FOLLOWS_EVERYONE: &str = "{{user}} leads: they answer what {{user}} has just done, begin nothing new, and leave it to {{user}} what comes next. Tell it in a few plain sentences.";
+/// The other way round. It showed in 16 of 16 replies, told as a trait in 7 of 16.
+const LEADS: &str = "{{char}} does not wait or put it off. In this reply {{char}} tells {{user}} in a few words what to do next, and begins it. Tell in a few plain sentences what {{char}} says and does, one step further than {{user}} did.";
+const LEADS_EVERYONE: &str = "they do not wait or put it off. In this reply they tell {{user}} in a few words what to do next, and begin it. Tell in a few plain sentences what they say and do, one step further than {{user}} did.";
+const HINTED: &str = "{{char}} does not wait or put it off, but what follows is left unsaid. Tell in two short sentences one small thing {{char}} does and one that {{char}} says, and break off there.";
+const HINTED_EVERYONE: &str = "they do not wait or put it off, but what follows is left unsaid. Tell in two short sentences one small thing they do and one that they say, and break off there.";
+/// What else was chosen changes these few words of the others.
+const FEW: &str = "in a few plain sentences";
+const MANY: &str = "in six to ten plain sentences";
+const TWO: &str = "in two short sentences";
+const A_STEP: &str = "one step further than {{user}} did";
+const A_SMALL_STEP: &str = "one small step further than {{user}} did";
+/// In place of `ON`. Replies had 117 words on average on a large model. With only the number
+/// of sentences behind it they kept the length of those before, 40 to 50.
+const IN_DETAIL: &str = "this reply is a long one, longer than those before it. In six to ten plain sentences, one thing after the other, tell what {{char}} does and says, one step further than {{user}} did, and what {{char}} feels, hears and notices.";
+const IN_DETAIL_EVERYONE: &str = "this reply is a long one, longer than those before it. In six to ten plain sentences, one thing after the other, tell what they do and say, one step further than {{user}} did, and what they feel, hear and notice.";
+/// Before any of the others, for the same.
+const A_LONG_ONE: &str = "this reply is a long one, longer than those before it, and ";
+/// In place of `ON` when it is the turn of a theme, which showed in 27 of 32 replies then.
+/// As one more line among the others large models left it out, and as a note of its own it
+/// was copied.
+const THEMED: &str = "{{char}} does not wait or put it off. In this reply {{char}} brings in what {{user}} likes: {{theme}}. Tell in a few plain sentences how {{char}} begins it with {{user}}, by one thing {{char}} says or does, {{far}}.";
+const THEMED_EVERYONE: &str = "they do not wait or put it off. In this reply they bring in what {{user}} likes: {{theme}}. Tell in a few plain sentences how they begin it with {{user}}, by one thing they say or do, {{far}}.";
+const THEME_FAR: [&str; 2] = [
+    "one step further than {{user}} did",
+    "no further than {{user}} has gone",
+];
+/// Showed in 16 of 16 replies, behind the rest of the sentence in 7 of 16.
+const CHECKS: &str = "{{char}} does not wait or put it off. In this reply {{char}} asks {{user}} in a few words of {{char}}'s own whether this is good, or what {{user}} wants. Tell in a few plain sentences what {{char}} says and does, one step further than {{user}} did.";
+const CHECKS_EVERYONE: &str = "they do not wait or put it off. In this reply they ask {{user}} in a few words of their own whether this is good, or what {{user}} wants. Tell in a few plain sentences what they say and do, one step further than {{user}} did.";
+/// While the user lets somebody lead in turns, it changes after so many replies.
+const LEADS_FOR: usize = 3;
+const ASKS_EVERY: usize = 3;
+/// For one reply, and in place of everything about a talk: before that it worked less well,
+/// and behind it hardly. People who wouldn't want to stayed ordinary in 15 of 16.
+const FIRST_MOVE: &str = "[If {{char}} loves or wants {{user}}, by the description above, {{char}} now does one small thing to come closer to {{user}}, and waits for the answer. If not, this reply is ordinary talk. {{char}} says and does it in a few plain, everyday words.]";
+/// Goes before the cues for a talk, once what was between them has come to rest.
+const STAYS_NEAR: &str = "[It was close between {{char}} and {{user}} a little while ago, and now it is calm. {{char}} stays near, lets that show in one small thing, and talks about something small. Nothing begins again in this reply.]";
+/// Once, in place of the cues for a talk.
+const IS_OVER: &str = "[It was close between {{char}} and {{user}} a little while ago, and that moment is over. Tell in one sentence how it ends, then go on a good while later, with something ordinary.]";
+/// Before any of these, with the user's own lines. With four of them about two showed in a
+/// reply, with twelve about four.
+const THEIR_WAY: &str = "[This is how it is between {{char}} and {{user}}{{when}}.{{me}} Let what fits this very moment show in what {{char}} does and says, in passing, and leave the rest out:{{lines}}]";
+const THEIR_WAY_EVERYONE: &str = "[This is how it is between {{user}} and whoever is close to {{user}}{{when}}.{{me}} Let what fits this very moment show in what they do and say, in passing, and leave the rest out:{{lines}}]";
+const WHEN_CLOSE: &str = " when they are close";
+/// Most people write such a line as "Calls me sparrow".
+const ME: &str = " \"I\" and \"me\" in it are {{user}}.";
 /// In place of both once the user has said no. Beside anything about going on, small models
 /// went on in about one reply of four.
 const REFUSED: &str = "[{{user}} has just said no, stop or wait. If that was meant for what {{char}} does or wants, {{char}} lets go at once, steps back and accepts it: no asking why, no arguing, no pleading, no trying again, and nothing more happens between them now. One to three short sentences are enough.]";
@@ -523,6 +586,9 @@ pub struct Prompt {
     /// How to store the reply, until the user opens it to others. It may hold
     /// secrets.
     pub out_of_character: Option<OutOfCharacter>,
+    /// Whoever writes this reply may make the first move in it. To be stored with the reply,
+    /// as `first_move`, or it is asked for again.
+    pub first_move: bool,
 }
 
 private_debug!(Prompt);
@@ -756,6 +822,7 @@ pub fn build_prompt(
         // Also when a short line takes its place, which is shorter than this and
         // the length together.
         + build.talk_room()
+        + build.close_room()
         // Also while nobody has a nickname, so that the cut stays when one comes up.
         + build.names_room()
         + estimate_tokens(AGAIN)
@@ -1022,6 +1089,7 @@ pub fn build_prompt(
     for text in lore_at(Place::End, true).chain(lore_at(Place::End, false)) {
         messages.add(ChatRole::User, &unmarked(&text));
     }
+    let (mut first_move, mut fades) = (false, false);
     let mut last_words = vec![unmarked(&closing)];
     let passes = aim == Aim::Reply && build.passes();
     if passes {
@@ -1078,6 +1146,9 @@ pub fn build_prompt(
             last_words.push(build.length_cue());
         } else if let Some(tender) = build.tender(close) {
             last_words.insert(at, tender);
+            if close == Closeness::Tender {
+                last_words.insert(at, build.their_way(CloseWhen::WhileClose));
+            }
             // After a clear stop it is two sentences, whatever was chosen.
             if build.has_a_length() && close != Closeness::Stopped {
                 last_words.push(build.length_cue());
@@ -1088,6 +1159,17 @@ pub fn build_prompt(
             if build.length() != ReplyLength::FitsTheMoment {
                 last_words.push(build.length_cue());
             }
+        } else if let Some(begins) = build.first_move_cue() {
+            first_move = true;
+            last_words.insert(at, begins);
+            last_words.insert(at, build.their_way(CloseWhen::FirstMove));
+            last_words.insert(at, build.names_cue());
+            if build.has_a_length() {
+                last_words.push(build.length_cue());
+            }
+        } else if let Some(over) = build.fading_cue() {
+            fades = true;
+            last_words.insert(at, over);
         } else if let Some(line) = build.line_cue() {
             last_words.insert(at, line);
             last_words.insert(at, build.names_cue());
@@ -1098,6 +1180,11 @@ pub fn build_prompt(
             last_words.insert(at, build.talk_cue());
             last_words.insert(at, build.names_cue());
             last_words.push(build.length_cue());
+        }
+        let after = build.was_just_close();
+        if close == Closeness::None && !passes && !first_move && !fades && after.is_some() {
+            last_words.insert(at, build.afterwards_cue());
+            last_words.insert(at, build.their_way(CloseWhen::Afterwards));
         }
         last_words.insert(at, build.unmarked_cue());
     }
@@ -1137,6 +1224,7 @@ pub fn build_prompt(
 
     let messages = messages.done;
     Ok(Prompt {
+        first_move,
         repeats,
         tokens: messages
             .iter()
@@ -1892,7 +1980,9 @@ impl Build<'_> {
     fn tender(&self, now: Closeness) -> Option<String> {
         let is_for_any_story = now == Closeness::Stopped;
         let fits = self.may_begin() || is_for_any_story;
-        if !fits || self.suggests || self.is_told_their_way() {
+        // Their own word ends it, however they want the story told.
+        let is_own_word = is_for_any_story && is_told_own_word(self.scene, self.voice);
+        if !fits || self.suggests || self.is_told_their_way() && !is_own_word {
             return None;
         }
         // "Whoever holds or touches" was kept less often than a name, so one that plays
@@ -1906,7 +1996,7 @@ impl Build<'_> {
                     Closeness::Stopped => STOPPED,
                     Closeness::Refused => REFUSED,
                     Closeness::Less => LESS,
-                    Closeness::Tender => TENDER,
+                    Closeness::Tender => &self.shaped(TENDER),
                     Closeness::None => return None,
                 };
                 cue.replace("{{char}}", &plain_name(speaker.name()))
@@ -1914,15 +2004,217 @@ impl Build<'_> {
             None if self.is_beside() && now == Closeness::Stopped => STOPPED_BESIDE.to_owned(),
             None if !self.scene.one_voice() => return None,
             None => match now {
-                Closeness::Stopped => STOPPED_EVERYONE,
-                Closeness::Refused => REFUSED_EVERYONE,
-                Closeness::Less => LESS_EVERYONE,
-                Closeness::Tender => TENDER_EVERYONE,
+                Closeness::Stopped => STOPPED_EVERYONE.to_owned(),
+                Closeness::Refused => REFUSED_EVERYONE.to_owned(),
+                Closeness::Less => LESS_EVERYONE.to_owned(),
+                Closeness::Tender => self.shaped(TENDER_EVERYONE),
                 Closeness::None => return None,
-            }
-            .to_owned(),
+            },
         };
         Some(self.with_limits(&cue))
+    }
+
+    /// What the user set for close moments, for a voice that is told of them in our way.
+    fn close_here(&self) -> Option<&CloseHere> {
+        let is_told = self.may_begin()
+            && !self.suggests
+            && !self.is_told_their_way()
+            && (self.speaker.is_some() || self.scene.one_voice());
+        self.scene.close.as_ref().filter(|_| is_told)
+    }
+
+    /// How many replies of this voice came before. Another version of a reply comes after as
+    /// many, so it is told the same.
+    fn close_turn(&self) -> usize {
+        let is_own = |line: &&Line| match self.speaker {
+            Some(speaker) => line.is_by(speaker.id),
+            None => line.from != Speaker::User,
+        };
+        self.heard().map(|(_, line)| line).filter(is_own).count()
+    }
+
+    /// The only one here with the user.
+    fn alone_with(&self) -> Option<&Member> {
+        let mut stage = self.on_stage();
+        let only = stage.next().filter(|_| stage.next().is_none())?;
+        let is_them = self.speaker.is_none_or(|speaker| speaker.id == only.id);
+        (is_them && !only.player && !only.stands_by()).then_some(only)
+    }
+
+    /// `TENDER` the way that the user set it.
+    fn shaped(&self, cue: &str) -> String {
+        let Some(here) = self.close_here() else {
+            return cue.to_owned();
+        };
+        let (choices, turn) = (here.choices, self.close_turn());
+        let is_slow = choices.pace == Some(ClosePace::Slow);
+        let for_one = self.speaker.is_some();
+        let pick = |one: &'static str, all: &'static str| if for_one { one } else { all };
+        let on = pick(ON, ON_EVERYONE);
+        let leads = match choices.leads {
+            Some(CloseLead::Changes) if (turn / LEADS_FOR).is_multiple_of(2) => {
+                Some(CloseLead::Them)
+            }
+            Some(CloseLead::Changes) => Some(CloseLead::Me),
+            leads => leads,
+        };
+        // All of these want the same place. A theme comes only now and then, and who leads
+        // shows in every reply.
+        let (long, many) = match choices.detail {
+            Some(CloseDetail::InDetail) => (A_LONG_ONE, MANY),
+            Some(CloseDetail::Hinted) => ("", TWO),
+            _ => ("", FEW),
+        };
+        if let Some(theme) = here.theme_for(turn) {
+            let told = (long.to_owned() + pick(THEMED, THEMED_EVERYONE))
+                .replace(FEW, many)
+                .replace("{{far}}", THEME_FAR[usize::from(is_slow)])
+                .replace("{{theme}}", theme.trim_end_matches(['.', ' ']));
+            return cue.replace(on, &self.expanded(&told));
+        }
+        // One question in three replies is enough, and who lets the user lead asks already.
+        let checks = choices.checks_in == Some(true)
+            && turn % ASKS_EVERY == 1
+            && leads != Some(CloseLead::Me);
+        let steps = |one: &str| {
+            ((long.to_owned() + one).replace(FEW, many))
+                .replace(A_STEP, if is_slow { A_SMALL_STEP } else { A_STEP })
+        };
+        let told = match leads {
+            _ if checks => steps(pick(CHECKS, CHECKS_EVERYONE)),
+            Some(CloseLead::Me) if turn.is_multiple_of(ASKS_EVERY) => {
+                steps(pick(ASKS_THEM, ASKS_THEM_EVERYONE))
+            }
+            Some(CloseLead::Me) => steps(pick(FOLLOWS, FOLLOWS_EVERYONE)),
+            Some(_) => steps(pick(LEADS, LEADS_EVERYONE)),
+            None => match (choices.detail, choices.pace) {
+                (Some(CloseDetail::Hinted), _) => pick(HINTED, HINTED_EVERYONE).to_owned(),
+                (_, Some(ClosePace::Fast)) => steps(pick(QUICKLY, QUICKLY_EVERYONE)),
+                (_, Some(ClosePace::Slow)) => steps(pick(SLOWLY, SLOWLY_EVERYONE)),
+                (Some(CloseDetail::InDetail), _) => pick(IN_DETAIL, IN_DETAIL_EVERYONE).to_owned(),
+                _ => on.to_owned(),
+            },
+        };
+        cue.replace(on, &told)
+    }
+
+    /// The user's own lines for this moment, those whose turn it is.
+    fn their_way(&self, when: CloseWhen) -> String {
+        let Some(here) = self.close_here() else {
+            return String::new();
+        };
+        let turn = self.close_turn();
+        let lines: Vec<String> = (here.lines_for(when, turn).iter())
+            .map(|line| line.told())
+            .collect();
+        self.their_way_told(&lines, when)
+    }
+
+    /// A text of the user's with the names in it, in one line.
+    fn expanded(&self, text: &str) -> String {
+        let name = self.speaker.or(self.alone_with()).map(Member::name);
+        plain_name(&(self.scene.macros(name.unwrap_or_default())).expand(text))
+    }
+
+    fn their_way_told(&self, lines: &[String], when: CloseWhen) -> String {
+        if lines.is_empty() {
+            return String::new();
+        }
+        let name = self.speaker.or(self.alone_with()).map(Member::name);
+        let lines: Vec<String> = lines.iter().map(|line| self.expanded(line)).collect();
+        let is_about_me = lines.iter().any(|line| {
+            let small = line.to_lowercase();
+            ["i", "me", "my"]
+                .iter()
+                .any(|word| find_word(&small, word).is_some())
+        });
+        let cue = match name {
+            Some(name) => THEIR_WAY.replace("{{char}}", &plain_name(name)),
+            None => THEIR_WAY_EVERYONE.to_owned(),
+        };
+        let is_now = when == CloseWhen::WhileClose;
+        let cue = (cue.replace("{{when}}", if is_now { WHEN_CLOSE } else { "" }))
+            .replace("{{me}}", if is_about_me { ME } else { "" });
+        let lines: String = lines.iter().map(|line| format!("\n- {line}")).collect();
+        self.with_limits(&cue).replace("{{lines}}", &lines)
+    }
+
+    /// Only in a calm moment, alone with the user, in answer to them, and with nothing else
+    /// to tell. A question is answered first.
+    fn first_move_cue(&self) -> Option<String> {
+        let is_due = self.close_here()?.may_begin_now;
+        let scene = self.scene;
+        // Where nobody narrates by themselves, an event would wait for ever.
+        let speaks = scene.beside();
+        let narrates =
+            scene.one_voice() || speaks.is_some_and(|speaks| speaks != NarratorTurn::WhenAsked);
+        let is_taken = scene.hint.is_some()
+            || scene.nudge.is_some()
+            || scene.own_nudge.is_some()
+            || scene.left.is_some()
+            || scene.event_waits && narrates
+            || self.has_own_closing();
+        if !is_due || is_taken || is_close(scene) {
+            return None;
+        }
+        let newest = self.heard().next_back().map(|(_, line)| line)?;
+        let asks = newest.text.contains(['?', '\u{ff1f}']);
+        let only = self.alone_with()?;
+        (newest.from == Speaker::User && !asks)
+            .then(|| self.with_limits(&FIRST_MOVE.replace("{{char}}", &plain_name(only.name()))))
+    }
+
+    /// How many messages ago the last word of it was, a little while after they were close.
+    fn was_just_close(&self) -> Option<usize> {
+        self.close_here()?;
+        self.alone_with()?;
+        was_just_close(self.scene, self.voice)
+    }
+
+    /// Only once, right when it is over, or the story would jump again and again.
+    fn fading_cue(&self) -> Option<String> {
+        let fades = self.close_here()?.choices.afterwards == Some(CloseAfter::FadeOut);
+        if !fades || self.has_own_closing() || !(LASTS..LASTS + 2).contains(&self.was_just_close()?)
+        {
+            return None;
+        }
+        let name = plain_name(self.alone_with()?.name());
+        Some(self.with_limits(&IS_OVER.replace("{{char}}", &name)))
+    }
+
+    fn afterwards_cue(&self) -> String {
+        let (Some(here), Some(only)) = (self.close_here(), self.alone_with()) else {
+            return String::new();
+        };
+        let stays = here.choices.afterwards == Some(CloseAfter::Stay);
+        if !stays {
+            return String::new();
+        }
+        self.with_limits(&STAYS_NEAR.replace("{{char}}", &plain_name(only.name())))
+    }
+
+    /// The same whether or not anybody is close, and whoever's turn it is.
+    fn close_room(&self) -> usize {
+        let Some(here) = self.close_here() else {
+            return 0;
+        };
+        let themes = here
+            .themes
+            .iter()
+            .map(|one| format!("{THEMED_EVERYONE} {}", one.text));
+        let mut lines: Vec<String> = here
+            .lines
+            .iter()
+            .map(CloseLine::told)
+            .chain(themes)
+            .collect();
+        lines.sort_by_cached_key(|line| Reverse(estimate_tokens(line)));
+        lines.truncate(CLOSE_LIMITS.sent as usize);
+        let lines = estimate_tokens(&self.their_way_told(&lines, CloseWhen::WhileClose));
+        // What the choices add to `TENDER`, and what may stand before a talk.
+        let added = [THEMED, CHECKS, LEADS, ASKS_THEM, FIRST_MOVE];
+        let added = added.iter().map(|one| estimate_tokens(one)).max();
+        lines + added.unwrap_or(0) + estimate_tokens(A_LONG_ONE) + estimate_tokens(LIMITS_FIRST)
     }
 
     fn with_limits(&self, cue: &str) -> String {

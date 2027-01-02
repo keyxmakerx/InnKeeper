@@ -612,6 +612,7 @@ mod tests {
             ways: Vec::new(),
             beyond: Vec::new(),
             levels: None,
+            close: None,
             turn_seed: 1,
         }
     }

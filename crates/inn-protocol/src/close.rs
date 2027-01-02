@@ -86,10 +86,8 @@ pub struct CloseChoices {
     pub afterwards: Option<CloseAfter>,
     /// The rest is only for Edge.
     pub leads: Option<CloseLead>,
-    pub dark: Option<CloseDark>,
     /// A look or a short question now and then, inside the story.
     pub checks_in: Option<bool>,
-    pub calm_after: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -124,6 +122,8 @@ pub enum CloseDetail {
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
 pub enum CloseAfter {
+    /// What the app does by itself. For a story whose menu says something else.
+    AsItComes,
     FadeOut,
     Stay,
 }
@@ -135,15 +135,6 @@ pub enum CloseLead {
     Me,
     Them,
     Changes,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "snake_case")]
-#[ts(export)]
-pub enum CloseDark {
-    Shadow,
-    Tense,
-    Dark,
 }
 
 /// A field of the user's own.

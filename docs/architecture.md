@@ -1457,6 +1457,19 @@ their own words (`close.rs` in `inn-protocol`, `web/src/app/close/`).
   and of two devices or two people who are made one, the "no" counts.
 - **A record that does not open** is never taken for an empty one or written over. The word
   of the user's own is then not known, and a page has to say so.
+- **What is sent** is decided in `story/close.rs` of the engine, by code alone: nothing unless
+  everybody is stated to be an adult, whom the user plays too, and nobody else plays or has
+  played. Each voice gets only the lines that are for it, four at most, and those that are
+  not for every time take turns by the number of its replies. A theme when it is its turn,
+  else who leads, how it is told and the pace, changes the one sentence of the cue for a
+  close scene that says how far to go; what it says about a no stays. A first move comes once after
+  some quiet messages, alone, and not after a no since the two were last close. All of it is
+  read from the messages, so a reload, a rewind and another version change nothing.
+- **The word of the user's own** is looked for in their newest message, in `talk.rs`. It
+  counts like a clear stop in every story of theirs, at any level and age, and no AI is told
+  what it is for.
+- **No other request holds any of it**: not the scene director, the Scribe, the Ledger, a
+  picture or a file. A line that an AI copies into its reply is taken out (`copied.rs`).
 
 ### What the user enjoys
 
