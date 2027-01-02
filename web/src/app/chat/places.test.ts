@@ -309,6 +309,8 @@ test("names that say one place more closely, and names that do not", () => {
   }
 });
 
+const nearby = ({ story }: Inn, who: string) =>
+  story.save([], (now) => ({ ...now, cast: now.cast.map((one) => (one.piece === who ? { ...one, place: "nearby" as const } : one)) }));
 const heading = { message: 2, who: "Osric", line: "Heading to", now: "the harbour" };
 
 test("whoever sets out leaves the scene, hears no more, and can be kept", async () => {
@@ -391,6 +393,35 @@ test("whoever is called where the user goes is there, has heard it and answers",
   expect(sent.present).toEqual({ known: expect.arrayContaining([marta]) });
   expect(story.branch.at(-1)!.from).toEqual({ character: marta });
   expect(story.stage).toContain(osric);
+});
+
+test.each([
+  "marta can you tell me how i get to the common room",
+  "marta can you bring the lamp to the common room",
+  "marta can you come over, i dont want to go to the common room",
+])("nobody goes anywhere by %s", async (text) => {
+  const inn = await inTheInn([at("The harbour", "Gulls."), '"Hm."\n[Next: Sam]']);
+  const { playing, places, story, marta } = inn;
+  playing.draft = places.goTo("The harbour", "");
+  places.take(marta, false);
+  await say(inn);
+  await nearby(inn, marta);
+  await say(inn, text);
+  expect(story.stamp?.place).toBe("The harbour");
+});
+
+test("whoever is called where the Ledger has them has heard it too", async () => {
+  const inn = await inTheInn(["Marta goes.\n[Next: Sam]", '"Show me."\n[Next: Sam]']);
+  const { story, marta } = inn;
+  inn.changes.push([{ ...heading, who: story.nameOf(inn.who.Marta) }]);
+  await say(inn, "See you there.");
+  await inn.playing.ledger.read(true);
+  await nearby(inn, marta);
+  await say(inn, "i go to the harbour. marta can you look at my hand");
+  const sent = story.branch.at(-2)!;
+  expect(sent.stamp?.stamp.place).toBe("the harbour");
+  expect(sent.present).toEqual({ known: expect.arrayContaining([marta]) });
+  expect(story.branch.at(-1)!.from).toEqual({ character: marta });
 });
 
 test("whoever changes their mind stays", async () => {

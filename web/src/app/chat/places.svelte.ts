@@ -1,5 +1,5 @@
 import { SvelteSet } from "svelte/reactivity";
-import { joinGroups, splitGroup, unheard } from "../../engine";
+import { goesSomewhere, joinGroups, splitGroup, unheard } from "../../engine";
 import { isRoom, isSamePlace, storyMap } from "../../engine/map";
 import type { Gone } from "../../engine/types/Gone";
 import type { MapQuestion } from "../../engine/types/MapQuestion";
@@ -500,9 +500,19 @@ export class StoryPlaces {
       .filter(({ id, isSpokenTo }) => isSpokenTo && isClose(id) && !this.keptOut.has(id))
       .map(({ id }) => id);
     // "I go back to the kitchen. Marta, look at this." She is in the kitchen, so they are too.
-    const way = this.mayGo(message);
-    const isMet = (who: string) => way !== undefined && !this.isKnownNear(who) && this.isKnownAt(who, way, message.id);
-    if (way && called.some(isMet)) await this.arriveAt(message.id, way);
+    // But not with "Marta, how do I get to the kitchen?": here no AI judges whether they go.
+    const way = goesSomewhere(message.text) ? this.mayGo(message) : undefined;
+    const met = way ? called.filter((who) => !this.isKnownNear(who) && this.isKnownAt(who, way, message.id)) : [];
+    if (way && met.length > 0) {
+      await this.arriveAt(message.id, way);
+      // Whoever came into the scene with that was spoken to, so they have heard it.
+      const present = met.filter((who) => story.stage.includes(who));
+      const heard = () => {
+        const now = story.find(message.id);
+        return now ? [{ ...now, present: present.reduce(withArrival, now.present) }] : [];
+      };
+      if (present.length > 0 && !(await story.trySave(heard, (now) => now))) return;
+    }
     const near = called.filter((who) => !story.stage.includes(who) && this.isKnownNear(who));
     if (near.length > 0) await this.comeIn(message, null, near, near);
   }
