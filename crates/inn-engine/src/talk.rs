@@ -581,7 +581,7 @@ pub(crate) fn closeness(scene: &Roleplay, voice: Audience) -> Closeness {
             return Closeness::Stopped;
         }
     }
-    if !is_marked(story.len()) && !lasts(story.len()) {
+    if scene.ended_by_word || !is_marked(story.len()) && !lasts(story.len()) {
         return Closeness::None;
     }
     for at in (0..story.len()).rev().filter(|at| is_users(&story[*at])) {
@@ -801,7 +801,7 @@ impl Ears {
         }
     }
 
-    fn hears_own_word(&self, text: &str) -> bool {
+    pub(crate) fn hears_own_word(&self, text: &str) -> bool {
         (self.word.as_ref()).is_some_and(|word| find_word(&one_spaced(text), word).is_some())
     }
 }

@@ -130,6 +130,13 @@ pub(crate) fn stop_word(story: &Story) -> Option<String> {
     (!word.is_empty() && !is_shared).then(|| word.to_owned())
 }
 
+/// Whether the user said that word, anywhere, since they last came close. It is for the user
+/// and not for somebody in the story, so it counts beside the story, hidden, and for whoever
+/// did not hear it. `story` is the whole one.
+pub(crate) fn is_ended_by_word(story: &Story, scene: &Roleplay, voice: Audience) -> bool {
+    scene.stop_word.is_some() && Since::of(story, scene, voice).was_told_word
+}
+
 fn has(story: &Story, kind: impl Fn(PersonaKind) -> bool) -> bool {
     story.roleplay.personas.iter().any(|one| kind(one.kind))
 }
@@ -186,6 +193,11 @@ pub(crate) fn close_here(story: &Story, scene: &Roleplay, voice: Audience) -> Op
         .map(|member| (member.id, plain_speaker(member.name())))
         .collect();
     if stage.is_empty() {
+        return None;
+    }
+    // Also after a no that stands beside the story, is hidden, or that this voice missed.
+    let since = Since::of(story, scene, voice);
+    if since.is_over_by_a_no() {
         return None;
     }
     let is_several = voice == Audience::Narrator;
@@ -262,7 +274,7 @@ pub(crate) fn close_here(story: &Story, scene: &Roleplay, voice: Audience) -> Op
         choices,
         lines,
         themes: themes.collect(),
-        may_begin_now: begins.is_some_and(|who| is_time_to_begin(story, scene, voice, who)),
+        may_begin_now: begins.is_some_and(|who| is_time_to_begin(story, &since, who)),
     };
     (!here.is_empty()).then_some(here)
 }
@@ -293,6 +305,7 @@ struct Since {
     has_begun: bool,
     /// A clear stop since then, and how long ago any other no was.
     was_stopped: bool,
+    was_told_word: bool,
     declined: Option<usize>,
 }
 
@@ -314,6 +327,7 @@ impl Since {
             came_close: None,
             has_begun: false,
             was_stopped: false,
+            was_told_word: false,
             declined: None,
         };
         let mut heard = 0;
@@ -327,6 +341,7 @@ impl Since {
             let is_told = !message.hidden && message.out_of_character.is_none();
             let is_heard = is_told && has_heard(message, voice);
             if matches!(message.from, Speaker::Persona(_)) {
+                since.was_told_word |= ears.hears_own_word(text);
                 match says(text, &ears) {
                     Says::Stops => since.was_stopped = true,
                     Says::Declines if is_told => {
@@ -364,9 +379,8 @@ fn has_heard(message: &SavedMessage, voice: Audience) -> bool {
 
 /// Once for each time that the user came close, and once before the first. Ignored or turned
 /// down, nobody begins again until they do.
-fn is_time_to_begin(story: &Story, scene: &Roleplay, voice: Audience, who: FirstMove) -> bool {
-    let since = Since::of(story, scene, voice);
-    if since.has_begun || since.is_over_by_a_no() {
+fn is_time_to_begin(story: &Story, since: &Since, who: FirstMove) -> bool {
+    if since.has_begun {
         return false;
     }
     let pause = match who {

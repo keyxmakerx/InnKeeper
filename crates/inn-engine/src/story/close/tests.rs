@@ -768,7 +768,7 @@ fn every_choice_says_something_of_its_own() {
         (&|one| one.detail = Some(CloseDetail::Hinted), "left unsaid"),
         (
             &|one| one.detail = Some(CloseDetail::InDetail),
-            "Six to ten plain sentences",
+            "In six to ten plain sentences",
         ),
         (
             &|one| one.leads = Some(CloseLead::Me),
@@ -790,7 +790,10 @@ fn every_choice_says_something_of_its_own() {
         one.pace = Some(ClosePace::Slow);
     };
     for told in told(&both, 0) {
-        assert!(told.contains("slowly") && told.contains("Six to ten plain sentences"));
+        assert!(
+            told.contains("longer than those before it, and")
+                && told.contains("slowly: tell in six to ten plain sentences")
+        );
         assert!(!told.contains("one step further"));
     }
     // Who leads stays in every reply, and the other choices change its words.
@@ -882,4 +885,42 @@ fn a_moment_that_fades_out_does_so_once() {
         say(&mut story, SAM, "\"It is.\"");
     }
     assert_eq!(fades, 1);
+}
+
+#[test]
+fn a_no_counts_wherever_the_user_says_it() {
+    type Change = fn(&mut SavedMessage);
+    let places: [Change; 3] = [
+        |one| {
+            one.out_of_character = Some(inn_protocol::OutOfCharacter {
+                reader: inn_protocol::MessageReader::Everyone,
+                standing: false,
+            });
+        },
+        |one| one.hidden = true,
+        |one| one.present = Present::Known(vec![id(RUTH), id(SAM)]),
+    ];
+    for place in places {
+        for (no, is_word) in [("\"Stop.\"", false), ("Lantern moon", true)] {
+            let mut story = all_set();
+            talk(&mut story, 9);
+            say(&mut story, IVO, "\"Come here.\"");
+            say(&mut story, SAM, KISS);
+            say(&mut story, IVO, "*He kisses back.* \"Sam.\"");
+            say(&mut story, SAM, no);
+            place(story.branch.last_mut().unwrap());
+            for _ in 0..12 {
+                say(&mut story, IVO, "*He kisses Sam.*");
+                say(&mut story, SAM, "\"The rain is loud.\"");
+                let prompt = prompt(&story, voice(IVO));
+                let told = json!(prompt.messages).to_string();
+                assert!(!prompt.first_move && !told.contains(MARK), "{no}");
+                assert!(!told.contains("slowly") && !told.contains("stays near"));
+                // Nothing goes on after the word of their own, as the app does it either.
+                assert!(!is_word || !told.contains("does not wait or put it off"));
+            }
+            say(&mut story, SAM, KISS);
+            assert!(sent(&story, voice(IVO)).contains("MARKER-500"), "{no}");
+        }
+    }
 }
