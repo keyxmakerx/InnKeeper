@@ -2105,6 +2105,10 @@ export class Desk {
       }
       const one = this.maybeMeant(wanted.kind as NewKind, String(wanted.name));
       if (one) {
+        // Nobody whom the person keeps turns into somebody else.
+        if (one.exists && this.older.has(one)) {
+          return notDrafted(`The person has kept ${one.ref} already, and that one stays who they are. If this is somebody new, draft it once more, without a ref. Only if they want ${one.ref} changed, draft the change with ref ${one.ref} and without a name.`);
+        }
         return notDrafted(
           `There is ${one.ref} already, and the person asked for one. If this is the same one, draft again with ref ${one.ref}, also to give another name. Only if they want somebody else as well, draft this once more.`,
         );

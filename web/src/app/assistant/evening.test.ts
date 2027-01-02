@@ -158,6 +158,16 @@ test("several people under one made-up ref are not written over each other", asy
   expect(talk.drafts.all.map(({ title }) => title)).toEqual(["Mara", "Ivo", "Odile"]);
 });
 
+test("somebody kept does not turn into somebody new", async () => {
+  const one = (name: string) => ({ draft: { kind: "character", name, line: `${name} works on the night train.`, sections: [{ title: "Profile", text: `${name} walks the train.` }] } });
+  await say("Make me a doctor on the night train", one("Amsel"), "Here.");
+  const [amsel] = answerOf(talk).drafts;
+  for (const { id } of [...amsel!.fields]) await talk.drafts.keep(amsel!, id);
+  await say("Add a funny conductor", one("Bramble"), one("Bramble"), "Here.");
+  expect(told()).toContain("that one stays who they are");
+  expect(talk.drafts.all.map(({ title }) => title)).toEqual(["Amsel", "Bramble"]);
+});
+
 test("the title of a part is no name", async () => {
   somebody("Vera");
   const secret = { name: "Secrets", sections: [{ title: "Secrets", text: "Owes eleven coins." }] };
