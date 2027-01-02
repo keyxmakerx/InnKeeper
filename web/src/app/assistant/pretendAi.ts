@@ -43,6 +43,8 @@ export class PretendAi {
       }
       const chunks: Buffer[] = [];
       for await (const chunk of request) chunks.push(chunk as Buffer);
+      // Taken back before anything of it arrived.
+      if (!chunks.length) return void response.destroy();
       ai.asked.push(JSON.parse(Buffer.concat(chunks).toString()) as Asked);
       await ai.meanwhile();
       const move = ai.moves.shift() ?? "Done.";
