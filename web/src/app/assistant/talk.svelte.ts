@@ -1248,6 +1248,8 @@ export class Talk {
         }
         if (!this.plain && !saidBlind && desk.leftBlind) {
           saidBlind = true;
+          // If it then only says that it drafted something, it hears that nothing shows.
+          tried = this.answers.some(({ drafts, maps, clearings }) => drafts.length || maps.length || clearings.length);
           this.update((one) => ({ text: one.text.replace(text.trim(), () => "").trim() }));
           now.push({ role: "assistant", content: text || ON_SCREEN }, { role: "user", content: `[Still as it was: ${desk.leftBlind}. If their wish changes it, draft it now with its text before you, and keep everything else in it. If not, leave it, and say in one sentence what you drafted.]` });
           continue;

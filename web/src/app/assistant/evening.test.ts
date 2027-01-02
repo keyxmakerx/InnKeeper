@@ -62,6 +62,16 @@ test("a part is not written anew by an AI that does not have it before it", asyn
   expect(now.sections.map(({ text }) => text)).toEqual([kept.text, "Wears a red coat."]);
 });
 
+test("nobody reads that something is drafted when nothing is", async () => {
+  somebody("Vera");
+  await say("Look for Vera", { search: { words: "vera" } }, "Found.");
+  await say("Change her Profile", { draft: { ref: "character-1", sections: [again] } }, "I drafted her Profile again.", "I drafted it again, whole.", { draft: { ref: "character-1", sections: [{ title: "Profile", text: "Mends nets on the quay, and hums." }] } }, "Here.");
+  expect(told()).toContain("Nothing shows: words alone make no card");
+  expect(open()).toEqual(["Profile"]);
+  await say("Change her Profile once more", { draft: { ref: "character-1", sections: [again] } }, { draft: { ref: "character-1", sections: [{ title: "Profile", text: "Mends nets." }] } }, "Here.");
+  expect(told()).not.toContain("words alone");
+});
+
 test("what came with a part that it did not see is drafted, and that part stays", async () => {
   const vera = somebody("Vera");
   await say("Look for Vera", { search: { words: "vera" } }, "Found.");
