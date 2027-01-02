@@ -88,6 +88,8 @@
     taste: TastePage,
     tired: TiredPage,
     levels: LevelsPage,
+    close: MenuPage,
+    closeHere: HerePage,
     worth: WorthPage,
     followed: Followed,
     library: Library,
@@ -151,6 +153,8 @@
     taste: "Your taste",
     tired: "Words you’re tired of",
     levels: "SFW, NSFW and Edge",
+    close: "Settings",
+    closeHere: "Story",
     worth: "Worth a look",
     share: "Share with one person",
     library: "Library",
@@ -180,12 +184,12 @@
   const current = $derived.by(() => {
     if (arrived) return "";
     if (["trash", "somebody", "change", "likes", "sceneMap"].includes(screen.name)) return "collection";
-    if (screen.name === "worth" && screen.story) return "start";
+    if (screen.name === "closeHere" || (screen.name === "worth" && screen.story)) return "start";
     if (screen.name === "share") return screen.what === "story" ? "start" : "collection";
     if (screen.name === "mindmap") return played ? "start" : "collection";
     const inStories = ["begin", "new", "bring", "changed", "together", "joined"].includes(screen.name);
     if (full || inStories) return "start";
-    return ["security", "services", "taste", "tired", "levels", "worth"].includes(screen.name) ? "settings" : screen.name;
+    return ["security", "services", "taste", "tired", "levels", "close", "worth"].includes(screen.name) ? "settings" : screen.name;
   });
 
   const has = (name: typeof screen.name) =>
@@ -266,6 +270,10 @@
   {:else if screen.name === "taste" && TastePage}<TastePage {...inside} />
   {:else if screen.name === "tired" && TiredPage}<TiredPage {...inside} />
   {:else if screen.name === "levels" && LevelsPage}<LevelsPage {...inside} />
+  {:else if screen.name === "close" && MenuPage}
+    {#key screen.level}<MenuPage {...inside} level={screen.level} />{/key}
+  {:else if screen.name === "closeHere" && HerePage}
+    {#key screen.story}<HerePage {...inside} story={screen.story} />{/key}
   {:else if screen.name === "worth" && WorthPage}
     {#key screen.story}<WorthPage {...inside} {...(screen.story && { story: screen.story })} />{/key}
   {:else if screen.name === "share" && Share}

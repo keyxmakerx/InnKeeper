@@ -110,9 +110,18 @@
         <Row
           icon="quill"
           title="SFW, NSFW and Edge"
-          line="What you want in all your stories of a level"
+          line="What the levels mean, and what you want in all your SFW stories"
           href={address.levels}
         />
+      {/if}
+      {#if screens.close}
+        <Row
+          icon="moon"
+          title="NSFW"
+          line="How it goes when people get close, and who may make the first move"
+          href={address.nsfw}
+        />
+        <Row icon="flame" title="Edge" line="What comes on top in your Edge stories" href={address.edge} />
       {/if}
       {#if screens.trash}
         <Row
