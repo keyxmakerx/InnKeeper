@@ -15,7 +15,7 @@ test.afterEach(() => service.stop());
 test("a model for explicit stories says so where it is picked, and one without the tick says nothing", async ({
   page,
 }) => {
-  const accepts = { settings: [], tools: true, tools_note: null, low_saves: false, thinks_first: false, can_skip_thinking: false };
+  const accepts = { settings: [], tools: true, tools_note: null, low_saves: false, thinks_first: false, can_skip_thinking: false, low_for_replies: false };
   const model = { reader: "r1", local: false, purpose: "chat", service_name: "Attic", context_tokens: null, accepts, starts_as: [] };
   const models = [
     { ...model, id: "m1", name: "Candle", explicit_allowed: false, accepts: { ...accepts, tools: false } },
@@ -99,7 +99,7 @@ test("with nothing from the admin, each job leads to an AI of one's own", async 
 test("an AI of one's own is for one's stories when it is added, unless one had picked before", async ({
   page,
 }) => {
-  const accepts = { settings: [], tools: true, tools_note: null, low_saves: false, thinks_first: false, can_skip_thinking: false };
+  const accepts = { settings: [], tools: true, tools_note: null, low_saves: false, thinks_first: false, can_skip_thinking: false, low_for_replies: false };
   const theirs = { reader: "r1", id: "m1", name: "Candle", local: false, purpose: "chat", service_name: "Attic", context_tokens: null, explicit_allowed: false, accepts, starts_as: ["story"] };
   await page.route("/api/relay/models", (route) => route.fulfill({ json: [theirs] }));
   await joinQuiet(page);

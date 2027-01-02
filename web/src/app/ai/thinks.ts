@@ -3,7 +3,7 @@ import { accepts, type Target } from "./index";
 import { keyOf } from "./spent";
 
 /** What the makers say, once it has been looked up. */
-const told = new Map<string, { first: boolean; canSkip: boolean; canBeSet: boolean }>();
+const told = new Map<string, { first: boolean; canSkip: boolean; canBeSet: boolean; lowIsBest: boolean }>();
 /** Those that sent thoughts, until the page is reloaded. */
 const seen = new Set<string>();
 /** Those that sent some although they were told not to think. */
@@ -14,12 +14,12 @@ export function lookUpThinking(target: Target): Promise<void> | undefined {
   const key = keyOf(target);
   if (told.has(key)) return undefined;
   return accepts(target).then(
-    ({ thinks_first, can_skip_thinking, settings }) => {
+    ({ thinks_first, can_skip_thinking, low_for_replies, settings }) => {
       const effort = settings.find((one) => one.key === "reasoning_effort");
-      told.set(key, { first: thinks_first, canSkip: can_skip_thinking, canBeSet: effort?.used === "yes" });
+      told.set(key, { first: thinks_first, canSkip: can_skip_thinking, canBeSet: effort?.used === "yes", lowIsBest: low_for_replies });
     },
     // The request itself says what is wrong with the service.
-    () => void told.set(key, { first: false, canSkip: false, canBeSet: false }),
+    () => void told.set(key, { first: false, canSkip: false, canBeSet: false, lowIsBest: false }),
   );
 }
 
@@ -31,6 +31,10 @@ export function sawThinking(target: Target, wasToldNotTo = false): void {
 
 /** Whether it thinks unless it is told not to. */
 export const canSkipThinking = (target: Target): boolean => told.get(keyOf(target))?.canSkip === true;
+
+/** How long it thinks about a reply of a character if nobody has said. */
+export const usualEffort = (target: Target): ReasoningEffort | null =>
+  told.get(keyOf(target))?.lowIsBest ? "low" : null;
 
 /** Whether it thinks before every answer, and nothing can be done about it. */
 export function alwaysThinks(target: Target): boolean {

@@ -72,6 +72,7 @@ pub use story::{
     time_in_story, watch_for, what_events_do, where_events_stand,
 };
 pub use surprise::{Surprise, ask_to_surprise, read_surprises};
+pub use talk::goes_somewhere;
 pub use text::estimate_tokens;
 pub use text_file::{TextChoice, story_as_text};
 pub use tired::{NoPhrase, TiredPhrase, openings, same_tired, tired_phrase};

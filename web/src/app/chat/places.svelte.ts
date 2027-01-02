@@ -518,10 +518,17 @@ export class StoryPlaces {
     this.news = [...this.news, ...left.map((who) => ({ what: "left" as const, who, behind: message.id, stays: true as const }))];
   }
 
-  /** Offers to go where this message may say that the user goes. */
-  offerWay(message: SavedMessage): void {
+  /** The place to which this message may say that the user goes. */
+  mayGo(message: SavedMessage): string | undefined {
     const now = this.story.find(message.id);
     const place = now && !now.out_of_character && !this.options.isShared() ? this.placeIn(now) : undefined;
+    // Not where they are already.
+    return place && isSameName(place, this.story.stampIn(null)?.place ?? "") ? undefined : place;
+  }
+
+  /** Offers to go there. */
+  offerWay(message: SavedMessage): void {
+    const place = this.mayGo(message);
     if (place) this.news = [...this.news, { what: "way", message: message.id, place }];
   }
 

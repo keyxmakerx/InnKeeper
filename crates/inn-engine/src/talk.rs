@@ -314,7 +314,7 @@ fn words(text: &str) -> usize {
 /// The words with which the user says that they go somewhere, if there are any: "i go up on
 /// the wall with aldric". In their own telling only, not in quotation marks, and English
 /// only. It may be within the same place, so whoever reads it still has to judge.
-pub(crate) fn goes_somewhere(text: &str, longest: usize) -> Option<String> {
+pub fn goes_somewhere(text: &str, longest: usize) -> Option<String> {
     const GOES: [&str; 20] = [
         "go", "walk", "head", "run", "climb", "ride", "step", "leave", "follow", "return", "hurry",
         "drive", "enter", "sneak", "move", "march", "wander", "cross", "swim", "sail",

@@ -31,4 +31,8 @@ thinks_first: boolean,
 /**
  * It stops doing that when it is told so, see [`ChatParams::no_thoughts`](crate::ChatParams::no_thoughts).
  */
-can_skip_thinking: boolean, };
+can_skip_thinking: boolean, 
+/**
+ * Its replies were tried with little thinking: as good or better, and soon there.
+ */
+low_for_replies: boolean, };

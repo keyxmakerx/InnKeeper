@@ -1795,6 +1795,10 @@ every story that was shared or received, because it costs whoever plays.
 - One that thinks unless it is told not to, as DeepSeek's and Qwen 4 do, is told not to while the
   switch is off, unless the user has set how long it thinks. That is known only for
   RedPill, OpenRouter and DeepSeek's own service.
+- DeepSeek V4 and GLM 5.3 at RedPill and OpenRouter think a little ("low",
+  `low_for_replies`) before a character's reply, or a narrator's who writes them all.
+  Without a thought, what they were told long ago was in the request and not in the
+  answer. What the user has set counts more.
 - Thoughts use up what an answer may cost. So work in the background asks for few or
   none, and gives up to 4,000 tokens more to a model that thinks all the same, which
   it knows from the maker or once it has seen thoughts.

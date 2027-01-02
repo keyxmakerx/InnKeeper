@@ -385,6 +385,8 @@ mod tests {
             "rona, are you there",
             "i ask rona if she has a minute",
             "hey Will",
+            "i go back down to the kitchen. rona can you look at my hand",
+            "rona do you know this guy",
         ] {
             assert!(is_called_unmarked(text, &names), "{text}");
         }

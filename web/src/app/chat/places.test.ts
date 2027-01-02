@@ -517,6 +517,33 @@ test("who only tells of going, or says so aloud, moves nobody", async () => {
   expect(places.news).toEqual([]);
 });
 
+test("whoever is picked to answer does not hide that the user may have gone", async () => {
+  const inn = await directed([at("The harbour", "Gulls."), at("The common room", "Hm."), "Aye.\n[Next: Sam]"]);
+  const { says, places, playing, marta } = inn;
+  says("somewhere else, together");
+  await say(inn, "We walk down to the water.");
+  says("somewhere else, together");
+  await say(inn, "We go back to the common room.");
+  places.news = [];
+  playing.chosen = { character: marta };
+  says("still here");
+  await say(inn, '"Come." I walk to the harbour.');
+  expect(places.news).toMatchObject([{ what: "way", place: "The harbour" }]);
+});
+
+test("a slow scene director is waited for only if the user seems to go somewhere", async () => {
+  const inn = await directed(["Hm.\n[Next: Sam]", "Aye.\n[Next: Sam]"]);
+  const { says, story, playing, marta } = inn;
+  playing.director.took = 4000;
+  says("somewhere else, without");
+  await say(inn, "Evening Marta, cold out there.");
+  expect(story.stage).toContain(marta);
+  playing.director.took = 4000;
+  says("somewhere else, without");
+  await say(inn, "I walk out into the night.");
+  expect(story.stage).not.toContain(marta);
+});
+
 test("without a scene director the user is asked about a place that the story knows", async () => {
   const inn = await inTheInn([at("The harbour", "Gulls."), at("The common room", "Hm."), "Ah.\n[Next: Sam]", "So.\n[Next: Sam]"]);
   const { places, story, marta } = inn;

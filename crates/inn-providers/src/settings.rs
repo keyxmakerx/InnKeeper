@@ -93,6 +93,7 @@ impl Service {
             low_saves: self.low_saves(),
             thinks_first: self.thinks_first(),
             can_skip_thinking: self.can_skip_thinking(),
+            low_for_replies: self.low_for_replies(),
         }
     }
 
@@ -165,6 +166,23 @@ impl Service {
             "qwen4-",
             "qwen3.8-27b-uncensored",
         ]) || self.is_at("openrouter.ai") && self.open_model(&["qwen3.8-27b"])
+    }
+
+    /// Tried on 2 January 2027 with questions about what was said before. DeepSeek's
+    /// without a thought had 6 of 22 right, and with few 22 of 22, half a second later.
+    /// GLM 5.3 by itself took up to half a minute to begin, and with few about 2 seconds.
+    /// Not Qwen's, which then thinks for thousands of tokens at times.
+    fn low_for_replies(&self) -> bool {
+        self.low_saves()
+            && (self.is_at("redpill.ai") || self.is_at("openrouter.ai"))
+            && self.open_model(&[
+                "deepseek-v4",
+                "deepseek-flash",
+                "deepseek-pro",
+                "glm-5.3",
+                "glm-latest",
+                "glm-uncensored-latest",
+            ])
     }
 
     /// Whether the model's name begins with one of these, at a service that names
@@ -503,6 +521,29 @@ mod tests {
                 saves,
                 "{model}"
             );
+        }
+    }
+
+    #[test]
+    fn replies_think_little_only_where_that_was_tried() {
+        const REDPILL: &str = "https://api.redpill.ai/v1";
+        for (url, model, low) in [
+            (REDPILL, "phala/deepseek-v4.1-flash-1214-uncensored", true),
+            (REDPILL, "phala/glm-5.3-uncensored", true),
+            (REDPILL, "phala/glm-uncensored-latest", true),
+            (REDPILL, "phala/qwen4-35b-a3b-uncensored", false),
+            (REDPILL, "phala/kimi-k3", false),
+            (
+                "https://openrouter.ai/api/v1",
+                "deepseek/deepseek-v4-pro",
+                true,
+            ),
+            // "low" is "high" there.
+            ("https://api.deepseek.com", "deepseek-v4-pro", false),
+            ("http://localhost:11434/v1", "glm-5.3", false),
+        ] {
+            let accepts = service(ProviderKind::OpenaiCompatible, url, model).accepts();
+            assert_eq!(accepts.low_for_replies, low, "{model}");
         }
     }
 

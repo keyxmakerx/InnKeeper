@@ -27,7 +27,7 @@ export { AiError, explain, LOCAL_HELP, type Problem } from "./problem";
 export { isLocal, type OwnService, PRESETS, type Preset, staysHere } from "./service";
 export { askAgain, checkWorks, lasts } from "./spent";
 export { type Chat, type Readers, type ReplyEvent, sameService } from "./stream";
-export { alwaysThinks, canSkipThinking, lookUpThinking, sawThinking, thinksByItself } from "./thinks";
+export { alwaysThinks, canSkipThinking, lookUpThinking, sawThinking, thinksByItself, usualEffort } from "./thinks";
 
 /** Tokens for the thoughts of a model that thinks by itself, in work in the background. */
 const TO_THINK = 4_000;
