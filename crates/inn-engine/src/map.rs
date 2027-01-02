@@ -67,7 +67,8 @@ pub use public::{
 };
 pub use same::maps_here;
 pub use shared::{
-    SharedMaps, SharedPlace, map_ids, view_map, view_map_settings, view_place, view_whereabouts,
+    PlayersMaps, SharedMaps, SharedPlace, map_ids, view_map, view_map_settings, view_place,
+    view_whereabouts,
 };
 pub use steps::{
     Changed, MapApart, MapArea, MapItem, MapLooks, MapPaint, MapRefusal, MapSide, MapSize, MapStep,
@@ -144,6 +145,11 @@ pub struct MapQuestion {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub shared_seed: Option<u32>,
+    /// For a player in a shared story: everybody whom the players play or played, this
+    /// one too. What they write opens nothing here either.
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub players: Vec<Uuid>,
 }
 
 #[derive(Clone, Serialize, Deserialize, TS)]
@@ -727,7 +733,8 @@ impl<'a> Gazetteer<'a> {
                 return false;
             }
             let mut pieces = self.pieces.iter();
-            if pieces.any(|one| one.spoiler && *place == MapPlace::Piece(one.id)) {
+            let is_hidden = pieces.any(|one| one.spoiler && *place == MapPlace::Piece(one.id));
+            if is_hidden || self.maps.is_nowhere(place) {
                 return true;
             }
         }
@@ -896,6 +903,7 @@ struct Nested {
     /// Places in a bigger one on the same map.
     within: HashMap<MapPlace, MapPlace>,
     inside: HashMap<Uuid, MapPlace>,
+    ids: HashSet<Uuid>,
 }
 
 impl Nested {
@@ -907,8 +915,10 @@ impl Nested {
             on: HashMap::new(),
             within: HashMap::new(),
             inside: HashMap::new(),
+            ids: HashSet::from([first_map(story)]),
         };
         for map in maps {
+            nested.ids.insert(map.id);
             let spots = map.spots.iter().map(|spot| &spot.place);
             for place in spots.chain(map.within.iter().map(|one| &one.place)) {
                 nested.on.entry(place.clone()).or_insert(map.id);
@@ -926,6 +936,12 @@ impl Nested {
     fn map_of(&self, place: Option<&MapPlace>) -> Uuid {
         let on = place.and_then(|place| self.on.get(place));
         on.copied().unwrap_or(self.first)
+    }
+
+    /// The players get the id of a map in place of something hidden that nobody has told
+    /// them of.
+    fn is_nowhere(&self, place: &MapPlace) -> bool {
+        matches!(place, MapPlace::Piece(id) if self.ids.contains(id))
     }
 
     /// A place and those that it lies in, outwards. A circle ends.
@@ -1495,7 +1511,7 @@ impl MapQuestion {
             former_names: &self.former_names,
             people: &self.people,
             memories: &self.memories,
-            players: &[],
+            players: &self.players,
             by_words: false,
         }
     }

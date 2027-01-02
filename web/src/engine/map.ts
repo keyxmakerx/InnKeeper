@@ -30,6 +30,7 @@ import type { MapView } from "./types/MapView";
 import type { NamedPlace } from "./types/NamedPlace";
 import type { Numbers } from "./types/Numbers";
 import type { PlanFor } from "./types/PlanFor";
+import type { PlayersMaps } from "./types/PlayersMaps";
 import type { Prepared } from "./types/Prepared";
 import type { ReadSteps } from "./types/ReadSteps";
 import type { Same } from "./types/Same";
@@ -89,6 +90,13 @@ export const viewWhereabouts = (given: Whereabouts[]): Whereabouts[] =>
   answer(() => core.viewWhereabouts(json(given)));
 export const viewPlace = (given: TogetherPlace): Piece =>
   answer(() => core.viewPlace(json(given)));
+
+/**
+ * What came from the host, as far as this player's persona has been told of it. The
+ * question needs `players`. Keep nothing of the rest where a screen could find it.
+ */
+export const mapsForPlayer = (question: MapQuestion): PlayersMaps =>
+  answer(() => core.mapsForPlayer(json(question)));
 
 /**
  * Whether the persona of the question is where this other person is, as far as the

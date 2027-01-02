@@ -59,6 +59,8 @@ person who runs the server can and cannot see is in the
 
 - Up to six people, and the characters answer only while the host is there.
 - **What is covered is for suspense.** It lies on everybody's device, and a tap opens it.
+  The device also holds the hidden places where another player's persona has been. Your
+  own map leaves them out until your persona is told of them.
 - Whoever leaves keeps what they have read.
 - Memories stay with the host, and secret wishes have no effect there.
 

@@ -71,6 +71,11 @@ pub fn view_place(given: &str) -> Answer {
     write(&map::view_place(&read::<TogetherPlace>(given)?).map_err(failed)?)
 }
 
+#[wasm_bindgen(js_name = mapsForPlayer)]
+pub fn maps_for_player(question: &str) -> Answer {
+    write(&read::<MapQuestion>(question)?.for_player())
+}
+
 #[wasm_bindgen(js_name = isSamePlace)]
 pub fn is_same_place(question: &str, other: &str) -> Result<bool, String> {
     Ok(read::<MapQuestion>(question)?.is_same_place(read(other)?))
