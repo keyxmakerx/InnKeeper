@@ -1678,7 +1678,8 @@ of a place is a map of its own, with rooms and floors.
   opening names it. A story that begins takes a copy, with ids and pictures of its own and
   the seed that comes from the scene's id, so everything lies where it lay and neither
   changes with the other (`map/from-scene.ts`). If something of it cannot be copied, the
-  story begins all the same and says so. Publishing a scene leaves its map out for now.
+  story begins all the same and says so. A published scene brings its map only if the
+  person ticks it (section 13).
 - **A map can be drafted while its page is closed**, for a scene, one that nobody has saved
   yet, or a story (`map/off-page.svelte.ts`). It is the same draft as on the page, holds no
   more than the persona knows, and saves nothing before the person presses "Keep". What
@@ -2006,6 +2007,13 @@ private content in every way:
 - **Of a map** goes only what the user picked: maps, places, the ways between them and
   their texts. What only the story named begins unpicked, and a hidden place goes as a
   spoiler. Who is where, the user's own signs and a picture under a map never go.
+- **A scene brings its map** only if the user turns that on (`PublicScene.map`). Then the
+  places that are theirs are picked at first, with the maps inside. What is hidden, or
+  only named by an AI, waits for a tick. What is written about a place goes only with the
+  lorebook that it stands in, once. A hidden
+  place out of a lorebook that stays comes with nothing but its name. Whoever takes the
+  scene has the map below their copy, so stories that they begin start with it. An update
+  remembers what was picked.
 - Creators publish under a pen name. Other users never see the account behind
   it. The admin can.
 - The published copy does not carry the id of the private record. The link

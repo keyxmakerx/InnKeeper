@@ -7,7 +7,8 @@ use inn_engine::library::Prepared;
 use inn_engine::map::{
     self, KnownPlace, MapBeside, MapPick, MapQuestion, MapSent, MapStep, MapTarget, NamedPlace,
     PLAN_LINES, STEP_LINES, WholeMaps, change, describe, draw, draw_to_change, map_name,
-    map_secrets, maps_here, met, offer, plan_for, publish_maps, read_steps, show_maps, take_maps,
+    map_secrets, maps_here, met, offer, plan_for, publish_maps, publish_with_scene, read_steps,
+    show_maps, take_maps,
 };
 use inn_engine::story::Numbers;
 use inn_protocol::{
@@ -248,13 +249,24 @@ pub fn prepare_maps(whole: &str, pick: &str, kinds: &str, numbers: &str) -> Answ
     write(&(prepared, beside))
 }
 
+/// `prepared` is what `prepareItem` gave for the scene that these maps belong to. The
+/// same comes back with them, see [`publish_with_scene`].
+#[wasm_bindgen(js_name = addMaps)]
+pub fn add_maps(prepared: &str, whole: &str, pick: &str, kinds: &str) -> Answer {
+    let mut prepared: Prepared = read(prepared)?;
+    let whole: Whole = read(whole)?;
+    let kinds: Vec<Kind> = read(kinds)?;
+    publish_with_scene(whole.all(), &read(pick)?, &kinds, &mut prepared).map_err(failed)?;
+    write(&prepared)
+}
+
 /// Null if it holds no maps that can be shown.
 #[wasm_bindgen(js_name = showMaps)]
 pub fn show(story: &str, with_spoilers: bool) -> Answer {
     write(&show_maps(&read::<PublicStory>(story)?, with_spoilers))
 }
 
-/// What of it is only for those who ask. Null if it is about something else.
+/// What of it is only for those who ask. Null if it holds no maps.
 #[wasm_bindgen(js_name = mapSecrets)]
 pub fn secrets(story: &str) -> Answer {
     write(&map_secrets(&read::<PublicStory>(story)?))

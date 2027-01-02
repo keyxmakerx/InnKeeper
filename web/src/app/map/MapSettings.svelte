@@ -173,7 +173,7 @@
     {/if}
     {#if page.story.isScene}
       <Notice>
-        A story takes a copy of this map when it begins. If you share or publish the scene, the map stays with you.
+        A story takes a copy of this map when it begins. If you publish the scene, you pick whether the map goes along.
       </Notice>
     {:else if !page.others?.guest}
       <MapSharing {data} story={page.story.id} map={ground.map} has={ground.spots.length > 0} onleave={() => (open = false)} />

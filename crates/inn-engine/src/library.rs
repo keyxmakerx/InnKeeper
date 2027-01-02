@@ -3,7 +3,7 @@
 use inn_protocol::{
     Book, Kind, MAX_TAGS, Piece, Private, PublicBody, PublicStory, SavedRoleplay, Scene, tidy_label,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
@@ -22,7 +22,7 @@ pub enum ToPublish<'a> {
     Story(&'a SavedRoleplay, &'a [Piece]),
 }
 
-#[derive(Clone, PartialEq, Serialize, TS)]
+#[derive(Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../engine/types/")]
 pub struct Prepared {
     /// Show all of it to the user, and send it unchanged.

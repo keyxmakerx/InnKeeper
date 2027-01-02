@@ -4,23 +4,34 @@ import type { MapOffer } from "../../engine/types/MapOffer";
 import type { MapPick } from "../../engine/types/MapPick";
 import type { OfferedName } from "../../engine/types/OfferedName";
 import type { MapPlace } from "../../protocol/MapPlace";
+import type { Piece } from "../../protocol/Piece";
 import type { PublicStory } from "../../protocol/PublicStory";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { StoryMap } from "../../protocol/StoryMap";
 import type { Data } from "../data";
 import type { Story } from "../chat/story.svelte";
-import { MapPage } from "../map/page.svelte";
+import { MapPage, type MapStory, sceneMap } from "../map/page.svelte";
+import { SceneAsStory } from "../map/scene.svelte";
+import { mapsOf } from "./lines";
 
-/** The maps of one of the user's stories, with the hidden places too, for taking
-    one out of it or putting one in. Changes nothing. */
+/** The maps of one of the user's stories or scenes, with the hidden places too, for
+    taking one out of it or putting one in. Changes nothing. */
 export class OwnMaps {
-  private readonly page: MapPage<Story>;
+  private readonly page: MapPage<MapStory>;
+  /** What only a story that is played has. */
+  private readonly played?: Story;
 
   constructor(
     data: Data,
     readonly story: string,
+    isScene = false,
   ) {
-    this.page = new MapPage(data, story);
+    if (isScene) this.page = sceneMap(data, new SceneAsStory(data, story));
+    else {
+      const page = new MapPage<Story>(data, story);
+      this.page = page;
+      this.played = page.story;
+    }
     this.page.showHidden = true;
   }
 
@@ -60,16 +71,28 @@ export class OwnMaps {
   get why(): string | undefined {
     const { story } = this.page;
     if (!this.isOpen || !story.unsure) return undefined;
-    return story.arriving
+    return this.played?.arriving
       ? "This story is still arriving on this device. Try again in a moment."
       : "Something that was changed in this story does not open here, and what you hid could show without it. Open the story to see what can be done.";
   }
   /** Places whose text an AI has added to or put together, out of this story. */
   readonly written: ReadonlySet<string> = $derived.by(() => {
-    const { own, same } = this.page.story;
+    const { own, same } = this.played ?? { own: [], same: [] };
     const is = new Map(same.map(({ piece, is }) => [piece, is]));
     const ais = own.filter(({ by, now, state }) => by === "ai" && !("short" in now) && state !== "waits");
     return new Set(ais.map(({ piece }) => `piece:${is.get(piece) ?? piece}`));
+  });
+
+  /** Places that only somebody who is a spoiler brings along, with their lorebook. Nothing on
+      the place itself says so. */
+  readonly secret: ReadonlySet<string> = $derived.by(() => {
+    const { story } = this.page;
+    const { saved } = story;
+    if (this.played || !saved) return new Set<string>();
+    const cast = saved.cast.flatMap(({ piece }) => story.pieces.get(piece) ?? []);
+    const open = new Set([...saved.books, ...cast.flatMap(({ spoiler, voice }) => (spoiler ? [] : (voice?.books ?? [])))]);
+    const theirs = story.books.filter(({ book }) => !open.has(book.id));
+    return new Set(theirs.flatMap(({ pieces }) => pieces.map(({ id }) => `piece:${id}`)));
   });
 
   /** Everything as it is in this story, for the engine to pick from. Undefined until it is
@@ -92,9 +115,24 @@ export class OwnMaps {
       maps: stored.map((map) => (map.id === first ? { ...map, called: [...map.called, ...called] } : map)),
       places: maps.knowing.places,
       ways: maps.knowing.ways,
-      pieces: story.given().flatMap(({ pieces }) => pieces),
+      pieces: (this.played?.given() ?? story.books).flatMap(({ pieces }): readonly Piece[] => pieces),
     };
   });
+
+  /** The largest map around this one. */
+  around(map: string): string {
+    const { maps } = this.page.maps.atlas;
+    const seen = new Set<string>();
+    for (let at = map; !seen.has(at); ) {
+      seen.add(at);
+      const inside = maps.find((one) => one.map === at)?.inside;
+      const has = (one: { place: MapPlace }) => one.place === inside;
+      const outer = inside && maps.find(({ spots, within }) => spots.some(has) || within.some(has));
+      if (!outer) return at;
+      at = outer.map;
+    }
+    return map;
+  }
 
   /** The look that this map shows in, also while the app only guesses it. */
   lookOf(map: string): string {
@@ -132,6 +170,66 @@ export function usualPick(
   };
 }
 
+/** What goes along with a scene until the user picks: all places that are theirs, with the
+    maps inside. What only an AI may have named is for them to pick, as are names, and what
+    would tell of somebody who is a spoiler, see `OwnMaps.secret`. */
+export function scenePick(offer: MapOffer, map: string, secret: ReadonlySet<string> = new Set()): MapPick {
+  const maps = new Set([map]);
+  const has = new Set<MapPlace>();
+  // The outer ones come first.
+  for (const one of offer.maps) {
+    if (one.inside && has.has(one.inside)) maps.add(one.map);
+    if (!maps.has(one.map)) continue;
+    for (const { place, map: on, source, in_spoiler } of offer.places) {
+      if (on === one.map && source === "own" && !in_spoiler && !secret.has(place)) has.add(place);
+    }
+  }
+  return {
+    map,
+    inner: [...maps].filter((one) => one !== map),
+    places: [...has],
+    texts: [],
+    ways: offer.ways.filter(({ between }) => between.every((one) => has.has(one))).map(({ between }) => between),
+    names: [],
+    pictures: [],
+  };
+}
+
+/** The maps out of which a scene's places can be picked: all but those inside of a place
+    that is a spoiler and does not go along. */
+export function openMaps(offer: MapOffer, pick: MapPick): Set<string> {
+  const open = new Set([pick.map]);
+  const sourceOf = new Map(offer.places.map((one) => [one.place, one]));
+  // The outer ones come first.
+  for (const { map, inside } of offer.maps) {
+    const outer = inside && sourceOf.get(inside);
+    if (!outer || !open.has(outer.map)) continue;
+    const hidden = outer.source === "spoiler" || outer.in_spoiler;
+    if (!hidden || pick.places.includes(outer.place)) open.add(map);
+  }
+  return open;
+}
+
+/** These places with every place and map around them, up to the map that goes along. */
+export function withOuter(
+  offer: MapOffer,
+  map: string,
+  places: ReadonlySet<MapPlace>,
+): { places: Set<MapPlace>; inner: Set<string> } {
+  const all = new Set(places);
+  const inner = new Set<string>();
+  const mapOf = new Map(offer.places.map((one) => [one.place, one.map]));
+  // A set goes on with what is added on the way.
+  for (const place of all) {
+    const on = mapOf.get(place);
+    if (!on || on === map) continue;
+    inner.add(on);
+    const inside = offer.maps.find((one) => one.map === on)?.inside;
+    if (inside) all.add(inside);
+  }
+  return { places: all, inner };
+}
+
 /** The same pick without what is not there any more. Nothing new is added. */
 export function stillThere(pick: MapPick, offer: MapOffer): MapPick {
   const names = new Set(offer.names.map((one) => nameKey(one).join()));
@@ -161,8 +259,7 @@ export function pickAgain(
   offer: MapOffer,
   before: PublicStory | undefined,
 ): MapPick {
-  const body = before?.body;
-  const maps = body && body !== "lorebook" && "map" in body ? body.map.maps : [];
+  const maps = (before && mapsOf(before)?.maps) ?? [];
   const known = {
     map: new Set(maps.slice(1).map(({ name }) => name)),
     floor: new Set(maps.flatMap(({ floors }) => floors.map(({ name }) => name))),

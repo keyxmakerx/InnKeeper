@@ -19,7 +19,7 @@
   import type { Into } from "./into";
   import IntoStory from "./IntoStory.svelte";
   import type { Library } from "./library.svelte";
-  import { type Difference, differences, type Part, piecesOf, secretsIn } from "./lines";
+  import { type Difference, differences, mapsOf, type Part, piecesOf, secretsIn } from "./lines";
   import { copyAndPlay, isPlayable, play, whyNotCopied } from "./play";
   import PublicMap from "./PublicMap.svelte";
   import { booksOf, draft, find } from "./publish";
@@ -72,7 +72,7 @@
 
   /** A map that breaks a rule, such as how much may be on it, is not even drawn. */
   const refused = $derived.by(() => {
-    if (item?.entry.kind !== "map" || gated) return false;
+    if (!item || !mapsOf(item.story) || gated) return false;
     try {
       checkItem(item);
       return false;
@@ -182,7 +182,8 @@
       // A copy has pictures with ids of its own, so only their places compare.
       changes = differences(
         { parts: readableParts(story), pictures: [] },
-        { parts: readableParts(item.story), pictures: [] },
+        // What became of a map since then is no longer one thing to compare.
+        { parts: readableParts(item.story).filter(({ group }) => group !== "map"), pictures: [] },
       ).filter(({ setting }) => !setting);
     } catch {
       changes = null;
@@ -309,7 +310,7 @@
         {#if failed}<Notice look="problem">{failed}</Notice>{/if}
 
         {#if refused}
-          <Notice look="problem">Something in this map breaks the rules of this app, so it is not shown.</Notice>
+          <Notice look="problem">Something in {isMap ? "this map" : "it"} breaks the rules of this app, so it is not shown.</Notice>
         {:else if item}
           {#if isMap}<PublicMap story={item.story} spoilers={spoiled} {picture} {want} />{/if}
           {#if cast.length}
@@ -334,6 +335,10 @@
             </ul>
           {/if}
           <StoryView parts={front} plain level={2} spoilers={spoiled} {picture} {want} />
+          {#if !isMap && mapsOf(item.story)}
+            <h2>The map</h2>
+            <PublicMap story={item.story} spoilers={spoiled} {picture} {want} />
+          {/if}
           {#if books.length}
             <h2>What comes with it</h2>
             {#each books as book (book.key)}
@@ -414,7 +419,7 @@
           <Button small icon="show" onclick={() => (hiddenToo = true)}>Show anyway</Button>
         </div>
       {/if}
-    {:else if changes}<p>The texts are the same as in your copy. Pictures or settings may differ.</p>{/if}
+    {:else if changes}<p>The texts are the same as in your copy. Pictures, settings or the map may differ.</p>{/if}
     {#snippet actions()}
       <Button onclick={notNow}>Not this one</Button>
       <Button look="main" icon="copy" busy={busy === "keep"} onclick={() => copy()}>Take the new version</Button>
