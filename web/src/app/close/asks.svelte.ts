@@ -1,6 +1,7 @@
 import { SvelteMap } from "svelte/reactivity";
 import { closeAsks } from "../../engine";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
+import { inTurnFor } from "../chat/one-by-one";
 import { storyOf, type Moment } from "../chat/scene";
 import type { Data } from "../data";
 import { closeOf, readClose, withAnswer, withClose } from "./close.svelte";
@@ -44,10 +45,12 @@ export async function answerTheme(
   yes: boolean,
 ): Promise<void> {
   const menus = await readClose(data);
-  const held = await data.get(story);
-  if (held?.state !== "open") throw new Error("the story does not open");
-  const saved = held.content as SavedRoleplay;
-  const content = withClose(saved, withAnswer(closeOf(saved), menus, theme, yes));
-  await data.save({ id: story, collection: "chat", content });
+  await inTurnFor(data, story, async () => {
+    const held = await data.get(story);
+    if (held?.state !== "open") throw new Error("the story does not open");
+    const saved = held.content as SavedRoleplay;
+    const content = withClose(saved, withAnswer(closeOf(saved), menus, theme, yes));
+    await data.save({ id: story, collection: "chat", content });
+  });
   asks.done(story);
 }

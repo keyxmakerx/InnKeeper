@@ -6,7 +6,8 @@ import type { CloseMenus } from "../../protocol/CloseMenus";
 import type { Piece } from "../../protocol/Piece";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import { playInn, pretendData } from "../chat/testing";
-import { asks } from "./asks.svelte";
+import { inTurnFor } from "../chat/one-by-one";
+import { answerTheme, asks } from "./asks.svelte";
 import { closeOf, emptyMenus, readClose, saveClose } from "./close.svelte";
 import HerePage from "./HerePage.svelte";
 import MenuPage from "./MenuPage.svelte";
@@ -112,6 +113,10 @@ test("a story says when none of it counts, and why", async () => {
     open(HerePage, { data, story: story.id });
     await sees("Nothing here counts right now");
     expect(text()).toContain(says);
+    // Nobody under 18 or without a stated age is ever asked about here.
+    expect(text().includes("May begin")).toBe(age === 34);
+    expect(text().includes("Changed for this story")).toBe(age !== 17);
+    expect(text().includes("Themes that ask first")).toBe(age === null);
     await unmount(page!);
     page = undefined;
   }
@@ -142,6 +147,21 @@ test("a theme that asks first is answered for one story", async () => {
   await vi.waitFor(async () => expect(closeOf(await saved()).themes).toEqual([{ id: ID, yes: true }]));
   await vi.waitFor(() => expect(text()).not.toContain("A little jealousy"));
   expect(asks.of(story.id)).toBeUndefined();
+});
+
+test("an answer to a theme waits for what else is being saved in the story", async () => {
+  const { data, story, saved } = await here("edge", 34);
+  let go = () => {};
+  const before = inTurnFor(data, story.id, async () => {
+    const now = await saved();
+    await new Promise<void>((resolve) => (go = resolve));
+    await data.save({ id: story.id, collection: "chat", content: { ...now, name: "Saved first" } });
+  });
+  const answered = answerTheme(data, story.id, ID, true);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  go();
+  await Promise.all([before, answered]);
+  expect(await saved()).toMatchObject({ name: "Saved first", close: { themes: [{ id: ID, yes: true }] } });
 });
 
 test("nobody is asked about a theme that was deleted or changed", async () => {

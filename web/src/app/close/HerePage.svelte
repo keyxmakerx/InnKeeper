@@ -64,6 +64,10 @@
   const story = $derived(page.story);
   const people = $derived(page.cast.filter(({ piece }) => !page.personas.some((one) => one.id === piece.id)));
   const everybody = $derived([...people.map(({ piece }) => piece), ...page.personas]);
+  /** Then there is nothing to set here, for nobody. */
+  const isYoung = $derived(hasMinors(everybody));
+  /** Nobody without a stated age can be set up here either. */
+  const grown = $derived(isYoung ? [] : people.filter(({ piece }) => !withoutAge([piece]).length));
   $effect(() => pictures.want([story?.picture, ...people.map(({ piece }) => piece.picture)]));
   // The page belongs to the story, so it keeps the colours of its picture.
   $effect(() => void showPicture(pictures.src(story?.picture), story?.colours));
@@ -78,7 +82,7 @@
   const why = $derived.by(() => {
     if (!story) return undefined;
     if (page.isShared || hadOthers(story)) return "Others play in this story, or have played in it.";
-    if (hasMinors(everybody)) return "Somebody in this story is under 18.";
+    if (isYoung) return "Somebody in this story is under 18.";
     if (story.level !== "nsfw" && story.level !== "edge") return "This story is neither NSFW nor Edge. You change that under “How it is told”.";
     const [first, ...others] = withoutAge(everybody).map(nameOf);
     if (first) return `${first}${others.length ? ` and ${others.length} more have` : " has"} no stated age yet.`;
@@ -153,19 +157,21 @@
       <p class="lead">
         Only in “{story.name || "a story with no name"}”. It begins with your {name} menu, and what you change here counts only here.
       </p>
-      <div class="keeper">
-        <Button icon="quill" onclick={() => askKeeper({ words: "In this story, when it gets close: " })}>Work on it with {NAME}</Button>
-        <SavedNote waiting={page.waiting()} />
-      </div>
+      {#if !isYoung}
+        <div class="keeper">
+          <Button icon="quill" onclick={() => askKeeper({ words: "In this story, when it gets close: " })}>Work on it with {NAME}</Button>
+          <SavedNote waiting={page.waiting()} />
+        </div>
+      {/if}
     </header>
     <PageNotices {data} {page} {problem} {id} what="story" />
     {#if own.problem}<DoesNotOpen {data} problem={own.problem} />{/if}
     {#if why}<Notice title="Nothing here counts right now">{why}</Notice>{/if}
 
-    {#if people.length}
+    {#if grown.length}
       <Panel title="The people">
-        {#if people.length > MOST_OPEN}
-          {#each people as { piece } (piece.id)}
+        {#if grown.length > MOST_OPEN}
+          {#each grown as { piece } (piece.id)}
             <Row
               title={nameOf(piece)}
               line={[may[mayBegin(piece.id) ? 0 : 1]!.label, of(piece.id)?.text.trim()].filter(Boolean).join(" · ")}
@@ -175,7 +181,7 @@
           {/each}
         {:else}
           <ul>
-            {#each people as { piece } (piece.id)}
+            {#each grown as { piece } (piece.id)}
               <li>
                 <Portrait name={piece.name} src={pictures.src(piece.picture)} accent={piece.accent ?? undefined} />
                 <div>
@@ -189,44 +195,46 @@
       </Panel>
     {/if}
 
-    <Panel title="Changed for this story">
-      <div>
-        {#each asked as which (which)}
-          <Row
-            title={questions[which].short}
-            line={close.choices[which] === null ? inWords(which, now[which]) : `${inWords(which, now[which])}, only here`}
-          >
-            <Ask
-              {which}
-              titled={false}
-              value={close.choices[which]}
-              above={{ name, value: above[which] }}
-              onchange={choose}
-            />
-          </Row>
-        {/each}
-      </div>
-      {#if isChanged}
-        <div class="back"><Button icon="undo" onclick={asBefore}>All as in my {name} menu</Button></div>
-      {/if}
-    </Panel>
-
-    {#if waiting.length}
-      <Panel title="Themes that ask first" line="“Ask me” waits under the soft dot until it fits.">
-        <ul>
-          {#each waiting as theme (theme.id)}
-            {const given = $derived(close.themes.find((one) => one.id === theme.id))}
-            <li class="theme">
-              <strong>{theme.text}</strong>
-              <Segments
-                label={theme.text}
-                options={answers}
-                bind:value={() => (given ? (given.yes ? "yes" : "no") : "ask"), (value) => answer(theme.id, value)}
+    {#if !isYoung}
+      <Panel title="Changed for this story">
+        <div>
+          {#each asked as which (which)}
+            <Row
+              title={questions[which].short}
+              line={close.choices[which] === null ? inWords(which, now[which]) : `${inWords(which, now[which])}, only here`}
+            >
+              <Ask
+                {which}
+                titled={false}
+                value={close.choices[which]}
+                above={{ name, value: above[which] }}
+                onchange={choose}
               />
-            </li>
+            </Row>
           {/each}
-        </ul>
+        </div>
+        {#if isChanged}
+          <div class="back"><Button icon="undo" onclick={asBefore}>All as in my {name} menu</Button></div>
+        {/if}
       </Panel>
+
+      {#if waiting.length}
+        <Panel title="Themes that ask first" line="“Ask me” waits under the soft dot until it fits.">
+          <ul>
+            {#each waiting as theme (theme.id)}
+              {const given = $derived(close.themes.find((one) => one.id === theme.id))}
+              <li class="theme">
+                <strong>{theme.text}</strong>
+                <Segments
+                  label={theme.text}
+                  options={answers}
+                  bind:value={() => (given ? (given.yes ? "yes" : "no") : "ask"), (value) => answer(theme.id, value)}
+                />
+              </li>
+            {/each}
+          </ul>
+        </Panel>
+      {/if}
     {/if}
     <p><a href={address[level]}>Your {name} menu</a></p>
   </div>
