@@ -309,6 +309,8 @@ test("names that say one place more closely, and names that do not", () => {
   }
 });
 
+const nearby = ({ story }: Inn, who: string) =>
+  story.save([], (now) => ({ ...now, cast: now.cast.map((one) => (one.piece === who ? { ...one, place: "nearby" as const } : one)) }));
 const heading = { message: 2, who: "Osric", line: "Heading to", now: "the harbour" };
 
 test("whoever sets out leaves the scene, hears no more, and can be kept", async () => {
@@ -372,6 +374,75 @@ test("whoever is called does not come from another place on the map", async () =
   }));
   await say(inn, '"Marta?"');
   expect(story.stage).not.toContain(marta);
+});
+
+test("whoever is called where the user goes is there, has heard it and answers", async () => {
+  const inn = await inTheInn([at("The harbour", "Gulls."), '"Show me."\n[Next: Sam]']);
+  const { playing, places, story, marta, osric } = inn;
+  playing.draft = places.goTo("The harbour", "");
+  places.take(marta, false);
+  await say(inn);
+  await story.save([], (now) => ({
+    ...now,
+    cast: now.cast.map((one) => (one.piece === marta ? { ...one, place: "nearby" as const } : one)),
+  }));
+  await say(inn, "i go back to the common room. marta can you look at my hand");
+  expect(story.stage).toContain(marta);
+  const sent = story.branch.at(-2)!;
+  expect(sent.stamp?.stamp.place).toBe("The common room");
+  expect(sent.present).toEqual({ known: expect.arrayContaining([marta]) });
+  expect(story.branch.at(-1)!.from).toEqual({ character: marta });
+  expect(story.stage).toContain(osric);
+});
+
+test.each([
+  "marta can you tell me how i get to the common room",
+  "marta can you bring the lamp to the common room",
+  "marta can you come over, i dont want to go to the common room",
+])("nobody goes anywhere by %s", async (text) => {
+  const inn = await inTheInn([at("The harbour", "Gulls."), '"Hm."\n[Next: Sam]']);
+  const { playing, places, story, marta } = inn;
+  playing.draft = places.goTo("The harbour", "");
+  places.take(marta, false);
+  await say(inn);
+  await nearby(inn, marta);
+  await say(inn, text);
+  expect(story.stamp?.place).toBe("The harbour");
+});
+
+test("whoever is called where the Ledger has them has heard it too", async () => {
+  const inn = await inTheInn(["Marta goes.\n[Next: Sam]", '"Show me."\n[Next: Sam]']);
+  const { story, marta } = inn;
+  inn.changes.push([{ ...heading, who: story.nameOf(inn.who.Marta) }]);
+  await say(inn, "See you there.");
+  await inn.playing.ledger.read(true);
+  await nearby(inn, marta);
+  await say(inn, "i go to the harbour. marta can you look at my hand");
+  const sent = story.branch.at(-2)!;
+  expect(sent.stamp?.stamp.place).toBe("the harbour");
+  expect(sent.present).toEqual({ known: expect.arrayContaining([marta]) });
+  expect(story.branch.at(-1)!.from).toEqual({ character: marta });
+});
+
+test("whoever came where the story did not go after all has heard nothing of it", async () => {
+  const inn = await inTheInn([at("The harbour", "Gulls."), "Osric nods.\n[Next: Sam]"]);
+  const { playing, places, story, who, marta, osric } = inn;
+  playing.draft = places.goTo("The harbour", "");
+  places.take(marta, false);
+  await say(inn);
+  await nearby(inn, marta);
+  playing.chosen = who.Osric;
+  await say(inn, "i go back to the common room. marta can you look at my hand");
+  const heard = () => story.branch.slice(-2).map(({ present }) => (present as { known: string[] }).known);
+  expect(heard()).toEqual([expect.arrayContaining([marta, osric]), expect.arrayContaining([marta, osric])]);
+
+  await places.notMoved(places.news.find((one) => one.what === "moved")!);
+  expect(story.stage).not.toContain(marta);
+  expect(story.stampIn(null)?.place).toBe("The harbour");
+  for (const known of heard()) {
+    expect(known).not.toContain(marta);
+    expect(known).toContain(osric);
+  }
 });
 
 test("whoever changes their mind stays", async () => {
@@ -490,6 +561,23 @@ test("whoever the user goes away from stays behind, and the story is at the plac
   expect(story.stampIn(null)?.place).toBe("The common room");
   expect(story.find(sent.id)!.present).toEqual({ known: expect.arrayContaining([marta, osric]) });
   expect(places.news).toEqual([]);
+});
+
+test("whoever is called at the place where the user goes alone is not left behind", async () => {
+  const inn = await directed([at("The harbour", "Gulls."), '"Show me."\n[Next: Sam]']);
+  const { says, places, story, marta, osric } = inn;
+  inn.playing.draft = places.goTo("The harbour", "");
+  places.take(marta, false);
+  await say(inn);
+  await story.save([], (now) => ({
+    ...now,
+    cast: now.cast.map((one) => (one.piece === marta ? { ...one, place: "nearby" as const } : one)),
+  }));
+  says("somewhere else, without");
+  await say(inn, "i go back to the common room. marta can you look at my hand");
+  expect(story.stage).toContain(marta);
+  expect(story.stage).not.toContain(osric);
+  expect(story.branch.at(-1)!.from).toEqual({ character: marta });
 });
 
 test("somebody who stays behind can come along after all", async () => {
