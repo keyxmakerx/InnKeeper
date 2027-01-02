@@ -1211,6 +1211,8 @@ export class Talk {
       // Unless the person asked for it, that is worth no request of its own.
       return desk.speaksOfTies || open.some(({ what }) => what !== "ties") ? open : [];
     };
+    /** Only what was asked for once already is still missing, beside whole people. */
+    let isLeftOver = false;
     /** Steps that brought nothing new. */
     let circles = 0;
     for (;;) {
@@ -1224,6 +1226,8 @@ export class Talk {
       const chat = this.request(now, choice);
       const next = sizeOf(chat.messages) + sizeOfTools(chat);
       if (steps && spent + next > MOST_TOKENS) {
+        // Events or ties that did not come when they were asked for are not worth a question.
+        if (isLeftOver) return now.slice(0, -1);
         before += spent;
         const goesOn = await this.askToGoOn(before);
         signal.throwIfAborted();
@@ -1280,6 +1284,7 @@ export class Talk {
         const gaps = cuts ? all.filter(({ what, name }) => what === all[0]!.what && name === all[0]!.name) : all;
         if (gaps.length) {
           const isAgain = gaps.some(({ key }) => told.has(key));
+          isLeftOver = isAgain && gaps.every(comesLast);
           for (const { key } of gaps) told.set(key, (told.get(key) ?? 0) + 1);
           // It asked for what it can make up itself.
           if (gaps.some(({ what }) => what !== "age")) this.update((one) => ({ text: one.text.replace(text.trim(), "").trim() }));
@@ -1327,6 +1332,7 @@ export class Talk {
       }
       if (steps >= MOST_STEPS + more) throw new NotAnswered(TOO_LONG);
       if (calls.some(({ name }) => name === "draft")) more = Math.min(more + 1, MORE_STEPS);
+      isLeftOver = false;
       now.push({ role: "assistant", content: text, tool_calls: calls });
       let isNew = false;
       let isDrafted = true;
