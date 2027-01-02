@@ -240,6 +240,12 @@ fn two_who_are_the_same_become_one() {
     assert!(here.roleplay.adjusted.is_empty());
     // Her own line, and whoever may not begin may not as somebody else either.
     assert_eq!(here.roleplay.close.people, [close(MARTA, false, "Shy.")]);
+    // A yes was for the one it was given to, and nobody was asked about her.
+    let mut given = story.clone();
+    given.roleplay.close.people = vec![close(OSRIC, true, "Loud.")];
+    let now = pieces_here(&given).roleplay.close.people.clone();
+    assert_eq!((now.len(), now[0].piece), (1, id(MARTA)));
+    assert_eq!(now[0].may_begin, None);
     assert_eq!(here.books[0].pieces[1].links, [id(MARTA), id(QUAY)]);
     assert_eq!(here.books[0].pieces[1].ties[0].to, Some(id(MARTA)));
     let joined = Same {

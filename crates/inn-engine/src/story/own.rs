@@ -679,14 +679,19 @@ fn joined(roleplay: &SavedRoleplay, is: &dyn Fn(Uuid) -> Uuid) -> SavedRoleplay 
     roleplay
 }
 
-/// The line of whoever is meant counts. A "no" to who may begin counts from either.
+/// The line of whoever is meant counts. A "no" to who may begin counts from either, and a
+/// "yes" only for whom the user gave it.
 fn join_close(people: &mut Vec<ClosePerson>, is: &dyn Fn(Uuid) -> Uuid) {
     let may_not = people.iter().filter(|one| one.may_begin == Some(false));
     let may_not: HashSet<Uuid> = may_not.map(|one| is(one.piece)).collect();
     people.sort_by_key(|one| is(one.piece) != one.piece);
     let mut seen = HashSet::new();
     people.retain_mut(|one| {
-        one.piece = is(one.piece);
+        let who = is(one.piece);
+        if who != one.piece {
+            one.may_begin = None;
+        }
+        one.piece = who;
         if may_not.contains(&one.piece) {
             one.may_begin = Some(false);
         }

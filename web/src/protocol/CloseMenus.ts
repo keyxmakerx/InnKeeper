@@ -4,6 +4,8 @@ import type { CloseMenu } from "./CloseMenu";
 /**
  * The user's two menus. In a `settings` record of its own, as the `menus` of
  * `{ about: "close", form: 1, menus }`. Encrypted like every record.
+ * Whatever is added here, or in one of its parts, raises `form`: an InnKeeper that does not
+ * know the new part then says that a newer one wrote it, and never writes over it.
  */
 export type CloseMenus = { 
 /**

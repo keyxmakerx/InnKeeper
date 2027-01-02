@@ -48,9 +48,11 @@ async function others(data: Records) {
 async function found(data: Records): Promise<CloseMenus | CloseProblem> {
   const own = await data.get(await idOf(data));
   if (own) return own.state === "open" ? opened(own.content) : "unread";
-  // Of several, nobody can tell which one the user wrote last.
   const brought = await others(data);
-  return brought.length === 1 ? opened(brought[0]!.content) : emptyMenus();
+  if (!brought.length) return emptyMenus();
+  // Of several, nobody can tell which one the user wrote last. The user relies on their own
+  // word, so they are told that it is not known.
+  return brought.length === 1 ? opened(brought[0]!.content) : "unread";
 }
 
 function opened(content: unknown): CloseMenus | CloseProblem {

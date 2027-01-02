@@ -86,6 +86,24 @@ test("the record comes along from another account, and what is taken out stays a
   expect(await data.list("settings")).toHaveLength(1);
 });
 
+test("of two that came along none counts, and the person is told", async () => {
+  const { data } = pretendData();
+  const words = ["Lantern", "Harbour"];
+  for (const [at, word] of words.entries()) {
+    const id = await data.idFor(`from before ${at}`);
+    await data.save({ id, collection: "settings", content: { about: "close", form: 1, menus: { ...emptyMenus(), word } } });
+  }
+  const own = new OwnClose(data);
+  await own.loaded;
+  expect(own.problem).toBe("unread");
+  own.close();
+  await expect(saveClose(data, named("Mine"))).rejects.toThrow();
+  expect(await data.list("settings")).toHaveLength(2);
+  await beginAnew(data);
+  expect(await readClose(data)).toEqual(emptyMenus());
+  expect(await data.list("settings")).toHaveLength(1);
+});
+
 test("a story names it only while something is set, and nobody who left may still begin", async () => {
   const inn = await playInn();
   const story = (await inn.data.get(inn.options.id))!;
