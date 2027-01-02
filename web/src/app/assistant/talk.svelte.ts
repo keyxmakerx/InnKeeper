@@ -4,6 +4,8 @@ import type { CatalogueEntry } from "../../protocol/CatalogueEntry";
 import type { ChatMessage } from "../../protocol/ChatMessage";
 import type { FinishReason } from "../../protocol/FinishReason";
 import type { ModelRef } from "../../protocol/ModelRef";
+import type { Piece } from "../../protocol/Piece";
+import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { ServiceRef } from "../../protocol/ServiceRef";
 import type { ToolCall } from "../../protocol/ToolCall";
 import { accepts, AiError, type Chat, contextOf, explain, lasts, readerOf, stream } from "../ai";
@@ -18,15 +20,18 @@ import { describe } from "../together/services";
 import { ASKED } from "../together/words";
 import type { Field } from "./apply";
 import { ALL_THERE, Desk, type Found, type Gap, type Link, type Question } from "./desk";
-import { type Draft, Drafts, isThrownAway } from "./drafts.svelte";
+import { type Draft, Drafts, isThrownAway, wordsFor } from "./drafts.svelte";
 import { type Topic, topicsFor } from "./help";
 import { shorten, sizeOf, spoken } from "./history";
 import { EVENT_TITLES, HAPPENS, instructions, mapInstructions, mapRequest, planInstructions, planRequest, wantsPlan } from "./instructions";
-import { homesOf } from "../characters/homes";
+import { homesOf, withWhom } from "../characters/homes";
 import { Clearing } from "./clearing.svelte";
 import { apartFrom, loreApart } from "./joining";
 import { forgetKept, isGone, type KeptTalk, lately, readKept } from "./kept";
+import { surpriseName } from "../chat/encounters";
+import { inTurnFor } from "../chat/one-by-one";
 import { AGES, placeOf } from "./links";
+import type { Missing, Part } from "./missing";
 import type { Idea } from "./more";
 import { NAME } from "./name";
 import { DRAW_PLACE, onMap, type Proposed } from "./onmap.svelte";
@@ -37,8 +42,10 @@ import { type Thing, Things } from "./things";
 import { Voicings } from "./voicing.svelte";
 import type { Waiting } from "./waiting";
 import { isEmptied } from "./ownwords";
-import { inBrackets, isNobody, isPlainYes, offersToClear, saysDraft, wantsCleared, withoutLines } from "./words";
+import { drawsWhole, inBrackets, isNobody, isPlainYes, offersToClear, saysDraft, wantsCleared, wantsNew, wantsTelling, withoutLines } from "./words";
 import { LINE } from "./whole";
+import { labelsFor, meantBy, wantsMap } from "./formap";
+import { MapCard, OTHERS_PLAY } from "./mapcard.svelte";
 
 /** One bubble on the screen. An answer is one or more: whatever comes later stands below
  * what is there, or it would push away what the person is about to press. */
@@ -54,14 +61,16 @@ export interface Said {
   drafts: readonly Draft[];
   /** What the person may want to delete. */
   clearings: readonly Clearing[];
+  /** Drawn here for a scene or story. They go when the page is loaded anew. */
+  maps: readonly MapCard[];
   /** Short answers to press. */
   answers: readonly string[];
 }
 
-const EMPTY = { found: [], published: [], links: [], drafts: [], clearings: [], answers: [] };
+const EMPTY = { found: [], published: [], links: [], drafts: [], clearings: [], maps: [], answers: [] };
 
 /** From the top of a bubble to its end. */
-const PARTS = ["text", "found", "published", "drafts", "clearings", "links"] as const;
+const PARTS = ["text", "found", "published", "drafts", "clearings", "maps", "links"] as const;
 
 /** Requests for one thing the person wrote. */
 const MOST_STEPS = 8;
@@ -81,19 +90,25 @@ const AGAIN = JSON.stringify({ problem: "You did exactly that already. Answer th
 /** Small models go on asking, and forget what they heard. */
 const WRITE_NOW = ", no draft yet: if they want something made, write it now with what you know";
 /** It stands last, because small models lose it before the words. */
-const DRAFT_FIRST = "\n[Write the draft now and make up what is missing, the name too. Ask nothing before it. For a scene, draft each of its people as a character as well. Everybody gets an age that fits their words: a young son is a child. If the words leave open whether somebody is a child, ask that beside the draft.]";
+const DRAFT_FIRST = "\n[Write the draft now and make up what is missing, the name too. Ask nothing before it. For a scene, draft each of its people as a character as well. Everybody gets an age that fits their words: a young son is a child. Every character also gets wears: all the clothes they have on, also if Appearance names some. If the words leave open whether somebody is a child, ask that beside the draft.]";
 /** “Make me a baker” says nothing of the person. */
 const FOR_ME = /^\W*(?:\p{L}+ ){1,3}me\b|\bI(?:['’]d| would)? (?:want|like|need)\b/iu;
 const WHO_I_AM = "\n[“I”, “me” and “my” are {{user}}. Their Profile begins with who they are to {{user}}, and the rest keeps what the words say about the two.]";
 /** Small models ask how, instead of doing it. */
 const CHANGE_NOW = "\n[If this changes a draft, draft that now with its ref, only what is different. Ask nothing first.]";
 const ADD_NOW = "\n[Draft only what is new, with the ref. The app puts it beside what is there, so do not write that again. Ask nothing.]";
+const FILL = "Fill in what is missing.";
+const FILL_NOW = "\n[Under each page above stands what is missing there. Draft each page with its ref, and only those parts, all in one call for each. They fit what stands there and contradict none of it. Give an age only if the page says one, or ask for it in one sentence. Ask nothing else.]";
+const DRESS_NOW = "\n[What somebody wears now goes into the Ledger with the correct tool: for each piece one line, such as wears red coat, and now says its state, such as worn. Name the usual four or five pieces, as their page and the story have them. What they took off is no longer theirs to wear. Do that for all of them in one call, and look nothing up.]";
 const WHO_NOW = "\n[That is who {{user}} is. Draft the opening again with the ref so that it fits, and for a scene its Situation too. Change nothing else, and ask nothing.]";
 /** More of them would cost more than the change. */
 const MOST_WRITTEN = 2;
 /** Tools after which nothing of a draft shows. */
 const ONLY_READS = ["search", "read", "library", "explain", "open", "ages"];
+/** Scenes to pick from on buttons. */
+const MOST_TO_PICK = 6;
 const NOT_SHOWN = "[Nothing shows: words alone make no card. Call the tool for it now, with all of the text. If there is nothing to draft or change, say so in one sentence.]";
+const NOTHING_TO_FILL = "Nothing was asked, because the AI may not read it or nothing is missing any more.";
 const NO_CARD = "Nothing was drafted. Ask once more, or pick another AI.";
 const ON_SCREEN = "It is on the screen.";
 /** In place of the end of an answer. What was drafted by then stands in `Desk.kept`. */
@@ -109,6 +124,13 @@ const REST_ONLY = "[Your last answer broke off. What is drafted stays as it is. 
 /** What a model leaves unanswered must still be answered. */
 const MOST_ASKED = 300;
 const NOT_RUN = JSON.stringify({ problem: "Not done. That was too much at once." });
+
+/** As many as a story keeps of whom nobody asks what they wear. */
+const MOST_LEFT = 100;
+interface Left {
+  id: string;
+  parts: readonly Part[];
+}
 
 export interface TalkOptions {
   data: Data;
@@ -230,6 +252,15 @@ export class Talk {
     return this.options.has("new");
   }
   kindOf = (thing: Thing): string => this.things.kindOf(thing);
+  /** Who is in a scene, for the person and never for an AI. */
+  whoIn(scene: Thing): string {
+    if (scene.collection !== "scene") return "";
+    const people = scene.content.cast.flatMap(({ piece }) => {
+      const thing = this.things.get(piece);
+      return (thing && this.things.isSpoiler(thing) ? "somebody hidden" : thing?.name) || [];
+    });
+    return withWhom({ what: "scene", people, ...(scene.content.made && { made: scene.content.made }) });
+  }
   accentOf = (content: Thing["content"]): Accent | undefined => this.things.accentOf(content);
   /** The story whose page is open. */
   openStory = (): Thing | undefined => {
@@ -323,6 +354,7 @@ export class Talk {
         await this.things.ready();
         return this.things.usersOf(book);
       },
+      (id) => this.things.surpriseNumber(id),
     );
     this.drafts.hasOwnCard = this.hasOwnCard;
     this.desk = this.newDesk();
@@ -564,11 +596,15 @@ export class Talk {
     this.busy = false;
     this.waiting = null;
     this.running = undefined;
+    this.whichMap = undefined;
+    for (const { maps } of this.said) for (const { map } of maps) map.close();
     this.said = [];
     this.coming = [];
     this.messages = [];
     this.problem = "";
     this.hasRest = false;
+    this.isFull = false;
+    this.left = undefined;
     this.drafts.clear();
     this.desk = this.newDesk();
   }
@@ -611,7 +647,9 @@ export class Talk {
       ...one,
       found: one.found.map((it) => (it.thing.id === thing.id ? { ...it, keptBack: false } : it)),
     }));
-    await this.send(`You may read “${this.drafts.nameOf(thing)}” now.`, ref);
+    // Without its number, which would tell how many others there are.
+    const name = this.drafts.isCovered(thing) ? surpriseName(undefined) : thing.name;
+    await this.send(`You may read “${name}” now.`, ref);
   }
 
   /** The person pressed an answer. The AI wrote it, so what they refused stays refused. */
@@ -632,6 +670,89 @@ export class Talk {
     }
   }
 
+  /** Who has empty parts on the open page. No AI is asked for that. */
+  async lacking(screen = this.options.screen()): Promise<Missing[]> {
+    await this.drafts.settled();
+    return this.closed ? [] : this.desk.lacking(screen);
+  }
+  /** The person pressed “Leave empty” in this conversation. */
+  isFull = $state(false);
+  /** What the last press on it added, to take back while that page is open. */
+  left = $state.raw<{ page: string; story: string | undefined; added: readonly Left[] }>();
+
+  /** The person wants those parts drafted. */
+  async fillIn(all: readonly Missing[]): Promise<void> {
+    if (this.busy) return;
+    const { desk } = this;
+    desk.adds = { only: new Map(all.map(({ id, gaps }) => [id, gaps.map(({ part }) => part)])) };
+    try {
+      await this.send(FILL, undefined, true);
+    } finally {
+      desk.adds = undefined;
+    }
+  }
+
+  /** They stay empty on purpose. What a page lacks stands on the original, so it counts in
+   * every story, and clothes only count in the open one. */
+  async leaveEmpty(all: readonly Missing[], page = ""): Promise<void> {
+    const story = this.openStory()?.id;
+    const added = await this.markEmpty(all.map(({ id, gaps }) => ({ id, parts: gaps.map(({ part }) => part) })), story, true);
+    if (!added) return;
+    this.isFull = true;
+    this.left = { page, story, added };
+  }
+  /** Takes back only what that press added. */
+  async undoEmpty(): Promise<void> {
+    const { left } = this;
+    if (!left || !(await this.markEmpty(left.added, left.story, false)) || this.left !== left) return;
+    this.left = undefined;
+    this.isFull = false;
+  }
+  /** Returns what it changed. If that was not saved it says why and returns nothing. */
+  private markEmpty(all: readonly Left[], story: string | undefined, isEmpty: boolean): Promise<Left[] | undefined> {
+    const mark = () => this.markNow(all, story, isEmpty);
+    // A message that is being saved changes the same record.
+    return story ? inTurnFor(this.options.data, story, mark) : mark();
+  }
+  private async markNow(all: readonly Left[], story: string | undefined, isEmpty: boolean): Promise<Left[] | undefined> {
+    const { data } = this.options;
+    this.problem = "";
+    const changed = new Map<string, Part[]>();
+    const change = <T>(before: readonly T[], those: readonly T[]) =>
+      isEmpty ? those.filter((one) => !before.includes(one)) : those.filter((one) => before.includes(one));
+    const after = <T>(before: readonly T[], those: readonly T[]) => (isEmpty ? [...before, ...those] : before.filter((one) => !those.includes(one)));
+    try {
+      const drafts: Parameters<Data["saveAll"]>[0] = [];
+      for (const { id, parts } of all) {
+        const item = await data.get<Piece>(id);
+        // Of somebody who is only in the story any more there is nothing to write on.
+        if (item?.state !== "open" || item.collection !== "character") continue;
+        const { left_empty = [], ...rest } = item.content;
+        const those = change(left_empty, parts.filter((part) => part !== "clothes"));
+        if (!those.length) continue;
+        changed.set(id, those);
+        const now = after(left_empty, those);
+        // An older version can't open somebody with the word, so an empty list is not stored.
+        drafts.push({ id, collection: item.collection, parent: item.parent, content: now.length ? { ...rest, left_empty: now } : rest });
+      }
+      const naked = all.flatMap(({ id, parts }) => (parts.includes("clothes") ? [id] : []));
+      const place = naked.length && story ? await data.get<SavedRoleplay>(story) : undefined;
+      if (place?.state === "open" && place.collection === "chat") {
+        const { clothes_left = [], ...rest } = place.content;
+        const those = change(clothes_left, naked);
+        for (const id of those) changed.set(id, [...(changed.get(id) ?? []), "clothes"]);
+        const now = after(clothes_left, those).slice(-MOST_LEFT);
+        if (those.length) drafts.push({ id: place.id, collection: "chat", parent: place.parent, content: now.length ? { ...rest, clothes_left: now } : rest });
+      }
+      // All of them or none.
+      if (drafts.length) await data.saveAll(drafts);
+      return this.closed ? undefined : [...changed].map(([id, parts]) => ({ id, parts }));
+    } catch (error) {
+      if (!this.closed) this.problem = wordsFor(error);
+      return undefined;
+    }
+  }
+
   /** The rest of an answer that broke off. */
   async goOn(): Promise<void> {
     if (this.busy || !this.hasRest) return;
@@ -646,34 +767,149 @@ export class Talk {
   /** Gives back what `exchange` does. `ref` is something that the text is about. `given` is what
    * a page wrote into the box. */
   send(text: string, ref?: string, pressed = false, given = ""): Promise<string | undefined> {
+    const { whichMap } = this;
+    const chosen = whichMap?.labels.get(text.trim());
+    // On the page of a map the changes go onto that one.
+    const isForMap = !given && !this.goesOn && !this.desk.adds && !ref && !onMap.map && wantsMap(text);
+    const { words: before = "", isPressed: wasPressed = false } = this.whichMap ?? {};
+    this.whichMap = undefined;
+    if (chosen) return this.afterButton(whichMap, () => this.exchange(text, pressed, given, (_, choice, desk, signal) => this.drawFor(before, undefined, choice, desk, signal, wasPressed, chosen)));
+    if (isForMap && !wantsNew(text)) return this.exchange(text, pressed, given, (words, choice, desk, signal) => this.drawFor(words, words, choice, desk, signal, pressed));
     return this.exchange(text, pressed, given, async (words, choice, desk, signal) => {
-      const where = await desk.where(this.options.screen());
-      const about = ref ? `, the message is about ref ${ref}` : "";
-      // Its rules are long, so an AI without tools gets them only from the map.
-      const map = this.plain && onMap.map?.canChange ? ", the person can ask for changes of it in the line “Say what to change” on the map, not here" : "";
-      const kept = await desk.kept(choice.ref.service);
-      const isChange = !desk.awaitsDraft && !this.goesOn && this.mayChange(words);
-      const written = this.writtenOf(ref?.split(", ") ?? (isChange ? this.lastDrafted : []));
-      const how = () => {
-        if (this.goesOn) return `\n${REST_ONLY}\n${finishWith(desk.gaps, false, desk.asked, "")}`;
-        if (desk.awaitsDraft) return `${DRAFT_FIRST}${/\b(?:my|me|I)\b/.test(words.replace(FOR_ME, "")) ? WHO_I_AM : ""}`;
-        if (desk.adds) return desk.adds.isWho ? WHO_NOW : ADD_NOW;
-        return isChange ? CHANGE_NOW : "";
-      };
-      const asked: ChatMessage = {
-        role: "user",
-        content: `[${where}${kept && `, ${kept}`}${about}${map}${this.onlyAsks() ? WRITE_NOW : ""}]\n${written && `[${written}]\n`}${words}${how()}`,
-      };
-      const answered = await this.answerTo([...this.messages, asked], choice, desk, signal);
-      // Only what was said stays. Each later request would carry the rest again, and small
-      // models would do again what stood under it. `kept` says what became of the drafts.
-      const answer = spoken(answered.slice(this.messages.length + 1)).filter(({ role }) => role === "assistant").map(({ content }) => content);
-      return [
-        ...this.messages,
-        { role: "user", content: `[${where}${about}]\n${words}` },
-        { role: "assistant", content: answer.join("\n\n") || ON_SCREEN },
-      ];
+      const old = new Set(this.drafts.all);
+      desk.drawsAfter = isForMap;
+      const messages = await this.converse(words, ref, choice, desk, signal).finally(() => (desk.drawsAfter = false));
+      const scene = isForMap && !desk.waits ? this.drafts.all.findLast((one) => one.kind === "scene" && !old.has(one)) : undefined;
+      if (!scene) return messages;
+      // What was written stays, whatever becomes of the map.
+      this.messages = messages;
+      await this.drawFor(words, words, choice, desk, signal, pressed, scene.id).catch((error: unknown) => {
+        if (!(error instanceof NotAnswered)) throw error;
+        this.problem = `The scene is there, but not its map. ${error.message}`;
+      });
+      return messages;
     });
+  }
+
+  private async converse(words: string, ref: string | undefined, choice: Choice, desk: Desk, signal: AbortSignal): Promise<readonly ChatMessage[]> {
+    const where = await desk.where(this.options.screen());
+    const about = ref ? `, the message is about ref ${ref}` : "";
+    // Its rules are long, so an AI without tools gets them only from the map.
+    const map = this.plain && onMap.map?.canChange ? ", the person can ask for changes of it in the line “Say what to change” on the map, not here" : "";
+    const kept = await desk.kept(choice.ref.service);
+    const isChange = !desk.awaitsDraft && !this.goesOn && !desk.adds?.only && this.mayChange(words);
+    const written = this.writtenOf(ref?.split(", ") ?? (isChange ? this.lastDrafted : []));
+    const pages = desk.adds?.only ? await desk.readToFill(readerOf(choice.target)) : [];
+    signal.throwIfAborted();
+    if (desk.adds?.only && !pages.length) throw new NotAnswered(desk.waits ? WAITS : NOTHING_TO_FILL);
+    const how = () => {
+      if (this.goesOn) return `\n${REST_ONLY}\n${finishWith(desk.gaps, false, desk.asked, "")}`;
+      if (desk.awaitsDraft) return `${DRAFT_FIRST}${/\b(?:my|me|I)\b/.test(words.replace(FOR_ME, "")) ? WHO_I_AM : ""}`;
+      if (desk.adds) return desk.adds.isWho ? WHO_NOW : desk.adds.only ? `${FILL_NOW}${desk.isDressing ? DRESS_NOW : ""}` : ADD_NOW;
+      return isChange ? CHANGE_NOW : "";
+    };
+    const asked: ChatMessage = {
+      role: "user",
+      content: `[${where}${kept && `, ${kept}`}${about}${map}${this.onlyAsks() ? WRITE_NOW : ""}]\n${written && `[${written}]\n`}${pages.map((one) => `[${one}]\n`).join("")}${words}${how()}`,
+    };
+    const answered = await this.answerTo([...this.messages, asked], choice, desk, signal);
+    // Only what was said stays. Each later request would carry the rest again, and small
+    // models would do again what stood under it. `kept` says what became of the drafts.
+    const answer = spoken(answered.slice(this.messages.length + 1)).filter(({ role }) => role === "assistant").map(({ content }) => content);
+    return [
+      ...this.messages,
+      { role: "user", content: `[${where}${about}]\n${words}` },
+      { role: "assistant", content: answer.join("\n\n") || ON_SCREEN },
+    ];
+  }
+
+  /** The name on a button is told to no AI, also if nothing came of the press. */
+  private isOnButton = false;
+  private async afterButton(which: Talk["whichMap"], run: () => Promise<string | undefined>): Promise<string | undefined> {
+    this.isOnButton = true;
+    try {
+      const back = await run();
+      // It stands in the box again, for another AI.
+      if (back !== undefined) this.whichMap = which;
+      return back;
+    } finally {
+      this.isOnButton = false;
+    }
+  }
+
+  /** The map that was drawn for a new scene and is not kept yet. */
+  mapFor(scene: Draft): MapCard | undefined {
+    return this.said.flatMap(({ maps }) => maps).findLast(({ map }) => map.of === scene.id && map.draft);
+  }
+
+  /** The person was asked for which one the map is, and what they had asked for. */
+  private whichMap: { words: string; labels: ReadonlyMap<string, string>; isPressed: boolean } | undefined;
+
+  /**
+   * Draws a map for a scene or story from any page, on a card of its own. The app finds out
+   * which one is meant, so no AI hears of the others. `said` is what the person
+   * just wrote, unless it is a name that stood on a button.
+   */
+  private async drawFor(words: string, said: string | undefined, choice: Choice, desk: Desk, signal: AbortSignal, isPressed: boolean, id?: string): Promise<readonly ChatMessage[]> {
+    await desk.where(this.options.screen());
+    const all = await desk.placesForMap();
+    signal.throwIfAborted();
+    const those = id ? all.filter((one) => one.id === id) : meantBy(words, all);
+    // The conversation hears nothing of the map, or of what the person has.
+    const answered = said === undefined ? this.messages : [...this.messages, { role: "user", content: said } as ChatMessage, { role: "assistant", content: ON_SCREEN } as ChatMessage];
+    const [place] = those;
+    if (!place || those.length > 1) {
+      const some = [...(those.length ? those : all.filter(({ isOpen, drafted }) => isOpen || drafted))].slice(0, MOST_TO_PICK);
+      const labels = labelsFor(some);
+      this.whichMap = { words, labels, isPressed };
+      const more = those.length > some.length ? " There are more than fit here, so you can also write more of its name." : "";
+      this.update(() => ({ text: place ? `Which one is the map for?${more}` : "Which scene or story is the map for? Write “a map for” and its name, or open it first.", answers: [...labels.keys()] }));
+      return answered;
+    }
+    const there = this.said.flatMap(({ maps }) => maps).findLast(({ map }) => map.of === place.id);
+    const card = there ?? (await MapCard.open(this.options.data, this.drafts, place, async () => {
+      await this.things.ready();
+      return desk.isPlayedByOthers(place.id);
+    }));
+    const isStale = () => signal.aborted || this.closed;
+    if (!card || isStale()) {
+      if (!there) card?.map.close();
+      signal.throwIfAborted();
+      throw new NotAnswered(card ? STOPPED : "It does not open, so there can be no map of it.");
+    }
+    try {
+      const { map } = card;
+      if (desk.isPlayedByOthers(map.of)) throw new NotAnswered(OTHERS_PLAY);
+      if (there) await map.renew();
+      if (map.unsure) throw new NotAnswered(NOT_OPEN);
+      if (!map.canChange) throw new NotAnswered(place.what === "story" ? "The map of this story cannot be changed here. It may be turned off in its settings." : "This map cannot be changed now.");
+      const may = async () => {
+        const told = await desk.forCard(map, words, readerOf(choice.target), isPressed);
+        signal.throwIfAborted();
+        if (!told) throw new NotAnswered(desk.waits ? WAITS : card.waits ? "Another AI wrote this scene. Keep the scene first, then ask for its map." : `${choice.service} may not read this map.`);
+        return told;
+      };
+      const { scene, careful } = await may();
+      const { found, isCut } = await this.drawWith({
+        words,
+        // Nothing is there yet, so all of it is drawn.
+        whole: !map.isBegun && !map.draft,
+        told: { map: map.tell(), places: map.tellPlaces(), scene },
+        propose: (changes) => map.propose(changes, words, careful),
+        goOn: async () => void (await may()),
+        choice,
+        signal,
+      });
+      // Its card moves to where it was asked for, and never stands there twice.
+      if (map.draft) {
+        this.said = this.said.map((one) => ({ ...one, maps: one.maps.filter((other) => other !== card) }));
+        this.show("maps", [card]);
+      } else this.update(() => ({ text: found }));
+      if (isCut) this.problem = "The AI stopped before it was done.";
+      return answered;
+    } finally {
+      if (!this.said.some(({ maps }) => maps.includes(card))) card.map.close();
+    }
   }
 
   /**
@@ -687,55 +923,71 @@ export class Talk {
         if (desk.unsure) return new NotAnswered(NOT_OPEN);
         return new NotAnswered(desk.waits ? WAITS : `${choice.service} may not read this map.`);
       };
-      const map = await desk.mapInWords(service);
+      const map = await desk.mapInWords(service, words);
       signal.throwIfAborted();
       if (map === undefined) throw refused();
-      const reply = Math.min(MOST_REPLY, Math.floor(contextOf(choice) / 4));
-      const planning = (): ChatMessage[] => [
-        { role: "system", content: planInstructions() },
-        { role: "user", content: planRequest(map.places, words, map.scene) },
-      ];
-      let isPlan = words === DRAW_PLACE;
-      let messages: ChatMessage[] = isPlan
-        ? planning()
-        : [
-            { role: "system", content: mapInstructions() },
-            { role: "user", content: mapRequest(map.map, words, map.scene) },
-          ];
       const asked: ChatMessage = { role: "user", content: words };
-      for (let isLast = false; ; ) {
-        const one = await this.oneReply(choice, { messages, params: { max_tokens: reply }, background: "form", context: choice.context_tokens }, signal, true);
-        const { text, reason } = one;
-        // Half of the changes would leave a map that nobody asked for.
-        if (one.broke) throw one.broke.why;
-        if (!text.trim()) throw new NotAnswered(one.thought && reason === "length" ? ONLY_THOUGHT : NO_WORDS);
-        const isTurning = !isPlan && wantsPlan(text);
-        const { said, changes } = readChanges(text);
-        const { shown, problems, isThere }: Proposed = isTurning ? { shown: 0, problems: [] } : desk.proposeOnMap(changes ?? text);
-        const isQuestion = !isTurning && !isPlan && changes === undefined && !shown;
-        const isDone = isPlan && !!isThere && !shown;
-        if (shown || isQuestion || isDone) {
-          const found = isDone ? ALL_THERE : "Look at the map.";
-          const answer = isQuestion ? text : [said, found].filter(Boolean).join("\n\n");
-          this.update(() => ({ text: answer }));
-          if (reason === "length") this.problem = "The AI stopped before it was done.";
-          return [...this.messages, asked, { role: "assistant", content: answer }];
-        }
-        if (isLast && !isTurning) throw new NotAnswered(NOT_READ);
-        // The answer can take a minute, and somebody may have joined the story meanwhile.
-        const mayGoOn = await desk.mayContinue(service);
-        signal.throwIfAborted();
-        if (!mayGoOn || desk.unsure) throw refused();
-        if (isTurning) {
-          isPlan = true;
-          messages = planning();
-          continue;
-        }
-        isLast = true;
-        const again = isPlan ? "Write the whole plan again, and nothing else." : "Write all changes again, between MAP and END.";
-        messages.push({ role: "assistant", content: text }, { role: "user", content: `None of it could be done. ${problems.join(" ")} ${again}` });
-      }
+      const { found, isCut } = await this.drawWith({
+        words,
+        whole: words === DRAW_PLACE,
+        told: map,
+        propose: (changes) => desk.proposeOnMap(changes),
+        goOn: async () => {
+          const mayGoOn = await desk.mayContinue(service);
+          signal.throwIfAborted();
+          if (!mayGoOn || desk.unsure) throw refused();
+        },
+        choice,
+        signal,
+      });
+      this.update(() => ({ text: found }));
+      if (isCut) this.problem = "The AI stopped before it was done.";
+      return [...this.messages, asked, { role: "assistant", content: found }];
     });
+  }
+
+  /** Asks the AI for a map, or for changes of one, until something could be drawn. */
+  private async drawWith({ words, whole, told: map, propose, goOn, choice, signal }: Drawing): Promise<{ found: string; isCut: boolean }> {
+    const reply = Math.min(MOST_REPLY, Math.floor(contextOf(choice) / 4));
+    const planning = (): ChatMessage[] => [
+      { role: "system", content: planInstructions() },
+      { role: "user", content: planRequest(map.places, words, map.scene) },
+    ];
+    let isPlan = whole || drawsWhole(words);
+    let messages: ChatMessage[] = isPlan
+      ? planning()
+      : [
+          { role: "system", content: mapInstructions() },
+          { role: "user", content: mapRequest(map.map, words, map.scene) },
+        ];
+    for (let isLast = false; ; ) {
+      const one = await this.oneReply(choice, { messages, params: { max_tokens: reply }, background: "form", context: choice.context_tokens }, signal, true);
+      const { text, reason } = one;
+      // Half of the changes would leave a map that nobody asked for.
+      if (one.broke) throw one.broke.why;
+      if (!text.trim()) throw new NotAnswered(one.thought && reason === "length" ? ONLY_THOUGHT : NO_WORDS);
+      const isTurning = !isPlan && wantsPlan(text);
+      const { said, changes } = readChanges(text);
+      const { shown, problems, isThere }: Proposed = isTurning ? { shown: 0, problems: [] } : propose(changes ?? text);
+      const isQuestion = !isTurning && !isPlan && changes === undefined && !shown;
+      const isDone = isPlan && !!isThere && !shown;
+      if (shown || isQuestion || isDone) {
+        const found = isDone ? ALL_THERE : "Look at the map.";
+        const answer = isQuestion ? text : [said, found].filter(Boolean).join("\n\n");
+        return { found: answer, isCut: reason === "length" };
+      }
+      if (isLast && !isTurning) throw new NotAnswered(NOT_READ);
+      // The answer can take a minute, and somebody may have joined the story meanwhile.
+      await goOn();
+      if (isTurning) {
+        isPlan = true;
+        messages = planning();
+        continue;
+      }
+      isLast = true;
+      const again = isPlan ? "Write the whole plan again, and nothing else." : "Write all changes again, between MAP and END.";
+      messages.push({ role: "assistant", content: text }, { role: "user", content: `None of it could be done. ${problems.join(" ")} ${again}` });
+    }
   }
 
   /** Asks. Gives the text back if its AI cannot work for now, so that another one can be
@@ -763,6 +1015,7 @@ export class Talk {
     this.running = choice;
     this.problem = "";
     this.hasRest = false;
+    this.left = undefined;
     this.waiting ??= { since: Date.now(), thinks: false, cards: 0 };
     const offered = this.answers.some((one) => offersToClear(one.text));
     this.add("person", words);
@@ -816,6 +1069,7 @@ export class Talk {
    * with half an exchange, and still has to know what was asked for. What was read stays among
    * the desk's sources either way. */
   private brokenOff(): ChatMessage[] {
+    if (this.isOnButton) return [...this.messages];
     const words = this.said.findLast(({ from }) => from === "person")?.text ?? "";
     const came = this.answers.flatMap(({ text }) => text || []);
     return [...this.messages, { role: "user", content: words }, { role: "assistant", content: [...came, BROKE_OFF].join("\n\n") }];
@@ -868,9 +1122,9 @@ export class Talk {
     let cuts = 0;
     /** It called something that puts a card or buttons there, or hears why not. */
     let tried = false;
-    /** It was told that nothing shows. */
-    let asksAgain = false;
-    const isOfEvents = ({ what }: Gap) => what === "events" || what === "known";
+    /** What it wrote before it was told that nothing shows. */
+    let spoken: string | undefined;
+    const comesLast = ({ what }: Gap) => what === "events" || what === "known" || what === "outfit";
     const isMissing = ({ what }: Gap) => what === "who" || what === "cast";
     /** What it may still be told to finish. Once, but small models draft one of the people of a
      * scene and stop, ask back who they are, or say that all is done. */
@@ -881,7 +1135,7 @@ export class Talk {
       const open = gaps.filter((one) => (told.get(one.key) ?? 0) < (isMissing(one) || isBare(one) || one.what === "events" ? 2 : 1));
       // First the people. Together with them, a small model does only one of the two, and one
       // that does not even write them is asked no more.
-      const people = open.filter((one) => !isOfEvents(one));
+      const people = open.filter((one) => !comesLast(one));
       return people.length || gaps.some(isMissing) ? people : open;
     };
     /** Steps that brought nothing new. */
@@ -962,14 +1216,16 @@ export class Talk {
         signal.throwIfAborted();
         // Others only say that they draft something, and the person looks for a card in vain.
         if (!this.plain && !isCut && !tried && this.wantsDraft(text, desk)) {
-          if (asksAgain) this.problem = NO_CARD;
+          if (spoken !== undefined) this.problem = NO_CARD;
           else {
-            asksAgain = true;
+            spoken = text.trim();
             this.update((one) => ({ text: one.text.replace(text.trim(), () => "").trim() }));
             now.push({ role: "assistant", content: text }, { role: "user", content: NOT_SHOWN });
             continue;
           }
         }
+        // It may only have spoken of cards, and what it wrote then was the answer.
+        if (spoken && !tried && !this.problem) this.update((one) => ({ text: `${spoken}\n\n${one.text}`.trim() }));
         this.update((one) => (this.answers.some(({ drafts }) => drafts.length) ? { text: withoutCodes(one.text) } : {}));
         if (reason === "length") this.problem = "The AI stopped before it was done.";
         return [...now, { role: "assistant", content: text }];
@@ -1002,7 +1258,7 @@ export class Talk {
         const gaps = toFinish();
         if (!gaps.length) return text.trim() ? now : [...now, { role: "assistant", content: ON_SCREEN }];
         // The tools say nothing of those, so they are asked about at once.
-        if (gaps.every(isOfEvents)) {
+        if (gaps.every(comesLast)) {
           for (const { key } of gaps) told.set(key, (told.get(key) ?? 0) + 1);
           now.push({ role: "assistant", content: ON_SCREEN }, { role: "user", content: finishWith(gaps, false, desk.asked, "") });
           continue;
@@ -1022,7 +1278,7 @@ export class Talk {
     const words = this.said.findLast(({ from }) => from === "person")?.text ?? "";
     // It may ask something first.
     if (text.trim().endsWith("?")) return false;
-    return desk.awaitsDraft || (!words.includes("?") && !desk.mayClear && saysDraft(text));
+    return desk.awaitsDraft || (!wantsTelling(words) && !words.includes("?") && !desk.mayClear && saysDraft(text));
   }
 
   /** The last two answers were questions, and nothing is drafted. */
@@ -1183,7 +1439,7 @@ export class Talk {
   }
 
   /** Puts something new under all that is there. */
-  private show<P extends "found" | "published" | "drafts" | "clearings" | "links">(part: P, more: readonly Said[P][number][]): void {
+  private show<P extends "found" | "published" | "drafts" | "clearings" | "maps" | "links">(part: P, more: readonly Said[P][number][]): void {
     if (!more.length) return;
     this.waitAnew();
     this.goBelow(part);
@@ -1225,12 +1481,26 @@ function finishWith(gaps: readonly Gap[], isAgain: boolean, asked: string, writt
   const [events, known] = [gaps.filter(({ what }) => what === "events"), gaps.filter(({ what }) => what === "known")];
   const happens = events.length && `Draft ${events.map(({ name, title }) => `“${title}”, ref ${name},`).join(" and ")} again with only two sections, titled ${EVENT_TITLES}. ${HAPPENS} The text of each tells it in two or three sentences, with the thing itself in them and never only “something” or “a secret”.`;
   const stranger = known.length && `Only the narrator reads the events, and they bring in ${known.map(({ title }) => title).join(", ")}. If somebody in the scene knows them, draft that person's Profile again, whole, with that in it. If nobody does, draft nothing for it.`;
+  const bare = gaps.filter(({ what }) => what === "outfit");
+  const outfit = bare.length && `An outfit was asked for, and nobody has one under outfits yet. Whom it was meant for: ${bare.map(({ name, title }) => `${title}, ref ${name}`).join("; ")}. Draft only outfits with the ref of whoever fits.`;
   const how = isAgain && (people.length || scenes.length) ? ' Call the draft tool with kind "character" for the first of them now, and then for the next.' : "";
-  return `[The person asked: “${inBrackets([...asked].slice(0, MOST_ASKED).join(""))}”${written && `\n${written}`}\n${[who, name, cast, more, happens, stranger, age].filter(Boolean).join(" ")} Make up the rest and ask nothing.${how}]`;
+  return `[The person asked: “${inBrackets([...asked].slice(0, MOST_ASKED).join(""))}”${written && `\n${written}`}\n${[who, name, cast, more, happens, stranger, outfit, age].filter(Boolean).join(" ")} Make up the rest and ask nothing.${how}]`;
 }
 
 const sizeOfTools = ({ tools }: Pick<Chat, "tools">): number =>
   tools?.length ? sizeOf([{ role: "system", content: JSON.stringify(tools) }]) : 0;
+
+interface Drawing {
+  words: string;
+  /** The whole place at once, and not changes of what is there. */
+  whole: boolean;
+  told: { map: string; places: string; scene: string };
+  propose: (changes: string) => Proposed;
+  /** Looks again whether the AI may be asked once more. Throws if not. */
+  goOn: () => Promise<void>;
+  choice: Choice;
+  signal: AbortSignal;
+}
 
 interface Reply {
   text: string;

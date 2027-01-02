@@ -14,7 +14,7 @@ export interface NewRecord {
 
 /** The records of a copied item, to be saved in one go. What others point to
     comes first, because records are sent in this order. What comes along with a scene
-    or a map belongs to it, and one's templates stay as they are. */
+    or a map belongs to it, and one's templates stay as they are. A copy counts as made now. */
 export function recordsOf({ subject, books, kinds }: Copied): NewRecord[] {
   const for_story = subject === "map" || (subject !== "lorebook" && "scene" in subject);
   const record =
@@ -29,9 +29,10 @@ export function recordsOf({ subject, books, kinds }: Copied): NewRecord[] {
     ]),
   ];
   if (subject === "lorebook" || subject === "map") return records;
-  if ("character" in subject) return [...records, record("character")(subject.character)];
+  const made = Date.now();
+  if ("character" in subject) return [...records, record("character")({ ...subject.character, made })];
   const [scene, cast] = subject.scene;
-  return [...records, ...cast.map((one) => record("character")({ ...one, for_story })), record("scene")(scene)];
+  return [...records, ...cast.map((one) => record("character")({ ...one, for_story, made })), record("scene")({ ...scene, made })];
 }
 
 /** What opens of these. The rest is damaged, or a newer version of the app wrote it. */

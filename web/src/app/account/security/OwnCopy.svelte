@@ -2,6 +2,7 @@
   import { onDestroy, untrack } from "svelte";
   import Button from "../../../ui/Button.svelte";
   import Notice from "../../../ui/Notice.svelte";
+  import { address } from "../../shell/address";
   import { makeCopy, type Missing } from "../../backup/save";
   import type { Data } from "../../data";
   import type { OpenVault } from "../../vault";
@@ -101,6 +102,12 @@
         {amount(made.missing.locked, 0)} from before you started fresh. Use "Open what is locked" on this
         page, and then save a new copy.
       </Notice>
+    {/if}
+    {#if made.missing.trash > 0}
+      <p>
+        {made.missing.trash === 1 ? "One thing in the trash can is" : `${made.missing.trash.toLocaleString()} things in the trash can are`}
+        not in it. <a href={address.trash}>Bring back</a> what you want to have in a copy.
+      </p>
     {/if}
     {#if made.missing.damaged + made.missing.pictures > 0}
       <Notice look="warning" title="Not everything is in it">

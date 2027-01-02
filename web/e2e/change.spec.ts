@@ -92,7 +92,7 @@ test("whom you play is made, changed and deleted", async ({ page }) => {
   await expect(button(page, "Save as a file")).toHaveCount(0);
   await button(page, "Delete").click();
   await expect(dialog(page)).toContainText("One story uses it, and keeps a copy of its own.");
-  await button(page, "Delete for good").click();
+  await button(page, "Delete it").click();
   await expect(page.getByText("Nobody yet.")).toBeVisible();
 
   await button(page, "Somebody new").click();
@@ -121,7 +121,7 @@ test("an entry of lore is opened from the collection and deleted", async ({ page
   await book.fill(name);
   await expect(page.getByText("Changes to the lorebook itself are not saved")).toHaveCount(0);
   await button(page, "Delete this entry").click();
-  await button(page, "Delete for good").click();
+  await button(page, "Delete it").click();
   await expect(dialog(page)).toHaveCount(0);
   await expect(page.getByRole("textbox", { name: "Name of the lorebook" })).toBeVisible();
   await page.getByRole("searchbox").fill("room 1000");
@@ -136,7 +136,7 @@ test("a scene is looked at and deleted, and its people stay", async ({ page }) =
   await scenes.first().click();
   await expect(dialog(page).getByRole("list", { name: "Who is in it" })).toContainText("Marta Quill");
   await button(page, "Delete").click();
-  await button(page, "Delete for good").click();
+  await button(page, "Delete it").click();
   await expect(scenes).toHaveCount(0);
   await show(page, "Characters");
   await page.getByRole("searchbox").fill("marta");
@@ -204,10 +204,16 @@ test("what somebody wears when a story begins, and their outfits, are kept", asy
   await name.fill("Green dress");
   await name.press("Tab");
   await saved(page);
-  await starts.getByRole("textbox", { name: "Add a line" }).fill("feeling");
+  // The usual lines wait there to be filled in, and one that is typed anew takes its place.
+  await expect(starts.getByText("Nothing yet")).toHaveCount(4);
+  await starts.getByRole("button", { name: /^Feeling/ }).click();
+  await starts.getByRole("combobox", { name: "Feeling" }).fill("Homesick");
+  await starts.getByRole("combobox", { name: "Feeling" }).press("Tab");
+  await starts.getByRole("textbox", { name: "Add a line" }).fill("carries");
   await starts.getByRole("textbox", { name: "Add a line" }).press("Enter");
-  await starts.getByRole("combobox", { name: "feeling" }).fill("Homesick");
-  await starts.getByRole("combobox", { name: "feeling" }).press("Tab");
+  await starts.getByRole("textbox", { name: "carries" }).fill("A lamp");
+  await starts.getByRole("textbox", { name: "carries" }).press("Tab");
+  await expect(starts.getByText("Nothing yet")).toHaveCount(2);
   await starts.getByRole("button", { name: "Outfits" }).click();
   await starts.getByRole("textbox", { name: /^Save what/ }).fill("Working day");
   await starts.getByRole("button", { name: "Save", exact: true }).click();
@@ -217,6 +223,8 @@ test("what somebody wears when a story begins, and their outfits, are kept", asy
   await page.reload();
   await expect(starts).toContainText("Green dress");
   await expect(starts).toContainText("Homesick");
+  await expect(starts).toContainText("A lamp");
+  await expect(starts.getByText("Nothing yet")).toHaveCount(2);
   await expect(page.getByText("Working day")).toBeVisible();
   await expect(page.getByText("Green dress").first()).toBeVisible();
 

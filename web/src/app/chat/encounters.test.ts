@@ -151,6 +151,7 @@ test("one is written, taken out and brought back on the page", async () => {
     expect(box.value).toBe("");
     expect(target.textContent).toContain(WISH);
     expect(target.textContent).toContain("Comes by itself, some time");
+    expect(target.textContent).toContain("It waits now");
 
     const [first] = wishes(inn);
     expect(isOnlyHere(inn.story, first!)).toBe(true);
@@ -158,6 +159,7 @@ test("one is written, taken out and brought back on the page", async () => {
     await press("Take it out");
     await isThere(false);
     await settle();
+    expect(target.textContent).not.toContain("It waits now");
     await press("Undo");
     await isThere(true);
     expect(wishes(inn)[0]!.plan).toEqual(first!.plan);
@@ -366,6 +368,37 @@ test("how an event ended does not stand in for the secret that came out with it"
   await rememberEvents(playing, told.id, changes);
   await rememberSecrets(playing, told.id);
   expect(rememberedOf(inn, event.id).map(({ wording }) => wording.text).sort()).toEqual([SECRET, "The hall cheered for him."]);
+});
+
+test("a secret that is over does not offer to begin again", async () => {
+  const inn = await playInn();
+  await wishFor(inn.story, SECRET, "soon", inn.who.Osric.character);
+  const id = wishes(inn)[0]!.id;
+  const target = document.createElement("div");
+  const page = mount(Events, { target, props: { playing: inn.playing } });
+  const offers = () => {
+    flushSync();
+    [...target.querySelectorAll("button")].find((one) => one.textContent?.includes(SECRET) && one.getAttribute("aria-expanded") !== "true")?.click();
+    flushSync();
+    return target.textContent?.includes("Begin now");
+  };
+  try {
+    expect(offers()).toBe(true);
+    expect(await begin(inn, id)).toBe(true);
+    const end = () => addEvents(inn.playing, inn.story.branch.at(-1)!, [{ event: id, change: { ended: { outcome: null } } }]);
+    // Nobody has told it yet.
+    await add(inn, { character: inn.who.Marta.character }, "Hm.");
+    await end();
+    expect(offers()).toBe(true);
+    await add(inn, { character: inn.who.Marta.character }, "Hm.");
+    expect(await begin(inn, id)).toBe(true);
+    await add(inn, "narrator");
+    await end();
+    expect(offers()).toBe(false);
+    expect(target.textContent).toContain("Over");
+  } finally {
+    await unmount(page);
+  }
 });
 
 test("a secret that is known since its event began is not remembered twice", async () => {

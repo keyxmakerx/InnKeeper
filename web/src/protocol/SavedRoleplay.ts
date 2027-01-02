@@ -166,6 +166,12 @@ traits: boolean | null,
  */
 moods: boolean | null, 
 /**
+ * Of whom the user does not want to be asked again what they wear. The assistant
+ * offers to note that while the Ledger says nothing of it. No AI is told, and it is
+ * never shared.
+ */
+clothes_left?: Array<string>, 
+/**
  * The colours of the page, set by hand. None takes them from the story's picture.
  * Only for whoever plays, and never shared.
  */

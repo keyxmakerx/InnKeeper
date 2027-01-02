@@ -207,7 +207,7 @@ pub(super) struct Line<'a> {
     pub floor: Uuid,
 }
 
-impl Desk {
+impl Desk<'_> {
     /// The cells that a step is about. It can only name what is seen.
     pub(super) fn cells(&self, area: &MapArea, floor: Uuid) -> Result<Cells, MapRefusal> {
         self.floor(floor)?;
@@ -275,7 +275,12 @@ impl Desk {
     }
 
     /// What something stands on.
-    fn covered(&self, map: &StoryMap, item: &MapItem, floor: Uuid) -> Result<Cells, MapRefusal> {
+    pub(super) fn covered(
+        &self,
+        map: &StoryMap,
+        item: &MapItem,
+        floor: Uuid,
+    ) -> Result<Cells, MapRefusal> {
         let (area, on) = self.area(map, item)?;
         if map.floor(on) != map.floor(floor) {
             return Err(MapRefusal::Impossible);

@@ -16,9 +16,9 @@ test("events that are spoilers have no name on the page until the person looks",
   const surprises = new Surprises(() => lore);
   const names = () => lore.map((one) => surprises.nameOf(one));
   expect(surprises.count).toBe(1);
-  expect(names()).toEqual(["Cellar", "The fair", "A surprise (2)"]);
+  expect(names()).toEqual(["Cellar", "The fair", "A surprise (1)"]);
   const row: PieceLine = { ...rowOf(bell, [], "blob:x"), on: true };
-  expect(surprises.row(row)).toMatchObject({ id: bell.id, name: "A surprise (2)", on: true });
+  expect(surprises.row(row)).toMatchObject({ id: bell.id, name: "A surprise (1)", on: true });
   expect(JSON.stringify(surprises.row(row))).not.toMatch(/bell|blob/);
   expect([cellar, fair, bell].map(({ id }) => surprises.covers(id))).toEqual([false, false, true]);
 

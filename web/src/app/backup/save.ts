@@ -17,6 +17,8 @@ export interface Missing {
   locked: number;
   damaged: number;
   pictures: number;
+  /** Things in the trash can, without what is in them. */
+  trash: number;
 }
 
 /**
@@ -33,7 +35,8 @@ export async function makeCopy(
   const writer = await CopyWriter.begin(vault.id, copies);
   const there = new Set<string>();
   const tell = () => onprogress({ records: writer.records, pictures: writer.pictures });
-  const missing: Missing = { locked: 0, damaged: 0, pictures: 0 };
+  const missing: Missing = { locked: 0, damaged: 0, pictures: 0, trash: 0 };
+  missing.trash = new Set((await data.lying()).flatMap(({ trash }) => trash.things.map(({ id }) => id))).size;
   // A conversation with the assistant stays out, or one that was deleted would come back.
   const talks = new Set((await readKept(data)).map(({ id }) => id));
   for await (const { records: all, locked, damaged } of data.forCopy()) {

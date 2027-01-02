@@ -36,12 +36,15 @@
   import { again, freshName, type Making, toStore } from "./own/making";
   import Own from "./own/Own.svelte";
   import PaintWhere from "./PaintWhere.svelte";
-  import { type MapOthers, MapPage } from "./page.svelte";
+  import { type MapOthers, MapPage, sceneMap } from "./page.svelte";
+  import { SceneAsStory } from "./scene.svelte";
   import Things from "./Things.svelte";
   import UsualPlace from "./UsualPlace.svelte";
 
   type Props = Omit<Inside, "account"> & {
     story: string;
+    /** `story` is the id of a scene. Its map has nobody on it. */
+    isScene?: boolean | undefined;
     /** Whoever came from the story's page goes back there. */
     from?: "write" | undefined;
     /** While several people play it. */
@@ -53,11 +56,11 @@
     /** The one of its maps to begin with. */
     map?: string | undefined;
   };
-  let { data, story: id, map, from, others, back = address.play(id), ongo }: Props = $props();
+  let { data, story: id, isScene = false, map, from, others, back = address.play(id), ongo }: Props = $props();
 
   // The shell makes a new screen for another story.
   // svelte-ignore state_referenced_locally
-  const page = new MapPage(data, id, undefined, () => others);
+  const page = isScene ? sceneMap(data, new SceneAsStory(data, id)) : new MapPage(data, id, undefined, () => others);
   // svelte-ignore state_referenced_locally
   const pictures = new Pictures(data);
   // svelte-ignore state_referenced_locally
@@ -207,6 +210,17 @@
     page.problem = undefined;
   });
 
+  // What somebody may want after what they just did.
+  $effect(() => {
+    const { offer } = page;
+    if (!offer) return;
+    toast(offer.text, () => {
+      offer.take();
+      if (!page.problem) toast("It is done.", () => page.undo());
+    }, offer.label);
+    page.offer = undefined;
+  });
+
   // What is known about each place
 
   const been = $derived(new Map(maps.knowing.places.map((one) => [one.place, one.been])));
@@ -225,9 +239,9 @@
         loose: !piece,
         ...(text ? { text } : {}),
         ...(src ? { src } : {}),
-        ...(been.get(place) ? { been: page.lastAt(place) ?? "" } : {}),
+        ...(isScene || been.get(place) ? { been: page.lastAt(place) ?? "" } : {}),
         ...(holds.length ? { holds } : {}),
-        ...(page.mapIn(place)
+        ...(drafting.mapIn(place)
           ? { map: { inside: inside.get(place) ?? 0 }, building: "house" as const }
           : {}),
       };
@@ -269,17 +283,24 @@
     const made: Place = `piece:${piece}`;
     if (maps.changing) page.picked = { place: made };
     else open = made;
-    toast(`${place.name} is a place of this story now`);
+    toast(`${place.name} is a place of this ${what} now`);
   }
+
+  const listed = (names: readonly string[]) => new Intl.ListFormat("en").format(names);
 
   /** The map that this one lies in. */
   const outer = $derived(page.trail.at(-2));
   const subtitle = $derived.by(() => {
+    if (isScene) return page.showHidden ? "With hidden places" : "Stories from this scene begin with it";
     const known = page.showHidden
       ? "With hidden places"
       : `As ${story.persona?.name || "your character"} knows it`;
     return maps.settings?.everyone && others ? `${known}. All of you see where everyone is` : known;
   });
+  const what = $derived(isScene ? "scene" : "story");
+  /** Where the text of a place is changed. */
+  const writeAt = (place: string) => (isScene ? address.change(id) : address.write(id, place.slice("piece:".length)));
+  const way = $derived(isScene ? address.change(id) : from ? address.write(id) : back);
   /** The largest map has the story's name, unless it was given one, and that stands above it. */
   const title = $derived(outer || ground.name || ground.somewhere ? page.nameOfMap(ground) : "Map");
 
@@ -383,8 +404,26 @@
         page.joining = place;
       },
     };
-    return [call, look, join, off];
+    const inner = page.mapIn(place);
+    const isTown = inner?.shapes.some(({ ground }) => ground === "building");
+    const rooms: Action = { icon: "door", label: isTown ? "Its map" : "Rooms", onpick: () => enter(place) };
+    return [call, rooms, look, join, off];
   }
+  /** Whether something else is decided first: what Keeper would change is not kept yet. */
+  let entering = $state.raw<Place>();
+  function enter(place: Place) {
+    if (drafting.draft) return void (entering = place);
+    open = undefined;
+    doing = "add";
+    page.makeMap(place);
+  }
+  function keepAndEnter() {
+    const place = entering;
+    entering = undefined;
+    drafting.keep();
+    if (place && !page.problem && ground.spots.some((one) => one.place === place)) enter(place);
+  }
+
   const nameOf = (id: string) => {
     const item = itemOf(ground, id);
     return item && "place" in item ? page.nameOf(item.place) : "What is picked";
@@ -461,30 +500,33 @@
 {:else if story.state !== "open" || !maps.settings}
   <div class="closed">
     {#if story.state === "newer"}
-      <Notice look="warning" title="This story needs a newer page">
+      <Notice look="warning" title="This {what} needs a newer page">
         It was changed with a newer version of InnKeeper. Reload the page to open it.
       </Notice>
     {:else if story.state === "gone"}
-      <Notice title="This story is gone">It was deleted, perhaps on another device.</Notice>
+      <Notice title="This {what} is gone">It was deleted, perhaps on another device.</Notice>
     {:else}
-      <Notice look="problem" title="This story cannot be opened">
+      <Notice look="problem" title="This {what} cannot be opened">
         Reload the page to try again. If it was made on another device, it may not have arrived yet.
       </Notice>
     {/if}
-    <div><Button look="main" href={address.start}>Your stories</Button></div>
+    <div>
+      <Button look="main" href={isScene ? address.collection : address.start}>{isScene ? "Yours" : "Your stories"}</Button>
+    </div>
   </div>
 {:else}
   <div class="page">
     <header>
       <div class="way">
-        {#if maps.changing}<WayBack label={title} onclick={finish} />
+        {#if drafting.outer}<WayBack label={drafting.outer.name} onclick={() => visit(drafting.outer!.id)} />
+        {:else if maps.changing}<WayBack label={title} onclick={finish} />
         {:else if outer}<WayBack label={outer.name} onclick={() => visit(outer.id)} />
-        {:else}<WayBack label={story.saved?.name || "The story"} href={from ? address.write(id) : back} />{/if}
+        {:else}<WayBack label={story.saved?.name || `The ${what}`} href={way} />{/if}
       </div>
-      <h1>{maps.changing ? (doing === "add" ? "Add" : "Draw") : title}</h1>
+      <h1>{drafting.draft && ground.inside ? drafting.nameOf(ground.inside) : maps.changing ? (doing === "add" ? "Add" : "Draw") : title}</h1>
       {#if maps.changing}
         <p>
-          {#if drafting.draft}This is what Keeper would change.
+          {#if drafting.draft}This is what Keeper would change{drafting.others.length ? `, also inside ${listed(drafting.others)}. Tap a place to look inside` : ""}.
           {:else}You are changing this map. {maps.failed ? "It is not saved yet." : "It saves by itself."}{/if}
         </p>
       {:else if maps.settings.on && page.here}
@@ -545,10 +587,12 @@
         <Empty
           icon="place"
           title="No place is known yet."
-          line="The map draws itself as the story goes from place to place.{others?.guest ? '' : ' You can also begin it yourself.'}"
+          line={isScene
+            ? "Stories from this scene begin with the map that you make here."
+            : `The map draws itself as the story goes from place to place.${others?.guest ? "" : " You can also begin it yourself."}`}
         >
           {#if maps.canChange}<Button look="main" icon="edit" onclick={() => begin("add")}>Begin the map</Button>{/if}
-          {#if !others?.guest}<Button href={address.write(id)}>Add a place to the story</Button>{/if}
+          {#if !others?.guest}<Button href={isScene ? way : address.write(id)}>Add a place to the {what}</Button>{/if}
         </Empty>
         <p class="knows">{subtitle}</p>
       </div>
@@ -560,6 +604,7 @@
             {...drawing}
             {places}
             {people}
+            unplayed={isScene}
             own={maps.atlas.own}
             pictures={page.addresses}
             list={view === "list"}
@@ -569,32 +614,24 @@
             bind:open
             bind:floor={() => drafting.floor, (floor) => (drafting.floor = floor)}
             bind:picked={() => page.picked, pick}
-            onmove={(item, to) => page.move(item, to)}
+            onmove={(item, to, isPast) => page.move(item, to, isPast)}
             onsize={(shape, wide, high) => page.stretch(shape, wide, high)}
             onpaint={(points, width, stroke) => page.paint(points, width, brush, stroke)}
             ondrop={(key) => maps.drop(key)}
             onfloor={(where) => page.addFloor(where)}
-            onopen={(place) => visit(page.mapIn(place.id as Place)?.map ?? ground.map)}
-            onmake={maps.canChange
-              ? (place) => {
-                  open = undefined;
-                  doing = "add";
-                  page.makeMap(place.id as Place);
-                }
-              : undefined}
-            onkeep={maps.canChange ? makePiece : undefined}
+            onopen={(place) => visit(drafting.mapIn(place.id as Place)?.map ?? ground.map)}
+            onmake={maps.canChange ? (place) => enter(place.id as Place) : undefined}
+            onkeep={maps.canChange && !drafting.draft ? makePiece : undefined}
             {homes}
-            onhome={maps.canChange && !maps.changing ? (person) => (settling = person) : undefined}
-            ongo={maps.changing || (others?.guest && !ongo)
+            onhome={maps.canChange && !maps.changing && !isScene ? (person) => (settling = person) : undefined}
+            ongo={isScene || maps.changing || (others?.guest && !ongo)
               ? undefined
               : ({ name, id: place }) => {
                   if (ongo) return ongo(name, place);
                   journey.begin(id, name);
                   location.hash = address.play(id);
                 }}
-            onwrite={others?.guest
-              ? undefined
-              : (place) => (location.hash = address.write(id, place.id.slice("piece:".length)))}
+            onwrite={others?.guest ? undefined : (place) => (location.hash = writeAt(place.id))}
           >
             {#snippet beside(id)}
               {const offered = $derived(actions(id))}
@@ -665,8 +702,8 @@
           <MapTools
             label="What to do with the map"
             tools={[
-              { icon: "way", label: "Go", on: view === "map", go: () => (view = "map") },
-              { icon: "eye", label: "Who is where", on: view === "list", go: () => (view = "list") },
+              { icon: isScene ? "map" : "way", label: isScene ? "Map" : "Go", on: view === "map", go: () => (view = "map") },
+              { icon: isScene ? "list" : "eye", label: isScene ? "List" : "Who is where", on: view === "list", go: () => (view = "list") },
               ...(maps.canChange
                 ? [
                     { icon: "edit" as const, label: "Draw", go: () => begin("draw") },
@@ -723,7 +760,7 @@
         item={page.picked}
         {theme}
         src={place && pictures.get(page.pictureOf(place))}
-        written={place?.startsWith("piece:") ? address.write(id, place.slice("piece:".length)) : undefined}
+        written={place?.startsWith("piece:") ? writeAt(place) : undefined}
         onkeep={() => place && void makePiece({ id: place, name: page.nameOf(place) })}
         onmake={make}
         onclose={() => (looking = false)}
@@ -733,6 +770,13 @@
   {#if settling}
     <UsualPlace {page} person={settling} onclose={() => (settling = undefined)} />
   {/if}
+  <Dialog title="Keep what Keeper drew first?" bind:open={() => entering !== undefined, () => (entering = undefined)}>
+    <p>Rooms can be added once the map is kept. What is ticked goes on the map, and Undo takes it back.</p>
+    {#snippet actions()}
+      <Button onclick={() => (entering = undefined)}>Stay</Button>
+      <Button look="main" icon="done" onclick={keepAndEnter}>Keep it and go on</Button>
+    {/snippet}
+  </Dialog>
   <Dialog
     title="What is it called?"
     open={naming !== undefined}
@@ -749,7 +793,7 @@
       <TextField
         label="Name"
         maxlength={100}
-        hint={naming?.startsWith("piece:") ? "It is called that in the whole story." : undefined}
+        hint={naming?.startsWith("piece:") ? `It is called that in the whole ${what}.` : undefined}
         bind:value={name}
         onfocus={(event) => event.currentTarget.select()}
       />

@@ -14,6 +14,7 @@ import { newPersona } from "../characters/personas";
 import { isPersonality } from "../characters/traits";
 import { whyNot } from "../characters/story/words";
 import { besideCast } from "../chat/begin";
+import { surpriseName } from "../chat/encounters";
 import { inTurnFor } from "../chat/one-by-one";
 import { Story } from "../chat/story.svelte";
 import type { Data } from "../data";
@@ -36,6 +37,7 @@ import {
   withPeople,
   wordsIn,
 } from "./apply";
+import { BESIDE, type BesidePart, besideParts } from "./beside";
 import type { Decided, KeptDraft } from "./kept";
 import { eventsOf, isPlannedAs, planned, withoutWait } from "./events";
 import type { Voicings } from "./voicing.svelte";
@@ -83,6 +85,8 @@ export interface Wanted {
   sections: readonly { title: string; text: string; reader?: string; theirs?: boolean }[];
   opening?: { title: string; text: string };
   traits?: readonly WantedTrait[];
+  /** Outfits, how they begin, and what else stands beside their texts. */
+  beside?: readonly BesidePart[];
   cast?: readonly { id: string; name: string }[];
 }
 
@@ -331,6 +335,8 @@ export class Drafts {
     private readonly loreStaysOut: (draft: Draft) => Promise<void> = async () => {},
     /** Stories, scenes and people that use a lorebook. */
     private readonly usersOf: (book: string) => Promise<readonly string[]> = async () => [],
+    /** The number of a covered event in its lorebook. */
+    private readonly surpriseNumber: (id: string) => number | undefined = () => undefined,
   ) {}
 
   /** Once all that was pressed until now is saved. */
@@ -366,7 +372,7 @@ export class Drafts {
   }
   /** What the screen calls it. */
   nameOf(thing: Pick<Thing, "id" | "name" | "content">): string {
-    return this.isCovered(thing) ? "A surprise" : thing.name;
+    return this.isCovered(thing) ? surpriseName(this.surpriseNumber(thing.id)) : thing.name;
   }
 
   byRef(ref: string): Draft | undefined {
@@ -556,6 +562,11 @@ export class Drafts {
       }
     }
     for (const one of wanted.traits ?? []) this.fillTrait(draft, now, fields, one, add, problems);
+    if (wanted.beside?.length) {
+      const { parts, problems: unfit } = besideParts(wanted.beside, draft, pieceOf(now), pieceOf(original));
+      problems.push(...unfit);
+      for (const one of parts) add(one);
+    }
     add({ what: "examples", title: "", text: wanted.examples?.trim() ?? "" });
     const there = new Set("cast" in now ? now.cast.map(({ piece }) => piece) : []);
     const joining = (wanted.cast ?? []).filter(({ id }) => !there.has(id));
@@ -662,6 +673,27 @@ export class Drafts {
     const there = draft.fields.find(({ what }) => what === "age");
     if (there) this.set(draft, there.id, ({ state: _, again: __, ...one }) => ({ ...one, text, own: true }));
     else draft.fields = [...draft.fields, { id: crypto.randomUUID(), what: "age", title: "", before: "", text, own: true }];
+  }
+
+  /** A scene that nobody has kept yet and its new people, as they would be saved. Empty once the
+   * scene is saved. Nothing of what is covered is in it. */
+  unsaved(scene: Draft): { id: string; collection: "scene" | "character"; content: Content }[] {
+    if (scene.exists) return [];
+    const whole = (draft: Draft): Content =>
+      draft.fields.reduce((now, one) => {
+        if (one.state || one.voicing || one.what === "moods") return now;
+        try {
+          return keep(now, one);
+        } catch {
+          return now;
+        }
+      }, draft.start);
+    const people = this.peopleOf(scene).flatMap(({ draft }) => (draft && !isThrownAway(draft) ? [draft] : []));
+    const content = withPeople(whole(scene) as Scene, people.map(({ id }) => id));
+    return [
+      { id: scene.id, collection: "scene", content },
+      ...people.filter(({ exists }) => !exists).map((one) => ({ id: one.id, collection: "character" as const, content: whole(one) })),
+    ];
   }
 
   /** How open a new scene is. It is no part of the draft, because no AI has a say in it. */
@@ -1255,7 +1287,7 @@ const known = (one: KeptDraft): KeptDraft[] => {
 };
 const COLLECTIONS: readonly string[] = ["character", "persona", "lore", "lorebook", "scene", "chat", "level"] satisfies ThingKind[];
 
-const WRITTEN: readonly Field["what"][] = ["name", "nicknames", "line", "age", "section", "examples", "opening", "trait"];
+const WRITTEN: readonly Field["what"][] = ["name", "nicknames", "line", "age", "section", "examples", "opening", "trait", ...BESIDE];
 
 /** Puts one part where the last one for the same place stands, unless the person has
  * changed that. False if there is no more room. */
@@ -1297,9 +1329,10 @@ const mark = (content: Content, { marked, borrowed, careful }: Draft): Content =
 function startOf(kind: NewKind): Content {
   if (kind === "persona") return newPersona("", "");
   // Whoever is in it answers as themselves. Without that the narrator writes everybody.
-  if (kind === "scene") return openScene({ id: crypto.randomUUID(), name: "", narrator: besideCast() });
+  if (kind === "scene") return openScene({ id: crypto.randomUUID(), name: "", narrator: besideCast(), made: Date.now() });
   const built_in: BuiltInKind = kind === "character" ? "person" : kind;
-  return newPiece({ built_in }, []) satisfies Piece;
+  const piece: Piece = newPiece({ built_in }, []);
+  return kind === "character" ? { ...piece, made: Date.now() } : piece;
 }
 
 const newBook = (): Book => ({
@@ -1380,9 +1413,15 @@ const LABELS: Record<Field["what"], string> = {
   note: "Author’s note",
   nicknames: "Nicknames",
   memory: "Remembered",
+  outfit: "Outfit",
+  starts: "Begins",
+  says: "How much they say",
+  speaks_up: "Speaks up unasked",
+  importance: "How important",
+  tags: "Tags",
 };
 export const labelOf = ({ what, title }: Pick<Field, "what" | "title">): string =>
-  what === "opening" && title ? `Opening: ${title}` : what === "trait" ? `Trait: ${title}` : title || LABELS[what];
+  what === "opening" && title ? `Opening: ${title}` : what === "trait" || what === "outfit" || what === "starts" ? `${LABELS[what]}: ${title}` : title || LABELS[what];
 
 const REASONS: Record<string, string> = {
   changed: "This has changed since. Look at what stands there now, then decide again.",
@@ -1400,8 +1439,15 @@ const REASONS: Record<string, string> = {
   has_age: "Somebody gave an age in the meantime, and it stays.",
   not_a_number: "The age has to be a number.",
   does_not_fit: "That does not fit here.",
+  not_as_outfit: "Put a comma between the pieces. There is room for 12, each with a name of up to 30 letters and only once, and for 30 outfits.",
+  not_as_starts: "A page has room for 12 lines of up to 120 letters. For clothes put a comma between the pieces: up to 12, each only once, with names of up to 30 letters.",
+  not_as_says: "Say “Few words”, “Usual” or “A lot”.",
+  not_as_speaks_up: "That goes from 0% to 100%.",
+  not_as_importance: "Say “Minor”, “Supporting”, “Standard”, “Important” or “Critical”.",
+  not_as_tags: "There is room for 100 tags, with a comma between them.",
 };
-function wordsFor(error: unknown): string {
+/** Why something was not saved. */
+export function wordsFor(error: unknown): string {
   if (error instanceof NotApplied) return REASONS[error.reason]!;
   if (error instanceof EngineError || error instanceof SavedError) {
     return REASONS[error.message] ?? whyNot(error.message);

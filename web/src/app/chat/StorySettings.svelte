@@ -20,7 +20,7 @@
   import DirectorSettings from "./DirectorSettings.svelte";
   import Events from "./Events.svelte";
   import { hadOthers } from "./groups";
-  import { eventsIn } from "./happens";
+  import { plannedIn } from "./happens";
   import { hasMinors } from "../characters/level";
   import Level, { levels } from "../characters/Level.svelte";
   import InMind, { inMind } from "./InMind.svelte";
@@ -124,7 +124,7 @@
   const seen = $derived(
     inWords(`Replies: ${paces[pace.at]!.name.toLowerCase()}`, ...on("time and place", saved.stamps === "shown"), ...on("own colours", !!saved.colours)),
   );
-  const events = $derived(eventsIn(story).length);
+  const events = $derived(plannedIn(story));
   const readBy = $derived.by(() => {
     const count = saved.readers.length;
     return count === 0 ? "No AI service yet" : count === 1 ? "One AI service" : `${count} AI services`;

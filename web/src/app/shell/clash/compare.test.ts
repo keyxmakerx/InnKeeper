@@ -323,7 +323,7 @@ test("somebody has decided about every field that could say who reads", () => {
 const HARMLESS = [
   "also", "always", "any", "begins_stretch", "books", "by_hand", "covered", "drafted_from_private", "drafted_from_outside", "dropped", "exact_case", "for_story", "group", "known",
   "links", "locked", "lore_fits", "marks", "may_split", "muted", "nicknames", "nudges", "on", "patterns", "people", "plan", "playable", "repeat",
-  "skips_imported", "short_lines", "skip_dull", "traits", "moods",
+  "skips_imported", "short_lines", "skip_dull", "traits", "moods", "clothes_left",
   "stage", "standing", "stop", "tags", "think_first", "voice", "watched", "when_it_fits", "when_linked",
   "whole_words",
   // Of a story's own version: whose picture it shows, and that the whole text is sent.
@@ -333,3 +333,26 @@ const HARMLESS = [
   // Of memory: whether the user's own browser looks by meaning too.
   "by_meaning", "asks_after",
 ];
+
+test("nobody is asked what stays empty, and a story never holds too many of them", () => {
+  const story = (left: string[], name = "Inn") => ({ name, ...(left.length && { clothes_left: left }) });
+  // One took back the only one, and the other added somebody.
+  expect(compare(story(["a"]), story([], "Mill"), story(["a", "b"]))).toMatchObject({ joined: story(["b"], "Mill"), clashes: [] });
+  expect(compare(story(["a"]), story([], "Mill"), story([]) ).joined).toEqual(story([], "Mill"));
+  expect(compare(undefined, story(["a"]), story([]))).toMatchObject({ joined: story(["a"]), clashes: [] });
+  const many = (of: string) => Array.from({ length: 60 }, (_, at) => `${of}${at}`);
+  const { joined, clashes } = compare(story([]), story(many("a")), story(many("b")));
+  expect(clashes).toEqual([]);
+  expect((joined as { clothes_left: string[] }).clothes_left).toHaveLength(100);
+  const piece = (...left_empty: string[]) => ({ name: "Tim", ...(left_empty.length && { left_empty }) });
+  expect(compare(piece("age"), piece(), piece("age", "profile"))).toMatchObject({ joined: piece("profile"), clashes: [] });
+});
+
+test("nobody is asked which of two devices made somebody first", () => {
+  // Both took over the same persona, each with its own clock.
+  const wren = { id: "1", name: "Wren", made: 5 };
+  expect(compare(undefined, wren, { ...wren, made: 9 })).toMatchObject({ joined: wren, clashes: [] });
+  // A thing on a map says with the same word how it was made, and that is asked.
+  const [here, there] = ["a", "b"].map((picture) => ({ id: "1", name: "Barrel", made: { picture } }));
+  expect(compare(undefined, here, there).clashes).toHaveLength(1);
+});

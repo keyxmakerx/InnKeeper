@@ -202,7 +202,7 @@ export const tellMap = (
   answer(() => core.tellMap(json(story), seed, json(maps), pair(knowing), json(map), json(names)));
 
 /** How many new things the lines of one draft can hold. */
-const NEW = 240;
+const NEW = 800;
 
 /**
  * Turns the lines of an AI into steps for `changeMaps`. What a line's problem

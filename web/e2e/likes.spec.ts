@@ -142,7 +142,7 @@ test("before a persona is deleted it says what becomes of their limits and wishe
   const asked = page.getByRole("dialog");
   await persona.click();
   await button(page, "Delete").click();
-  await expect(asked).toContainText("One story uses it, and keeps a copy of its own. This cannot");
+  await expect(asked).toContainText("One story uses it, and keeps a copy of its own.");
   await button(page, "Back").click();
   await page.getByRole("link", { name: "Change" }).click();
   await page.getByRole("link", { name: "Open the page" }).click();
@@ -160,6 +160,6 @@ test("before a persona is deleted it says what becomes of their limits and wishe
   await persona.click();
   await button(page, "Delete").click();
   await expect(asked).toContainText(
-    "keeps a copy of its own. Its limits stay in that story, and its secret wishes are deleted.",
+    "keeps a copy of its own. Its limits stay in that story, and its secret wishes go with it.",
   );
 });

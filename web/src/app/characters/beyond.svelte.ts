@@ -11,12 +11,14 @@ export class Beyond {
   private readonly covered = new SvelteMap<string, boolean>();
   private readonly here: ReadonlySet<string>;
 
-  constructor(data: Pick<Data, "get" | "subscribe">, pieces: () => readonly Piece[]) {
+  constructor(data: Pick<Data, "get" | "getLying" | "subscribe">, pieces: () => readonly Piece[]) {
     this.here = $derived.by(() => new Set(pieces().map(({ id }) => id)));
     const asked = new Set<string>();
+    /** What lies in the trash can may come back, so it is still a surprise. */
+    const find = async (id: string) => (await data.get(id)) ?? data.getLying(id);
     const ask = (id: string) =>
-      data.get(id).then(
-        // Whoever was deleted is only a name by now.
+      find(id).then(
+        // Whoever was deleted for good is only a name by now.
         (item) => this.covered.set(id, !!item && (item.state !== "open" || (item.collection === "lore" && isSurprise(item.content as Piece)))),
         () => asked.delete(id),
       );

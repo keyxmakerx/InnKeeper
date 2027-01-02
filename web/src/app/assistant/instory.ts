@@ -12,6 +12,7 @@ import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import { ownOf, isCovered } from "../chat/groups";
 import { calledIn, storyOf } from "../chat/scene";
 import { isOn } from "../chat/talk-starts";
+import { isThere } from "../chat/ledger.svelte";
 import type { Here, Sources } from "../chat/sources";
 import { uncovered } from "../chat/uncovered.svelte";
 import type { Data } from "../data";
@@ -154,6 +155,23 @@ export class InStory {
     }).filter(Boolean);
   }
 
+  /** Those at the newest message of whom nothing was ever noted that they wear, while
+   * somebody else wears something. Only what the person sees counts, so that what is hidden
+   * changes nothing here. What was taken off, removed or locked is known. */
+  unclothed(): string[] {
+    const { ledger, clothes_left = [] } = this.here.roleplay;
+    const pages = this.pages();
+    if (!pages?.some(({ page }) => page.lines.some(({ line }) => isClothes(line)))) return [];
+    const { eyes } = this;
+    const open = new Set(this.branch.filter((one) => !this.covered(one)).map(({ id }) => id));
+    const told = this.told.filter(({ id }) => open.has(id));
+    const seen = [...ledger.starts, ...told.flatMap((one) => one.ledger.changes)].filter(({ secret, whose }) => !secret || eyes === undefined || eyes === whose);
+    const known = new Set([...ledger.kept, ...seen].flatMap(({ line, whose }) => (isClothes(line) ? [whose] : [])));
+    return pages.flatMap(({ id, page }) =>
+      known.has(id) || clothes_left.includes(id) || page.lines.some(({ line }) => isClothes(line)) || !isThere(told, id) ? [] : [id],
+    );
+  }
+
   /** The Ledger's page of each person. */
   pages(): { id: string; name: string; page: LedgerPage }[] | undefined {
     const { roleplay } = this.here;
@@ -168,6 +186,8 @@ export class InStory {
     }
   }
 }
+
+export const isClothes = (line: LedgerLine): boolean => line === "clothing" || (typeof line === "object" && "piece" in line);
 
 /** As an AI reads it, and as it says which line it means. */
 export const lineName = (line: LedgerLine): string =>

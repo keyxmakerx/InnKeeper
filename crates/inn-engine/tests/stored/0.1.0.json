@@ -234,6 +234,16 @@
    "drafted_from_private": true,
    "drafted_from_outside": true,
    "for_story": true,
+   "left_empty": [
+    "line",
+    "age",
+    "profile",
+    "personality",
+    "appearance",
+    "background",
+    "way_of_talking",
+    "examples"
+   ],
    "plan": null,
    "limits": [],
    "wishes": [],
@@ -1102,6 +1112,9 @@
    "skip_dull": false,
    "traits": true,
    "moods": false,
+   "clothes_left": [
+    "00000000-0000-4000-8000-000000000005"
+   ],
    "colours": {
     "room": 265,
     "light": 75,

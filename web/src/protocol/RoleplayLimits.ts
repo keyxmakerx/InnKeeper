@@ -21,6 +21,10 @@ least_read: number, most_read: number,
  */
 adjusted: number, 
 /**
+ * People of whom it is not asked again what they wear.
+ */
+clothes_left: number, 
+/**
  * AI services allowed to read it.
  */
 readers: number, 

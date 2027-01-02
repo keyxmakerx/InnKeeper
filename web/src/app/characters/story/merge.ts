@@ -60,7 +60,7 @@ function both(base: unknown, mine: unknown, theirs: unknown): unknown {
 
 /** The lists that the shared core leaves out while they are empty. Whoever has one and
  * whoever has none have the same shape all the same. */
-const LISTS = ["traits", "nicknames", "ties"];
+const LISTS = ["traits", "nicknames", "ties", "left_empty"];
 
 function withLists(base: Fields, mine: Fields, theirs: Fields): Fields {
   /** Each list that somebody has, with the field that it stands behind there. */

@@ -16,21 +16,23 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use super::ground::{Atlas, Ground, GroundShape, door_between};
-use super::room::{Area, built};
+use super::room::{Area, built, towards};
 use super::steps::{
     MapApart, MapArea, MapItem, MapLooks, MapPaint, MapSide, MapSize, MapStep, MapWhere,
 };
 use crate::private_debug;
 
 mod plan;
+mod shelf;
 
-use plan::plan_of;
 pub use plan::{PLAN_LINES, PlanFor, plan_for};
+use shelf::Shelf;
 
 /// What an AI is told about how to write a change, one on each line.
 pub const STEP_LINES: &str = "\
 add floor above: NAME
 add 3 rooms: NAME, NAME, NAME, on FLOOR
+add room: NAME, in NAME
 add stairs from FLOOR to FLOOR
 add platform, in NAME
 add place: NAME, north of NAME
@@ -48,6 +50,8 @@ clear trees between NAME and NAME
 join NAME and NAME
 part NAME and NAME
 move NAME beside NAME
+move NAME into NAME
+move NAME out of NAME
 rename NAME to NAME
 copy NAME
 remove NAME
@@ -68,6 +72,8 @@ const WHERES: usize = 3;
 const MANY: usize = 12;
 /// How many of a kind are told for each floor.
 const TOLD: usize = 80;
+/// The same of what is in one building.
+const TOLD_INSIDE: usize = 24;
 
 /// A place that the AI may hear of, with the name that the user sees.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -147,6 +153,7 @@ pub fn describe(seen: &Atlas, map: Uuid, names: &[NamedPlace]) -> String {
     if !theme.is_empty() {
         text.push(format!("Theme: {}", line(theme)));
     }
+    text.extend(book.house_told());
     if book.floors.len() > 1 {
         let floors: Vec<&str> = book.floors.iter().map(|floor| &*floor.name).collect();
         text.push(format!("Floors, from the lowest: {}", floors.join(", ")));
@@ -167,6 +174,10 @@ pub fn describe(seen: &Atlas, map: Uuid, names: &[NamedPlace]) -> String {
         }
         if places.len() > TOLD {
             text.push(format!("- and {} more places", places.len() - TOLD));
+        }
+        let free = book.free_parts(&here);
+        if !places.is_empty() && !free.is_empty() {
+            text.push(format!("Free ground: {}", free.join(", ")));
         }
         let ground: Vec<String> = here
             .iter()
@@ -219,62 +230,47 @@ pub fn read_steps<'a>(
     text: &str,
     ids: &[Uuid],
 ) -> ReadSteps {
-    let mut book = Book::new(seen, map, names, floor);
-    book.hidden.extend(hidden);
-    book.ids = ids.to_vec();
-    book.text = key(text);
+    let mut shelf = Shelf::new(seen, (map, floor), names, hidden, text, ids);
     let mut read = ReadSteps {
         steps: Vec::new(),
         lines: Vec::new(),
     };
     // What lines would have added that met something hidden, and what that is called.
     let mut away: Vec<(String, String)> = Vec::new();
-    let items = plan_of(text).map(|plan| book.plan(text, plan));
-    let lines = text.lines().map(bare).filter(|line| !line.is_empty());
-    let lines: Vec<String> = match &items {
-        Some(items) => items.iter().map(|item| item.line.clone()).collect(),
-        None => lines.collect(),
-    };
+    let units = shelf.units(text);
     // A plan is cut where it is read.
-    let most = items.as_ref().map_or(LINES, Vec::len);
-    for (at, line) in lines.into_iter().enumerate() {
+    let most = if units.is_plan {
+        units.all.len()
+    } else {
+        LINES
+    };
+    for (at, unit) in units.all.into_iter().enumerate() {
+        let mut line = unit.line();
         let mut tried = Vec::new();
-        let steps = if at < most && items.is_none() && line.chars().count() > LETTERS {
+        let steps = if at < most && !units.is_plan && line.chars().count() > LETTERS {
             Err(Unclear)
         } else if at < most {
             // What a refused line would have added must not be named later.
-            let before = (book.things.clone(), book.floors.clone(), book.now);
-            let steps = match &items {
-                Some(items) => book.read_item(&items[at]),
-                None => book.read(&line),
-            };
-            let met = book.met.take();
+            let before = shelf.clone();
+            let steps = shelf.read_unit(&unit);
+            let met = shelf.met();
             match steps {
                 Err(problem) => {
-                    (book.things, book.floors, book.now) = before;
+                    shelf = before;
                     Err(problem)
                 }
                 // The lines after it are read as if the name had been free, or their
                 // answers would tell the AI that it is not.
-                Ok(steps) => {
+                Ok((label, steps)) => {
+                    line = label.unwrap_or(line);
                     let named = named(&steps);
                     let met = met.or_else(|| {
                         let found = away.iter().find(|(one, _)| named.contains(one));
                         found.map(|(_, name)| name.clone())
                     });
                     if let Some(name) = met {
-                        let old = |one: &&Named| before.0.iter().all(|old| old.item != one.item);
-                        let items: Vec<&MapItem> = book
-                            .things
-                            .iter()
-                            .filter(old)
-                            .map(|one| &one.item)
-                            .collect();
-                        let floors = book.floors.iter().map(|floor| floor.id.to_string());
-                        let floors = floors
-                            .filter(|id| before.1.iter().all(|old| old.id.to_string() != *id));
-                        let new = self::named(&items).into_iter().chain(floors);
-                        away.extend(new.map(|one| (one, name.clone())));
+                        let new = shelf.new_since(&before);
+                        away.extend(new.into_iter().map(|one| (one, name.clone())));
                         tried = steps;
                         Err(Hidden(name))
                     } else {
@@ -301,6 +297,15 @@ pub fn read_steps<'a>(
         });
         read.steps.extend(steps);
     }
+    let first = read.steps.len() as u32;
+    let problems = shelf.problems().into_iter();
+    read.lines.extend(problems.map(|(line, problem)| ReadLine {
+        line,
+        first,
+        steps: 0,
+        problem: Some(problem),
+        tried: Vec::new(),
+    }));
     read
 }
 
@@ -341,9 +346,16 @@ impl Named {
     }
 }
 
+#[derive(Clone)]
 struct Book<'a> {
     seen: &'a Atlas,
     ground: Option<&'a Ground>,
+    /// The place that this is a map of.
+    house: Option<MapPlace>,
+    /// Places on other maps, as [`key`] has them.
+    elsewhere: HashSet<String>,
+    /// Rooms that a line puts into a place on this map.
+    deeper: Option<Deeper>,
     floors: Vec<FloorName>,
     things: Vec<Named>,
     places: HashMap<&'a MapPlace, String>,
@@ -367,6 +379,16 @@ struct Book<'a> {
     is_city: bool,
 }
 
+/// They belong on the map of that place.
+#[derive(Clone)]
+struct Deeper {
+    house: MapPlace,
+    new: New,
+    names: Vec<Option<String>>,
+    /// What the line calls the floor that they are on.
+    floor: Option<String>,
+}
+
 #[derive(Clone)]
 struct FloorName {
     id: Uuid,
@@ -384,6 +406,9 @@ impl<'a> Book<'a> {
         let mut book = Self {
             seen,
             ground,
+            house: ground.and_then(|ground| ground.inside.clone()),
+            elsewhere: HashSet::new(),
+            deeper: None,
             floors: Vec::new(),
             things: Vec::new(),
             places: HashMap::new(),
@@ -550,6 +575,7 @@ impl<'a> Book<'a> {
         self.things.iter().any(|one| same(&one.name))
             || self.floors.iter().any(|one| same(&one.name))
             || self.places.values().any(|one| same(one))
+            || self.elsewhere.contains(&key(name))
     }
 
     /// The name, with a number behind it if something else has it.
@@ -586,17 +612,29 @@ impl<'a> Book<'a> {
             let (x, y) = apart(other.area.middle(), middle);
             x * x + y * y
         });
-        said.push(match (smallest, near) {
-            (Some(around), _) => format!("in {}", around.name),
+        let part = match part_of(middle) {
+            MapSide::Middle => "in the middle of the map".to_owned(),
+            side => format!("in the {} of the map", side_name(side)),
+        };
+        match (smallest, near) {
+            (Some(around), _) => said.push(format!("in {}", around.name)),
             (None, Some(near)) => {
                 let (x, y) = apart(near.area.middle(), middle);
-                format!("{} of {}", side_name(side(x, y)), near.name)
+                said.push(part);
+                said.push(format!("{} of {}", side_name(side(x, y)), near.name));
             }
-            (None, None) => match part_of(middle) {
-                MapSide::Middle => "in the middle of the map".to_owned(),
-                side => format!("in the {} of the map", side_name(side)),
-            },
+            (None, None) => said.push(part),
+        }
+        // Without this, one draws it a second time.
+        let under = here.iter().filter(|other| {
+            matches!(other.item, MapItem::Shape(_))
+                && !matches!(other.kind, "room" | "building" | "wall")
+                && other.area.holds(middle)
         });
+        let under: Vec<&str> = under.map(|other| &*other.name).collect();
+        if !under.is_empty() {
+            said.push(format!("on {}", under.join(" and ")));
+        }
         let MapItem::Place(place) = &one.item else {
             return String::new();
         };
@@ -611,7 +649,75 @@ impl<'a> Book<'a> {
         if !joined.is_empty() {
             said.push(format!("a way to {}", joined.join(" and ")));
         }
+        if let Some(rooms) = self.rooms_told(place, MAP_LIMITS.deep) {
+            said.push(format!("rooms in it: {rooms}"));
+        }
         format!("- {}: {}", one.name, said.join(", "))
+    }
+
+    /// What is in a place that has a map of its own, and in those in turn.
+    fn rooms_told(&self, house: &MapPlace, deep: u32) -> Option<String> {
+        let mut maps = self.seen.maps.iter();
+        let inner = maps.find(|ground| ground.inside.as_ref() == Some(house))?;
+        let deep = deep.checked_sub(1)?;
+        let told = inner.spots.iter().filter_map(|spot| {
+            let name = self.place(&spot.place)?;
+            Some(match self.rooms_told(&spot.place, deep) {
+                Some(rooms) => format!("{name} ({rooms})"),
+                None => name.to_owned(),
+            })
+        });
+        let mut told: Vec<String> = told.collect();
+        let more = told.len().saturating_sub(TOLD_INSIDE);
+        told.truncate(TOLD_INSIDE);
+        if more > 0 {
+            told.push(format!("and {more} more"));
+        }
+        (!told.is_empty()).then(|| told.join(", "))
+    }
+
+    /// Which building this is a map of, and what lies around that.
+    fn house_told(&self) -> Option<String> {
+        let house = self.house.as_ref()?;
+        let name = self.place(house)?;
+        let around = self.seen.stands(house).map(|(around, _)| around);
+        let others = around.into_iter().flat_map(|around| &around.spots);
+        let others = others.filter(|spot| spot.place != *house);
+        let names: Vec<&str> = others.filter_map(|spot| self.place(&spot.place)).collect();
+        Some(if names.is_empty() {
+            format!("This map is the inside of {name}")
+        } else {
+            let names = names[..names.len().min(TOLD_INSIDE)].join(", ");
+            format!("This map is the inside of {name}. Around {name}, on a larger map: {names}")
+        })
+    }
+
+    /// The parts of the map in which there is room for a building.
+    fn free_parts(&self, here: &[&Named]) -> Vec<&'static str> {
+        const ALL: [MapSide; 9] = [
+            MapSide::North,
+            MapSide::NorthEast,
+            MapSide::East,
+            MapSide::SouthEast,
+            MapSide::South,
+            MapSide::SouthWest,
+            MapSide::West,
+            MapSide::NorthWest,
+            MapSide::Middle,
+        ];
+        let is_free = |side: &MapSide| {
+            let (x, y) = towards(*side);
+            let middle = [2_048 + x * 1_365, 2_048 + y * 1_365];
+            let tries = [-300, 0, 300];
+            tries.iter().any(|x| {
+                tries.iter().any(|y| {
+                    let at = MapPoint((middle[0] + x) as u16, (middle[1] + y) as u16);
+                    let area = Area::around(at, 700, 560);
+                    here.iter().all(|one| !one.area.meets(area))
+                })
+            })
+        };
+        ALL.into_iter().filter(is_free).map(side_name).collect()
     }
 
     fn id(&mut self) -> Read<Uuid> {
@@ -762,11 +868,19 @@ impl<'a> Book<'a> {
     fn move_to(&mut self, rest: &str) -> Read<Vec<MapStep>> {
         let rest = rest.replace(':', ",");
         let rest = &*rest;
+        let mut problem = None;
         for (name, place) in cuts(rest) {
             let Some(one) = self.thing(name) else {
                 continue;
             };
-            let there = self.wheres(place)?;
+            let there = match self.wheres(place) {
+                Ok(there) => there,
+                // "Dorms 2" where there are "Dorms" too.
+                Err(one) => {
+                    problem.get_or_insert(one);
+                    continue;
+                }
+            };
             let (floor, item) = (one.floor, one.item.clone());
             let new = there.floor.unwrap_or(floor);
             let to = there.at.unwrap_or(MapWhere::Anywhere);
@@ -787,7 +901,7 @@ impl<'a> Book<'a> {
             }]);
         }
         let name = find_where(rest).map_or(rest, |at| &rest[..at]);
-        Err(Unknown(bare(name)))
+        Err(problem.unwrap_or_else(|| Unknown(bare(name))))
     }
 
     fn rename(&mut self, rest: &str) -> Read<Vec<MapStep>> {
@@ -1115,11 +1229,14 @@ impl<'a> Book<'a> {
             more = There {
                 at: Some(MapWhere::In(one.item.clone())),
                 floor: Some(one.floor),
+                within: None,
             };
             names.clear();
         }
+        let within = more.within.or(there.within);
         let at = more.at.or(there.at).unwrap_or(MapWhere::Anywhere);
-        let floor = more.floor.or(there.floor).unwrap_or(self.now);
+        let floor_said = more.floor.or(there.floor);
+        let floor = floor_said.unwrap_or(self.now);
         let mut names = if new.many > 1 || names.contains(',') {
             list(&names)
         } else {
@@ -1130,12 +1247,86 @@ impl<'a> Book<'a> {
         if many > MANY {
             return Err(TooMany);
         }
+        let is_room = matches!(new.kind, Kind::Ground(MapGround::Room));
+        let within = within.or_else(|| {
+            let is_anywhere = matches!(at, MapWhere::Anywhere);
+            self.only_house().filter(|_| is_room && is_anywhere)
+        });
+        if let (true, Some(house)) = (is_room, within) {
+            if let Some(line) = self.no_room(&names, &house) {
+                return self.add(&line);
+            }
+            let names = (0..many).map(|at| names.get(at).cloned()).collect();
+            let floor = self.floors.iter().find(|one| Some(one.id) == floor_said);
+            let floor = floor.map(|one| one.name.clone());
+            self.deeper = Some(Deeper {
+                house,
+                new,
+                names,
+                floor,
+            });
+            return Err(Unclear);
+        }
         let mut steps = Vec::new();
         for at_name in 0..many {
             let name = names.get(at_name).cloned();
+            let name = name.map(|name| self.unrepeated(&new, name));
             self.add_one(&new, name, &at, floor, &mut steps)?;
         }
         Ok(steps)
+    }
+
+    /// What to add instead if this can be no room: a pond lies beside the dorms, and a
+    /// university stands in a city.
+    fn no_room(&self, names: &[String], house: &MapPlace) -> Option<String> {
+        let [name] = names else { return None };
+        let item = MapItem::Place(house.clone());
+        let house = self.things.iter().find(|one| one.item == item)?;
+        let own = key(name);
+        let last = own.rsplit(' ').next().unwrap_or_default();
+        if ["pond", "lake", "park", "forest", "meadow", "field", "hill"].contains(&last) {
+            let named = if own == last {
+                String::new()
+            } else {
+                format!(": {name}")
+            };
+            return Some(format!("{last}{named}, beside {}", house.name));
+        }
+        let is_town = house.kind.is_empty() && !super::words::has_rooms(&house.name);
+        let has_map = |ground: &Ground| {
+            ground
+                .inside
+                .as_ref()
+                .is_some_and(|one| item == MapItem::Place(one.clone()))
+        };
+        let is_town = is_town && !self.seen.maps.iter().any(has_map);
+        (is_town && super::words::is_large(name))
+            .then(|| format!("building: {name}, beside {}", house.name))
+    }
+
+    /// The only building on a map without any walls: a room without a house is one of it.
+    pub(super) fn only_house(&self) -> Option<MapPlace> {
+        let is_open = self.house.is_none() && self.things.iter().all(|one| one.kind != "room");
+        let mut houses = self.things.iter().filter_map(|one| match &one.item {
+            MapItem::Place(place) if super::words::has_rooms(&one.name) => Some(place),
+            _ => None,
+        });
+        let house = houses.next().filter(|_| is_open)?;
+        houses.next().is_none().then(|| house.clone())
+    }
+
+    /// A school can have four classrooms, and each needs a name of its own.
+    fn unrepeated(&self, new: &New, name: String) -> String {
+        let is_room = matches!(new.kind, Kind::Ground(MapGround::Room));
+        let is_new = |name: &str| {
+            let mut things = self.things.iter().filter(|one| key(&one.name) == key(name));
+            things.any(|one| one.kind == "room" && !self.before.contains(&one.item))
+        };
+        if !is_room || !is_new(&name) {
+            return name;
+        }
+        let mut more = (2..).map(|number| format!("{name} {number}"));
+        more.find(|name| !self.uses(name)).unwrap_or(name)
     }
 
     fn add_one(
@@ -1149,6 +1340,8 @@ impl<'a> Book<'a> {
         let at = at.clone();
         let area = Area::around(MapPoint(2_048, 2_048), 460, 320);
         let named = |book: &mut Self, name: String, kind, item| {
+            // It may have been there without walls.
+            book.things.retain(|one| one.item != item);
             book.things.push(Named {
                 name,
                 kind,
@@ -1168,9 +1361,31 @@ impl<'a> Book<'a> {
                 steps.extend(called);
             }
             Kind::Ground(ground) => {
-                let id = self.id()?;
                 let kind = ground_word(Some(ground), false);
                 let walls = matches!(ground, MapGround::Room | MapGround::Building);
+                // A park for the place that is called "Park" lies around that.
+                let same = name.as_ref().filter(|_| !walls);
+                let same = same.and_then(|name| {
+                    let mut places = self.things.iter().filter(|one| one.is_place());
+                    places.find(|one| key(&one.name) == key(name))
+                });
+                let around = same.map(|one| (one.item.clone(), one.floor));
+                if let Some((MapItem::Place(place), floor)) = around {
+                    steps.push(MapStep::Paint {
+                        id: self.id()?,
+                        paint: MapPaint {
+                            ground: Some(ground),
+                            form: String::new(),
+                            colour: String::new(),
+                            wipe: false,
+                        },
+                        area: MapArea::Around(MapItem::Place(place.clone())),
+                        floor,
+                        belongs: Some(place),
+                    });
+                    return Ok(());
+                }
+                let id = self.id()?;
                 let place = match &name {
                     Some(name) if walls => Some(self.new_place(name)?),
                     _ => None,
@@ -1620,7 +1835,9 @@ impl<'a> Book<'a> {
         let told = self.places.iter().find(|(_, own)| key(own) == key(name));
         match told {
             Some((place, _)) => Ok((*place).clone()),
-            None if self.floor(name).is_some() => Err(Taken(name.to_owned())),
+            None if self.floor(name).is_some() || self.elsewhere.contains(&key(name)) => {
+                Err(Taken(name.to_owned()))
+            }
             None => Ok(self.loose(name)),
         }
     }
@@ -1865,6 +2082,7 @@ impl<'a> Book<'a> {
             };
             there.floor = there.floor.or(more.floor);
             there.at = there.at.or(more.at);
+            there.within = there.within.or(more.within);
             return Ok(there);
         }
         let end = where_words(rest)
@@ -1877,8 +2095,8 @@ impl<'a> Book<'a> {
 
     fn one_where(&self, relation: Relation, name: &str) -> Option<There> {
         let floor = |floor| There {
-            at: None,
             floor: Some(floor),
+            ..There::default()
         };
         if relation == Relation::Within {
             if let Some(id) = self.floor(name) {
@@ -1896,7 +2114,7 @@ impl<'a> Book<'a> {
             if let Some(side) = side_word(part) {
                 return Some(There {
                     at: Some(MapWhere::Part(side)),
-                    floor: None,
+                    ..There::default()
                 });
             }
             let middle = ["centre of ", "center of ", "middle of "];
@@ -1907,6 +2125,10 @@ impl<'a> Book<'a> {
         }
         let one = self.thing(name)?;
         let item = one.item.clone();
+        let within = match &item {
+            MapItem::Place(place) if relation == Relation::Within => Some(place.clone()),
+            _ => None,
+        };
         let at = match relation {
             Relation::Beside => MapWhere::Beside(item),
             Relation::Side(side) => MapWhere::Side(item, side),
@@ -1922,6 +2144,7 @@ impl<'a> Book<'a> {
         Some(There {
             at: Some(at),
             floor: Some(one.floor),
+            within,
         })
     }
 }
@@ -1930,6 +2153,8 @@ impl<'a> Book<'a> {
 struct There {
     at: Option<MapWhere>,
     floor: Option<Uuid>,
+    /// The place that it is in, also if that has no walls.
+    within: Option<MapPlace>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -2222,6 +2447,7 @@ enum Kind {
 }
 
 /// What a line adds, such as "2 large ponds".
+#[derive(Clone)]
 struct New {
     kind: Kind,
     many: usize,
@@ -2319,6 +2545,10 @@ const KINDS: &[(&str, Kind)] = &[
     ("field", ground(MapGround::Open)),
     ("meadow", ground(MapGround::Open)),
     ("clearing", ground(MapGround::Open)),
+    ("park", ground(MapGround::Open)),
+    ("garden", ground(MapGround::Open)),
+    ("lawn", ground(MapGround::Open)),
+    ("grass", ground(MapGround::Open)),
     ("hill", ground(MapGround::Rise)),
     ("mountain", ground(MapGround::Rise)),
     ("river", Kind::Line(MapGround::Water)),

@@ -3,7 +3,6 @@ import { takeMaps } from "../../engine/map";
 import { openMap, openRoleplay, saveMap, saveRoleplay } from "../../engine/saved";
 import type { Kind } from "../../protocol/Kind";
 import type { MapPlace } from "../../protocol/MapPlace";
-import type { MapOwnThing } from "../../protocol/MapOwnThing";
 import type { Piece } from "../../protocol/Piece";
 import type { PublicStory } from "../../protocol/PublicStory";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
@@ -11,6 +10,7 @@ import type { StoryMap } from "../../protocol/StoryMap";
 import { type NewRecord, recordsOf } from "../characters/records";
 import { inTurnFor } from "../chat/one-by-one";
 import type { Data } from "../data";
+import { mapWith, withThese } from "../map/pictured";
 import { twoAtATime, withPictures } from "./copy";
 import type { Numbers } from "../../engine/types/Numbers";
 import type { MapBeside } from "../../engine/types/MapBeside";
@@ -37,22 +37,6 @@ export interface Placed {
 }
 
 const NOTHING: MapBeside = { under: [], suggested: [], drafted: [] };
-
-/** Stands for a thing of somebody's own whose picture is not there. */
-const PLAIN: MapOwnThing["made"] = { form: { form: "", colours: [], size: 100, tall: 100 } };
-
-function mapWith(map: StoryMap, saved: ReadonlyMap<string, string | null>): StoryMap {
-  const now = (id: string) => (saved.has(id) ? saved.get(id)! : id);
-  return {
-    ...map,
-    floors: map.floors.map((floor) => ({ ...floor, picture: floor.picture && now(floor.picture) })),
-    own: map.own.map((one) => {
-      if (!("picture" in one.made)) return one;
-      const picture = now(one.made.picture);
-      return { ...one, made: picture ? { picture } : PLAIN };
-    }),
-  };
-}
 
 /**
  * Puts maps into a story as the user's own: the maps, what is written about their
@@ -181,17 +165,3 @@ export async function placeMap(
 }
 
 const pieceOf = ({ given }: Numbers, number: number) => Object.keys(given).find((id) => given[id] === number);
-
-/** The map as it is now, with the pictures of the other one. */
-function withThese(now: StoryMap, other: StoryMap): StoryMap {
-  const floors = new Map(other.floors.map(({ id, picture }) => [id, picture]));
-  const own = new Map(other.own.map(({ id, made }) => [id, made]));
-  return {
-    ...now,
-    floors: now.floors.map((floor) => ({ ...floor, picture: floor.picture ?? floors.get(floor.id) ?? null })),
-    own: now.own.map((one) => {
-      const made = own.get(one.id);
-      return made && "picture" in made ? { ...one, made } : one;
-    }),
-  };
-}

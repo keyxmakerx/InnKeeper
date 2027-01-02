@@ -37,7 +37,7 @@ const contents = async (data: Data, collection: Kind, parent?: string) =>
   (await data.list(collection, parent)).map(content).sort();
 const nobody = () => {};
 const signal = new AbortController().signal;
-const NOTHING = { locked: 0, damaged: 0, pictures: 0 };
+const NOTHING = { locked: 0, damaged: 0, pictures: 0, trash: 0 };
 const HERE = { services: [], over: false, deleted: false };
 
 const saveCopy = ({ data }: Device, who: Person) =>
@@ -486,4 +486,19 @@ test("a file from 0.1.0 still opens, and all of it comes back", async () => {
   expect(content(chat)).toEqual({ name: "The ferry" });
   expect(await contents(laptop.data, "message", chat!.id)).toEqual(["Good evening"]);
   expect([...(await laptop.data.loadPicture(stored.picture))]).toEqual([1, 2, 3]);
+});
+
+test("what lies in the trash can stays out of a copy, which says how much that is", async () => {
+  const { data } = await Device.open(person);
+  const id = await data.save({ collection: "character", content: { name: "Vera" } });
+  await data.sync();
+  await data.putAway([id], { chosen: [id], places: [], books: [] });
+  const { missing, file } = await makeCopy(data, person.vault, [person.recovery.copy], () => {}, new AbortController().signal);
+  expect(missing.trash).toBe(1);
+  expect(await file.text()).not.toContain(id);
+  await data.takeBack([id]);
+  const again = await makeCopy(data, person.vault, [person.recovery.copy], () => {}, new AbortController().signal);
+  expect(again.missing.trash).toBe(0);
+  expect(await again.file.text()).toContain(id);
+  data.close();
 });

@@ -48,7 +48,7 @@ fn refuses(output: Output, why: &str) {
     assert!(!output.status.success() && said.contains(why), "{said}");
 }
 
-/// A server with one person, one record, one admin, an open setup code, an open
+/// A server with one person, one story, a scene with a map, one admin, an open setup code, an open
 /// link to reset a password, an open share and a shared story that somebody asks
 /// to join.
 async fn used() -> Inn {
@@ -63,6 +63,21 @@ async fn used() -> Inn {
     .execute(&inn.db)
     .await
     .unwrap();
+    let [scene, map] = [(); 2].map(|()| Uuid::new_v4());
+    for (seq, id, kind, parent) in [(2, scene, "scene", None), (3, map, "map", Some(scene))] {
+        sqlx::query(
+            "INSERT INTO records (user_id, id, collection, parent_id, version, seq, position, blob, updated_at)
+             VALUES (?1, ?2, ?3, ?4, 1, ?5, ?5, x'31', 0)",
+        )
+        .bind(person.id)
+        .bind(id)
+        .bind(kind)
+        .bind(parent)
+        .bind(seq)
+        .execute(&inn.db)
+        .await
+        .unwrap();
+    }
     for query in [
         "INSERT INTO token_usage VALUES (?, 20809, 7731773177317, 1)",
         "INSERT INTO picture_usage VALUES (?, 20809, 7731773177317)",
@@ -172,9 +187,13 @@ async fn a_running_server_is_copied_and_brought_back_elsewhere() {
         works(run(&new, &["restore-secret", "-"], &secret));
         works(run(&new, &["restore", "-"], &copy));
         assert_eq!(fs::read(new.with_extension("secret")).unwrap(), secret);
-        for table in ["users", "records", "admins", "passwords"] {
+        for table in ["users", "admins", "passwords"] {
             assert_eq!(count(&new, table).await, 1, "{table}");
         }
+        assert_eq!(count(&new, "records").await, 3);
+        let its = "records AS map JOIN records AS scene ON map.parent_id = scene.id \
+                   WHERE map.collection = 'map' AND scene.collection = 'scene'";
+        assert_eq!(count(&new, its).await, 1, "the map of the scene");
         for table in FORGOTTEN {
             assert_ne!(count(&data, table).await, 0, "{table}");
             assert_eq!(count(&new, table).await, 0, "{table}");
@@ -286,7 +305,7 @@ async fn nothing_left_behind_gets_into_the_next_copy() {
         fs::write(new.join(format!("{name}-journal")), &left).unwrap();
     }
     works(run(&new, &["restore", "-"], &good));
-    assert_eq!(count(&new, "records").await, 1);
+    assert_eq!(count(&new, "records").await, 3);
     let found = fs::read_dir(&new).unwrap().map(|e| e.unwrap().file_name());
     let mut found: Vec<_> = found.collect();
     found.sort();
@@ -301,7 +320,7 @@ async fn nothing_left_behind_gets_into_the_next_copy() {
     let copied = fs::read(&target).unwrap();
     let newer = inn.dir.path().join("newer");
     works(run(&newer, &["restore", "-"], &copied));
-    assert_eq!(count(&newer, "records").await, 1);
+    assert_eq!(count(&newer, "records").await, 3);
 }
 
 /// Copies are kept for longer than the day that these rows are for.

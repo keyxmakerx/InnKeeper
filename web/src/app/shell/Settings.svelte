@@ -114,6 +114,14 @@
           href={address.levels}
         />
       {/if}
+      {#if screens.trash}
+        <Row
+          icon="remove"
+          title="Trash can"
+          line="What you deleted in the last 30 days, and the way to bring it back"
+          href={address.trash}
+        />
+      {/if}
       <Row
         icon="shield"
         title="Security"

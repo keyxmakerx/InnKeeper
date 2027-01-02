@@ -33,6 +33,7 @@ export function ideasFor({ name }: Screen): readonly Idea[] {
         { icon: "flame", text: "Who could cause trouble here?" },
       ];
     case "map":
+    case "sceneMap":
       return [
         { icon: "place", text: "What can I do with this map?" },
         { icon: "show", text: "Why are some places missing?" },

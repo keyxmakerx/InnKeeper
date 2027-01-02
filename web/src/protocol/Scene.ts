@@ -42,4 +42,8 @@ drafted_from_private: boolean,
 /**
  * See [`Piece::drafted_from_outside`].
  */
-drafted_from_outside: boolean, };
+drafted_from_outside: boolean, 
+/**
+ * See [`Piece::made`].
+ */
+made?: number, };

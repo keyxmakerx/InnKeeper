@@ -102,6 +102,7 @@ fn roleplay() -> SavedRoleplay {
         skip_dull: None,
         traits: None,
         moods: None,
+        clothes_left: Vec::new(),
         colours: None,
         may_split: true,
         narrator: Narrator {
@@ -493,4 +494,29 @@ fn a_switch_that_nobody_touched_is_not_written() {
     assert!(memory.get("asks_after").is_none());
     let before: MemoryUse = serde_json::from_value(memory).unwrap();
     assert_eq!(before, MemoryUse::default());
+}
+
+#[test]
+fn nobody_is_twice_among_those_whose_clothes_are_not_asked_about() {
+    let mut story = roleplay();
+    assert!(
+        serde_json::to_value(&story)
+            .unwrap()
+            .get("clothes_left")
+            .is_none()
+    );
+    let ids: Vec<Uuid> = (0..101).map(|n| Uuid::from_u128(n + 1)).collect();
+    story.clothes_left = ids[..100].to_vec();
+    assert_eq!(story.check(), Ok(()));
+    let part = StoryPart::Ledger;
+    story.clothes_left = vec![ids[0], ids[0]];
+    assert_eq!(story.check(), Err(StoryProblem::Repeated { part }));
+    story.clothes_left = ids;
+    assert!(matches!(
+        story.check(),
+        Err(StoryProblem::TooMany {
+            part: StoryPart::Ledger,
+            ..
+        })
+    ));
 }

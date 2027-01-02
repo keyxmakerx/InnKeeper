@@ -91,6 +91,15 @@ test.each<[string, Move[]]>([
   expect(await casts()).toEqual({ "The Salt Gate": ["Ondra", "Pell"] });
 });
 
+test("somebody new comes with an outfit and is in the scene of the same answer", async () => {
+  const dressed = { ...who("Ondra"), outfits: [{ name: "Party", wears: "red coat, silver shoes" }] };
+  await say("Make a scene at a harbour with a sailor who has a party outfit", all(scene(["Ondra"]), dressed));
+  await keepAll();
+  expect(await casts()).toEqual({ "The Salt Gate": ["Ondra"] });
+  const [ondra] = await contents<Piece>("character");
+  expect(ondra!.voice!.ledger.outfits).toMatchObject([{ name: "Party", pieces: [{ name: "red coat" }, { name: "silver shoes" }] }]);
+});
+
 test("as many people as the person asked for, and one more whom the AI adds by itself is in it too", async () => {
   const five = ["Ada", "Bea", "Cid", "Dov", "Eli"];
   await say("Make a scene with 5 people", all(scene(five), ...five.map(who)));
@@ -188,4 +197,10 @@ test("which words mean the scene of the talk", () => {
   for (const words of ["a scene with two nuns", "add a cook to it"]) expect(staysOutOfScene(words), words).toBe(false);
   for (const text of ["I've drafted Vera.", "The draft is ready.", "I'll write her now."]) expect(saysDraft(text), text).toBe(true);
   for (const text of ["I did not change anything.", "Vera is a baker."]) expect(saysDraft(text), text).toBe(false);
+});
+
+test("an answer that only speaks of cards is not lost when the app asks once more", async () => {
+  await say("Tell me how this works", "You ask, and I show the draft as a card.", "There is nothing to draft.");
+  expect(talk.said.map(({ text }) => text).join("\n")).toContain("I show the draft as a card.");
+  expect(talk.problem).toBe("");
 });

@@ -58,9 +58,11 @@ interface Meta {
   prepared: Prepared | null;
   /** What could not be deleted, until the person has read why. */
   undeletable: string[];
+  /** Goes up with every change that may touch the settings, in every tab. */
+  changes: number;
 }
 
-export interface Edits extends Partial<Meta> {
+export interface Edits extends Partial<Omit<Meta, "changes">> {
   confirmed?: Confirmed[];
   /** Ids to drop from the confirmed records. */
   missing?: string[];
@@ -159,6 +161,15 @@ export class LocalRecords {
     }
   }
 
+  /** The ids of all that may be below something, without opening or counting any. */
+  async idsBelow(collection: Collection, parent: string): Promise<string[]> {
+    const tx = this.transaction(["confirmed", "pending"]);
+    const ids = await Promise.all(
+      ["confirmed", "pending"].map((store) => done(tx.objectStore(store).index("place").getAllKeys([collection, parent]))),
+    );
+    return [...new Set(ids.flat() as string[])];
+  }
+
   async pendingBelow(parent: string): Promise<Pending[]> {
     return done(this.read("pending").index("parent").getAll(parent));
   }
@@ -186,9 +197,23 @@ export class LocalRecords {
     return done(this.read("meta").get(key));
   }
 
+  /** Another number than before says that the settings may have changed. */
+  async changes(): Promise<number> {
+    return (await this.meta("changes")) ?? 0;
+  }
+
   /** Makes all edits or none. */
   async edit({ confirmed, missing, pending, settled, ...meta }: Edits): Promise<void> {
     const tx = this.transaction(["confirmed", "pending", "meta"], "readwrite");
+    // Of what is dropped only the id is known.
+    const mayTouchSettings =
+      Boolean(missing?.length || settled?.length) ||
+      [...(confirmed ?? []), ...(pending ?? [])].some(({ collection }) => collection === "settings");
+    if (mayTouchSettings) {
+      const store = tx.objectStore("meta");
+      const before: IDBRequest<number | undefined> = store.get("changes");
+      before.onsuccess = () => store.put((before.result ?? 0) + 1, "changes");
+    }
     for (const id of missing ?? []) tx.objectStore("confirmed").delete(id);
     for (const record of confirmed ?? []) tx.objectStore("confirmed").put(record);
     for (const id of settled ?? []) tx.objectStore("pending").delete(id);

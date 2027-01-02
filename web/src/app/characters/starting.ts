@@ -14,11 +14,11 @@ export const MOST_OUTFITS = 30;
 const CLOTHING = "clothing";
 
 /** Only the words count in a name, as in the engine: "Bite-mark" is "bite mark". */
-const wordsOf = (name: string): string =>
+export const wordsOf = (name: string): string =>
   name.toLowerCase().match(/[\p{Alphabetic}\p{N}]+/gu)?.join(" ") ?? name.toLowerCase();
 
 /** The line that is meant by a name. Built-in ones have rules of their own. */
-function named(name: string): LedgerLine {
+export function named(name: string): LedgerLine {
   const words = wordsOf(name);
   if (words === "doing" || words === "feeling") return words;
   return ["clothing", "clothes", "wearing"].includes(words) ? CLOTHING : { other: name };
@@ -28,7 +28,26 @@ function named(name: string): LedgerLine {
 export const withSecrecy = (line: ShownLine): ShownLine =>
   !("pieces" in line) && named(line.name) === "feeling" ? { ...line, secret: "always" } : line;
 
-/** A starting page as the screen shows it, with the clothing first. */
+/** What most people have something to say about when a story begins. Always there to fill in,
+ * under the names that the AI of the Ledger uses too (`form.rs` in inn-engine). */
+const USUAL = ["Doing", "Feeling", "Carries", "Wound"];
+const isUsual = (name: string) => USUAL.some((one) => wordsOf(one) === wordsOf(name));
+const empty = (name: string): ShownLine => withSecrecy({ id: JSON.stringify(named(name)), name, text: "", fixed: true });
+const isEmpty = (line: ShownLine) => "text" in line && !line.text;
+
+/** The page once somebody has written a line. One with the name of a usual line that is still
+ * empty takes its place. */
+export function withLine(shown: readonly ShownLine[], line: ShownLine): ShownLine[] {
+  const now = withSecrecy(line);
+  const at = shown.findIndex(({ id }) => id === line.id);
+  const place = at >= 0 ? at : shown.findIndex((one) => isEmpty(one) && one.fixed && wordsOf(one.name) === wordsOf(line.name));
+  return place < 0 ? [...shown, now] : shown.with(place, now);
+}
+/** A usual line stays, and is empty again. */
+export const withoutLine = (shown: readonly ShownLine[], { id, name }: ShownLine): ShownLine[] =>
+  isUsual(name) ? shown.map((one) => (one.id === id ? empty(name) : one)) : shown.filter((one) => one.id !== id);
+
+/** A starting page as the screen shows it, with the clothing first and then the usual lines. */
 export function shownLines({ lines }: LedgerStart): ShownLine[] {
   const pieces = lines.flatMap(({ line, now, secret }) =>
     typeof line === "object" && "piece" in line && typeof now === "string"
@@ -41,7 +60,10 @@ export function shownLines({ lines }: LedgerStart): ShownLine[] {
     if (typeof now === "string") return [withSecrecy({ ...one, text: now })];
     return "by" in now ? [] : [{ ...one, now: now.now, most: now.most }];
   });
-  return [{ id: CLOTHING, name: "Clothing", fixed: true, pieces }, ...others];
+  const clothing: ShownLine = { id: CLOTHING, name: "Clothing", fixed: true, pieces };
+  const isFull = others.length + 1 >= mostLines;
+  const usual = USUAL.flatMap((name) => others.find((one) => wordsOf(one.name) === wordsOf(name)) ?? (isFull ? [] : empty(name)));
+  return [clothing, ...usual, ...others.filter((one) => !usual.includes(one))];
 }
 
 export const shownOutfits = ({ outfits }: LedgerStart): ShownOutfit[] =>

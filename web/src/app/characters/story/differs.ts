@@ -14,7 +14,7 @@ export interface Differs {
 
 /** What no version holds, or what nobody sees. */
 const UNSEEN = new Set<string>([
-  "id", "sections", "voice", "limits", "wishes", "drafted_from_private", "drafted_from_outside", "for_story", "kept",
+  "id", "sections", "voice", "limits", "wishes", "drafted_from_private", "drafted_from_outside", "for_story", "made", "kept",
 ]);
 
 /** Only what is different, field by field and section by section. */

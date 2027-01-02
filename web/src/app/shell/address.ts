@@ -16,6 +16,8 @@ export type Screen =
   | { name: "write"; story: string; piece?: string }
   /** `from` is where its way back leads, if not to playing. With an id, that one of its maps is open. */
   | { name: "map"; story: string; from?: "write"; map?: string }
+  /** The map that stories from this scene begin with. */
+  | { name: "sceneMap"; scene: string; map?: string }
   /** Playing a story of one's own with others: inviting them, and who is in it. */
   | { name: "together"; story: string }
   /** Somebody else's story that this person asked to join, or was in. */
@@ -27,6 +29,8 @@ export type Screen =
   /** Who belongs to whom: in a story, a scene, or around one person. With `middle`, that one stands there. */
   | { name: "mindmap"; of: string; middle?: string }
   | { name: "collection" }
+  /** What was deleted and can still come back. */
+  | { name: "trash" }
   /** Making a character in a few steps. */
   | { name: "somebody" }
   /** A character, a persona, a lorebook or a scene, changed outside of any story. */
@@ -76,8 +80,10 @@ export const address = {
   changed: "#/changed",
   mindmap: (of: string, middle?: string) => `#/mind-map/${of}${middle ? `/${middle}` : ""}`,
   collection: "#/collection",
+  trash: "#/collection/trash",
   somebody: "#/collection/new",
   change: (thing: string) => `#/collection/${thing}/change`,
+  sceneMap: (scene: string, map?: string) => `#/collection/${scene}/map${map ? `/${map}` : ""}`,
   likes: (persona: string) => `#/collection/${persona}/likes`,
   share: (what: Shareable, id: string) => `#/share/${what}/${id}`,
   library: "#/library",
@@ -110,6 +116,7 @@ export function screenAt(hash: string): Screen {
   if (hash === address.bring) return { name: "bring" };
   if (hash === address.changed) return { name: "changed" };
   if (hash === address.collection) return { name: "collection" };
+  if (hash === address.trash) return { name: "trash" };
   if (hash === address.somebody) return { name: "somebody" };
   if (hash === address.services) return { name: "services" };
   if (hash === address.settings) return { name: "settings" };
@@ -138,6 +145,10 @@ export function screenAt(hash: string): Screen {
   if (start === "#" && kind === "story" && page === "map" && id && ID.test(id)) {
     if (piece === "write" && more.length === 1) return { name: "map", story: id, from: piece };
     if (piece && ID.test(piece) && more.length === 1) return { name: "map", story: id, map: piece };
+  }
+  if (start === "#" && kind === "collection" && page === "map" && id && ID.test(id)) {
+    if (!more.length) return { name: "sceneMap", scene: id };
+    if (piece && ID.test(piece) && more.length === 1) return { name: "sceneMap", scene: id, map: piece };
   }
   if (start === "#" && id && ID.test(id) && more.length === 0) {
     if (kind === "begin" && page === undefined) return { name: "begin", scene: id };

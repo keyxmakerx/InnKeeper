@@ -93,6 +93,10 @@ test("somebody's first tie or nickname here takes nothing back that was changed 
   expect(merged(plain, called, tied)).toBe(JSON.stringify(both));
   // The last one taken off there.
   expect(merged(tied, both, plain)).toBe(JSON.stringify(called));
+  // What is to stay empty is such a list too.
+  const empty = { ...plain, left_empty: ["age"] };
+  expect(merged(plain, empty, called)).toBe(JSON.stringify({ ...called, left_empty: ["age"] }));
+  expect(merged(plain, called, empty)).toBe(JSON.stringify({ ...called, left_empty: ["age"] }));
 });
 
 test("lists keep what either side added, took out or moved", () => {

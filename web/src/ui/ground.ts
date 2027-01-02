@@ -48,6 +48,8 @@ const HALF = 2048;
 export const toSpot = ([x, y]: readonly [number, number]): Spot => ({ x: (x - HALF) / STEP, y: (y - HALF) / STEP });
 const whole = (value: number) => Math.max(0, Math.min(4095, Math.round(value * STEP + HALF)));
 export const toPoint = ({ x, y }: Spot): Point => [whole(x), whole(y)];
+/** No map goes that far. */
+export const isPast = ({ x, y }: Spot): boolean => Math.max(Math.abs(x), Math.abs(y)) * STEP > HALF;
 /** How far, in numbers of the stored map. */
 export const toFar = (steps: number) => Math.max(0, Math.min(4095, Math.round(steps * STEP)));
 

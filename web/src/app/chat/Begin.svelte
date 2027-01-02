@@ -14,6 +14,7 @@
   import { showPicture } from "../../ui/picture";
   import inn from "../../ui/scenes/inn.webp";
   import type { LibraryLevel } from "../../protocol/LibraryLevel";
+  import { goneOf, withoutPerson } from "../characters/cast";
   import { countingLevel, hasMinors, saysAges } from "../characters/level";
   import Level from "../characters/Level.svelte";
   import PersonaPicker from "../characters/PersonaPicker.svelte";
@@ -23,11 +24,12 @@
   import { isSecret } from "../assistant/words";
   import type { Data } from "../data";
   import { address } from "../shell/address";
-  import { beginFrom, draftsOf, copyPicture, openingText, saveAge, toldTo, YOUR_NAME } from "./begin";
+  import { beginFrom, openingText, saveAge, toldTo, YOUR_NAME } from "./begin";
   import StoryNote from "../../ui/StoryNote.svelte";
   import { wholeText } from "../characters/whole";
   import Excerpt from "./Excerpt.svelte";
   import { Pictures } from "./pictures.svelte";
+  import { saveBegun } from "./save-begun";
   import { askedOther } from "./asked.svelte";
   import { newSeed } from "./scene";
   import WhoMayReadDialog from "./WhoMayRead.svelte";
@@ -71,6 +73,8 @@
       return;
     }
     const own = await data.list<Piece>("persona");
+    // Whoever was deleted has no place in a story that begins now.
+    const gone = await goneOf(data, found.content.cast.map(({ piece }) => piece));
     const pieces = await Promise.all(
       found.content.cast.map(({ piece }) => data.get<Piece>(piece)),
     );
@@ -82,7 +86,7 @@
     persona = personas.length === 1 ? personas[0]!.id : undefined;
     opening = found.content.openings[0]?.id ?? "";
     level = found.content.level;
-    scene = found.content;
+    scene = gone.reduce((one, id) => ({ ...one, ...withoutPerson(one, id) }), found.content);
     pictures.want([scene.picture, ...cast.map(({ picture }) => picture)]);
   }
   const loading = load();
@@ -148,16 +152,8 @@
       const readers = closed ? [] : await asks.ask(() => whoReads(made.roleplay, models));
       if (!readers) return;
       made.roleplay = { ...made.roleplay, readers };
-      await data.saveAll(draftsOf(made));
+      await saveBegun(data, from, made);
       if (saysAges(level, people)) askedOther.add(made.roleplay);
-      // The story begins with the scene's picture. It is worth a short wait, not a long one.
-      if (from.picture) {
-        const wait = new AbortController();
-        const waited = new Promise((resolve) => setTimeout(resolve, 4000));
-        await Promise.race([copyPicture(data, from.picture, made.roleplay, wait.signal), waited]);
-        // From here on the story's own page saves it.
-        wait.abort();
-      }
       // Whoever has left meanwhile stays where they are. The story is in their list.
       if (!closed) location.hash = address.play(made.roleplay.id);
     } catch {

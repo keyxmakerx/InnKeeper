@@ -105,6 +105,8 @@ fn piece() -> Piece {
         drafted_from_private: false,
         drafted_from_outside: false,
         for_story: false,
+        left_empty: Vec::new(),
+        made: None,
         limits: vec![PlayerLimit {
             id: id(5),
             text: text("No spiders. MARKER"),
@@ -178,6 +180,7 @@ fn scene() -> Scene {
         }),
         drafted_from_private: false,
         drafted_from_outside: false,
+        made: None,
     }
 }
 
@@ -1087,5 +1090,19 @@ fn a_record_from_before_a_field_was_added_still_opens() {
     }
     let opened: Piece = serde_json::from_value(saved).unwrap();
     assert!(!opened.drafted_from_private && !opened.drafted_from_outside);
-    assert!(!opened.for_story);
+    assert!(!opened.for_story && opened.left_empty.is_empty());
+}
+
+#[test]
+fn a_part_is_left_empty_once_and_nothing_is_stored_without_one() {
+    assert!(json!(piece()).get("left_empty").is_none());
+    let mut left = piece();
+    left.left_empty = vec![EmptyPart::Appearance, EmptyPart::WayOfTalking];
+    assert_eq!(left.check(), Ok(()));
+    let saved = json!(left);
+    assert_eq!(saved["left_empty"], json!(["appearance", "way_of_talking"]));
+    assert_eq!(serde_json::from_value::<Piece>(saved).unwrap(), left);
+    left.left_empty.push(EmptyPart::Appearance);
+    let part = StoryPart::Sections;
+    assert_eq!(left.check(), Err(StoryProblem::Repeated { part }));
 }

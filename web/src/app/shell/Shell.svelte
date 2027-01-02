@@ -9,6 +9,7 @@
   import { AccountNews, nameThisDevice, Security, sessionEnded, signOut, vaultMoved } from "../account";
   import { keepCount } from "../ai/uses.svelte";
   import Keeper from "../assistant/Keeper.svelte";
+  import { keepTrash } from "../characters/trash/keeping";
   import { Data, type Problem } from "../data";
   import { isFollowed, putAside } from "../share/link.svelte";
   import { invited, isInvited, putInviteAside } from "../together/link.svelte";
@@ -34,6 +35,7 @@
   onMount(() => {
     let gone = false;
     let stopCount = () => {};
+    let stopTrash = () => {};
     const wait = setTimeout(() => (slow = true), 4000);
     Data.open({ user: account.user, vault }).then(
       (opened) => {
@@ -55,6 +57,7 @@
         data = opened;
         conflicts = new Conflicts(opened);
         stopCount = keepCount(opened);
+        stopTrash = keepTrash(opened);
         // Only a name in a list, so a failure can wait for the next time.
         nameThisDevice(opened).catch(() => {});
       },
@@ -65,6 +68,7 @@
       gone = true;
       clearTimeout(wait);
       stopCount();
+      stopTrash();
       conflicts?.close();
       data?.close();
     };
@@ -77,6 +81,7 @@
     play: Play,
     write: Write,
     collection: Collection,
+    trash: TrashPage,
     change: Change,
     somebody: Somebody,
     likes: Likes,
@@ -136,8 +141,10 @@
     seat: "Story",
     map: "Map",
     mindmap: "Mind map",
+    sceneMap: "Map",
     changed: "Changed in two places",
     collection: "Yours",
+    trash: "Trash can",
     somebody: "Somebody new",
     change: "Yours",
     likes: "Yours",
@@ -159,7 +166,7 @@
   const playing = $derived((Play !== undefined && screen.name === "play" && !arrived) || seated);
   /** A map of the places, or of who belongs to whom. */
   const mapping = $derived(
-    ((StoryMap !== undefined && screen.name === "map") || (MindMap !== undefined && screen.name === "mindmap")) && !arrived,
+    ((StoryMap !== undefined && (screen.name === "map" || screen.name === "sceneMap")) || (MindMap !== undefined && screen.name === "mindmap")) && !arrived,
   );
   const writing = $derived(Write !== undefined && screen.name === "write" && !arrived);
   /** It uses the whole window, and says itself what stands in the way of saving. */
@@ -172,7 +179,7 @@
   );
   const current = $derived.by(() => {
     if (arrived) return "";
-    if (screen.name === "somebody" || screen.name === "change" || screen.name === "likes") return "collection";
+    if (["trash", "somebody", "change", "likes", "sceneMap"].includes(screen.name)) return "collection";
     if (screen.name === "worth" && screen.story) return "start";
     if (screen.name === "share") return screen.what === "story" ? "start" : "collection";
     if (screen.name === "mindmap") return played ? "start" : "collection";
@@ -181,7 +188,8 @@
     return ["security", "services", "taste", "tired", "levels", "worth"].includes(screen.name) ? "settings" : screen.name;
   });
 
-  const has = (name: typeof screen.name) => ["start", "settings", "security"].includes(name) || name in screens;
+  const has = (name: typeof screen.name) =>
+    ["start", "settings", "security"].includes(name) || (name === "sceneMap" ? "map" : name) in screens;
 
   const leaving = new Leaving();
   onDestroy(() => leaving.close());
@@ -246,6 +254,7 @@
   {:else if screen.name === "settings"}<Settings {...inside} page={screen.page} />
   {:else if screen.name === "changed" && conflicts}<Changed data={inside.data} {conflicts} />
   {:else if screen.name === "collection" && Collection}<Collection {...inside} />
+  {:else if screen.name === "trash" && TrashPage}<TrashPage {...inside} />
   {:else if screen.name === "security"}<Security {account} data={inside.data} {vault} back={address.settings} />
   {:else if screen.name === "library" && Library}<Library {...inside} page={screen.page} />
   {:else if screen.name === "services" && Services}<Services {...inside} />
@@ -275,6 +284,8 @@
     {#key screen.place}<Seat {...inside} place={screen.place} map={screen.map} />{/key}
   {:else if screen.name === "write" && Write}
     {#key screen.story}<Write {...inside} story={screen.story} piece={screen.piece} />{/key}
+  {:else if screen.name === "sceneMap" && StoryMap}
+    {#key screen.scene}<StoryMap {...inside} story={screen.scene} isScene map={screen.map} />{/key}
   {:else if (screen.name === "play" || screen.name === "map" || screen.name === "mindmap") && Play && StoryMap}
     {#if played}
       {#key played}
@@ -302,7 +313,7 @@
     {#if inside && LastStory && !full && !arrived && current !== "start"}<LastStory {...inside} />{/if}
   {/snippet}
   {#snippet helper()}
-    {#if data}<Keeper {data} {screen} {has} unseen={playing} lone={mapping && screen.name === "map"} />{/if}
+    {#if data}<Keeper {data} {screen} {has} unseen={playing} lone={mapping && screen.name !== "mindmap"} />{/if}
   {/snippet}
 </Frame>
 <Dialog title="Leave this page?" open={!!leaving.asking} onclose={() => leaving.stay()}>
