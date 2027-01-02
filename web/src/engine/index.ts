@@ -328,6 +328,10 @@ export const timeInStory = (story: Story) =>
 export const watchFor = (story: Story, most: number) =>
   answer<Watched | null>(() => core.watchFor(json(story), most));
 
+/** The id of a theme of "Ask me first" that the user should be asked about now, or null. One
+ * at a time, and never while it is close or after a no. For the page only. */
+export const closeAsks = (story: Story) => answer<string | null>(() => core.closeAsks(json(story)));
+
 /**
  * The hint of a hidden wish for the reply that `voice` is about to write, or null. Set
  * it as `hint` of the scene, for that reply only, and store its id as `given` with the

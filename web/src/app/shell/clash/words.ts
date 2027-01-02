@@ -112,9 +112,7 @@ const FIELDS: Record<string, string> = {
   pace: "How fast it goes",
   detail: "How it’s told",
   leads: "Who leads",
-  dark: "How dark it may get",
   checks_in: "They check in now and then",
-  calm_after: "A calm moment afterwards",
   every_time: "Every time",
   may_begin: "May make the first move",
   yes: "Your answer",
@@ -174,7 +172,7 @@ export const fieldName = (name: string) =>
   FIELDS[name] ?? (name.startsWith("text+") ? FIELDS.text! : human(name));
 
 /** Fields that hold one word out of a few, which the program chose. */
-const CHOICES = new Set(["accent", "wordiness", "style", "order", "place", "stamps", "runs", "icon", "built_in", "length", "again", "reader", "also_rule", "shows", "first_move", "pace", "detail", "afterwards", "leads", "dark", "when", "how"]);
+const CHOICES = new Set(["accent", "wordiness", "style", "order", "place", "stamps", "runs", "icon", "built_in", "length", "again", "reader", "also_rule", "shows", "first_move", "pace", "detail", "afterwards", "leads", "when", "how"]);
 
 /** The name of another record, if it is here and opens. */
 export type Names = (id: string) => string | undefined;

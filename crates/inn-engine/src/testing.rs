@@ -73,6 +73,8 @@ pub fn scene(names: &[&str]) -> Roleplay {
         skip_dull: false,
         minors: false,
         grown: false,
+        stop_word: None,
+        close: None,
         changed: Vec::new(),
         instructions: None,
         closing: None,

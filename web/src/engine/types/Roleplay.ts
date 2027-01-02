@@ -6,6 +6,7 @@ import type { Nudge } from "../../protocol/Nudge";
 import type { PlayerLimit } from "../../protocol/PlayerLimit";
 import type { ReplyLength } from "../../protocol/ReplyLength";
 import type { Stamps } from "../../protocol/Stamps";
+import type { CloseHere } from "./CloseHere";
 import type { DepthNote } from "./DepthNote";
 import type { DueHint } from "./DueHint";
 import type { DueTaste } from "./DueTaste";
@@ -155,6 +156,16 @@ minors?: boolean,
  * then may somebody make the first move in a story for adults.
  */
 grown?: boolean, 
+/**
+ * The user's own word that ends it like a clear stop. Found by code in what they say,
+ * and no AI is told of it.
+ */
+stop_word?: string | null, 
+/**
+ * What the user set for close moments, as far as it is for this voice. None if nothing
+ * is set or may be sent.
+ */
+close?: CloseHere | null, 
 /**
  * The user's own main instructions, in place of the built-in ones.
  */
