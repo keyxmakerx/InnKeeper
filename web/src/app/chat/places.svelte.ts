@@ -822,6 +822,9 @@ export class StoryPlaces {
     this.known = undefined;
     if (!(await this.story.trySave(messages, change))) return;
     this.drop(one, ...back);
+    // Whoever came was not there, and has heard nothing of it, unless they have spoken since.
+    const heard = came.filter((who) => !this.since(one.message).some(({ from }) => speakerId(from) === who));
+    if (heard.length > 0) await this.behind(one.message, heard, null);
     // Nobody was left behind either.
     for (const other of this.news) {
       if (other.what === "left" && other.stays && other.behind === one.message) await this.notYet(other);

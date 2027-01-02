@@ -424,6 +424,27 @@ test("whoever is called where the Ledger has them has heard it too", async () =>
   expect(story.branch.at(-1)!.from).toEqual({ character: marta });
 });
 
+test("whoever came where the story did not go after all has heard nothing of it", async () => {
+  const inn = await inTheInn([at("The harbour", "Gulls."), "Osric nods.\n[Next: Sam]"]);
+  const { playing, places, story, who, marta, osric } = inn;
+  playing.draft = places.goTo("The harbour", "");
+  places.take(marta, false);
+  await say(inn);
+  await nearby(inn, marta);
+  playing.chosen = who.Osric;
+  await say(inn, "i go back to the common room. marta can you look at my hand");
+  const heard = () => story.branch.slice(-2).map(({ present }) => (present as { known: string[] }).known);
+  expect(heard()).toEqual([expect.arrayContaining([marta, osric]), expect.arrayContaining([marta, osric])]);
+
+  await places.notMoved(places.news.find((one) => one.what === "moved")!);
+  expect(story.stage).not.toContain(marta);
+  expect(story.stampIn(null)?.place).toBe("The harbour");
+  for (const known of heard()) {
+    expect(known).not.toContain(marta);
+    expect(known).toContain(osric);
+  }
+});
+
 test("whoever changes their mind stays", async () => {
   const inn = await playInn(["Marta nods.\n[Next: Sam]"]);
   await inn.story.save([], (now) => ({ ...now, map: { ...now.map, on: true, seed: 7 } }));
