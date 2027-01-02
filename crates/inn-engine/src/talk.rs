@@ -5,6 +5,9 @@ use std::collections::BTreeSet;
 use std::iter;
 use std::sync::LazyLock;
 
+use unicode_normalization::UnicodeNormalization;
+use unicode_normalization::char::is_combining_mark;
+
 use crate::prompt::outside_quotes;
 use crate::story::{Audience, Clock, clocks};
 use crate::text::{Names, find_word};
@@ -777,20 +780,59 @@ impl Ears {
     ) -> Self {
         Self {
             names: (names.flat_map(name_words).map(str::to_lowercase)).collect(),
-            word: word.map(one_spaced).filter(|word| !word.is_empty()),
+            word: word
+                .map(|word| as_typed(word, word.contains(char::is_alphanumeric)))
+                .filter(|word| !word.is_empty()),
             may_go_on,
         }
     }
 
     pub(crate) fn hears_own_word(&self, text: &str) -> bool {
-        (self.word.as_ref()).is_some_and(|word| find_word(&one_spaced(text), word).is_some())
+        self.word.as_ref().is_some_and(|word| {
+            let text = as_typed(text, word.contains(char::is_alphanumeric));
+            match word.contains(has_no_spaces) {
+                true => text.contains(word.as_str()),
+                false => find_word(&text, word).is_some(),
+            }
+        })
     }
 }
 
-/// However it is typed: in capitals, or with a line break in the middle.
-fn one_spaced(text: &str) -> String {
-    let words: Vec<String> = plain(text).split_whitespace().map(str::to_owned).collect();
+/// The user's own word, or a text it is looked for in, however somebody typed it: in
+/// capitals, without the accents, and with other marks around or between the words.
+/// `by_letters` is false for a word of signs alone, such as a picture of a hand.
+fn as_typed(text: &str, by_letters: bool) -> String {
+    let text = plain(text);
+    let bare: String = match text.is_ascii() {
+        true => text,
+        false => (text.nfkd().filter(|c| !is_left_out(*c)).nfc())
+            .collect::<String>()
+            .replace('ı', "i")
+            .replace('ς', "σ")
+            .replace('ß', "ss")
+            .replace('ł', "l")
+            .replace('ø', "o")
+            .replace('đ', "d"),
+    };
+    let words = bare.split(|c: char| c.is_whitespace() || by_letters && !is_letter(c));
+    let words: Vec<&str> = words.filter(|word| !word.is_empty()).collect();
     words.join(" ")
+}
+
+fn is_letter(c: char) -> bool {
+    c.is_alphanumeric() || is_combining_mark(c)
+}
+
+/// Accents, the short vowels of Arabic, and what nobody sees. Not U+200C, which stands
+/// between two words in Persian.
+fn is_left_out(c: char) -> bool {
+    matches!(c, '\u{300}'..='\u{36f}' | '\u{64b}'..='\u{652}' | '\u{ad}' | '\u{200b}'
+        | '\u{200d}'..='\u{200f}' | '\u{2060}' | '\u{fe00}'..='\u{fe0f}' | '\u{feff}')
+}
+
+/// Of Thai, Lao, Burmese and Khmer, where one word follows the other without a space.
+fn has_no_spaces(c: char) -> bool {
+    matches!(c, '\u{e00}'..='\u{eff}' | '\u{1000}'..='\u{109f}' | '\u{1780}'..='\u{17ff}')
 }
 
 fn plain(text: &str) -> String {
