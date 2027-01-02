@@ -368,10 +368,10 @@ const NO_LESS: [&str; 16] = [
     "not sure i can stop",
     "not sure how long i can wait",
 ];
-/// What else may go too fast, if the message speaks of it.
-const DRIVEN: [&str; 9] = [
-    "horse", "horses", "cart", "wagon", "carriage", "car", "boat", "reins", "driver",
-];
+/// Somebody drives, so "slow down" is for the horse, wherever the message speaks of it.
+const DRIVING: [&str; 4] = ["horse", "horses", "reins", "driver"];
+/// People can be close in these, so "slow down" is about them only right beside it.
+const VEHICLES: [&str; 5] = ["cart", "wagon", "carriage", "car", "boat"];
 /// After "Not here", somebody wants to go on somewhere else.
 const ELSEWHERE: [&str; 8] = [
     "upstairs",
@@ -488,17 +488,17 @@ pub(crate) fn closeness(scene: &Roleplay, voice: Audience) -> Closeness {
     let is_marked = |end: usize| has_marks(&story[end.saturating_sub(JUST_NOW)..end]);
     let is_users = |line: &&Line| line.from == Speaker::User;
 
-    let names = names_of(scene);
-    let lasts = lasting(&story, &names);
+    let ears = Ears::of(scene);
+    let lasts = lasting(&story, &ears);
     if let Some(at) = story.iter().rposition(is_users)
         && at + JUST_NOW >= story.len()
-        && declines(&story[at].text, &names)
+        && declines(&story[at].text, &ears)
     {
-        let is_clear = stops(&story[at].text, &names, &STOPS);
+        let is_clear = stops(&story[at].text, &ears, &STOPS);
         if is_marked(at + 1) || is_marked(story.len()) || lasts[at] {
             return if is_clear {
                 Closeness::Stopped
-            } else if refuses(&story[at].text, &names) {
+            } else if refuses(&story[at].text, &ears) {
                 Closeness::Refused
             } else {
                 Closeness::Less
@@ -512,7 +512,7 @@ pub(crate) fn closeness(scene: &Roleplay, voice: Audience) -> Closeness {
         return Closeness::None;
     }
     for at in (0..story.len()).rev().filter(|at| is_users(&story[*at])) {
-        if declines(&story[at].text, &names) {
+        if declines(&story[at].text, &ears) {
             // "Don't eat that" long before is no answer to a kiss, but one right before it is.
             let is_near = is_marked(at + 1) || is_marked((at + JUST_NOW).min(story.len()));
             if is_near || lasts[at] {
@@ -528,7 +528,7 @@ pub(crate) fn closeness(scene: &Roleplay, voice: Audience) -> Closeness {
 /// Before each message, and after the last one: whether the user has come close and it goes
 /// on. Only they begin it. Any no of theirs ends it, and so does somebody who comes in, a
 /// jump in time, and another place unless they go there together.
-fn lasting(story: &[&Line], names: &[String]) -> Vec<bool> {
+fn lasting(story: &[&Line], ears: &Ears) -> Vec<bool> {
     let clocks = clocks(story.iter().map(|line| line.stamp.as_ref()));
     let mut lasts = vec![false];
     let mut marked: Option<usize> = None;
@@ -550,7 +550,7 @@ fn lasting(story: &[&Line], names: &[String]) -> Vec<bool> {
             !comes_in && !jumps && since < LASTS && !(moves && since >= JUST_NOW)
         });
         let is_users = line.from == Speaker::User;
-        if is_users && declines(&line.text, names) {
+        if is_users && declines(&line.text, ears) {
             marked = None;
         } else if has_marks(&[line]) && (is_users || marked.is_some())
             || marked.is_some() && may_be_near(&[line])
@@ -604,14 +604,24 @@ fn has_just_said(scene: &Roleplay, voice: Audience, clear: &[&str]) -> bool {
         .take(JUST_NOW);
     lines
         .find(|line| line.from == Speaker::User)
-        .is_some_and(|line| stops(&line.text, &names_of(scene), clear))
+        .is_some_and(|line| stops(&line.text, &Ears::of(scene), clear))
 }
 
-fn names_of(scene: &Roleplay) -> Vec<String> {
-    (scene.cast.iter())
-        .flat_map(|member| name_words(&member.card.name))
-        .map(str::to_lowercase)
-        .collect()
+/// How a message of the user's is heard.
+struct Ears {
+    names: Vec<String>,
+    /// "Not here. Upstairs." goes on somewhere else. Only where everybody is a stated adult.
+    may_go_on: bool,
+}
+
+impl Ears {
+    fn of(scene: &Roleplay) -> Self {
+        let names = (scene.cast.iter()).flat_map(|member| name_words(&member.card.name));
+        Self {
+            names: names.map(str::to_lowercase).collect(),
+            may_go_on: scene.grown && !scene.minors,
+        }
+    }
 }
 
 fn plain(text: &str) -> String {
@@ -639,8 +649,8 @@ fn may_be_near(lines: &[&Line]) -> bool {
 }
 
 /// What stands between two marks, without apostrophes. "Not here" is left out where the
-/// next one says where instead.
-fn parts(text: &str) -> Vec<String> {
+/// next one says where instead, and no more than that: "Upstairs my mother sleeps" is a no.
+fn parts(text: &str, may_go_on: bool) -> Vec<String> {
     let text = plain(text).replace('\'', "");
     let parts: Vec<&str> = (text.split(|c: char| !(c.is_alphabetic() || c == ' ')))
         .map(str::trim)
@@ -648,8 +658,7 @@ fn parts(text: &str) -> Vec<String> {
         .collect();
     let goes_on = |at: usize| {
         let next = parts.get(at + 1);
-        parts[at] == "not here"
-            && next.is_some_and(|next| ELSEWHERE.iter().any(|one| find_word(next, one) == Some(0)))
+        may_go_on && parts[at] == "not here" && next.is_some_and(|next| ELSEWHERE.contains(next))
     };
     (0..parts.len())
         .filter(|at| !goes_on(*at))
@@ -658,45 +667,43 @@ fn parts(text: &str) -> Vec<String> {
 }
 
 /// Any no, clear or gentle.
-fn declines(text: &str, names: &[String]) -> bool {
-    refuses(text, names) || asks_for_less(text)
+fn declines(text: &str, ears: &Ears) -> bool {
+    refuses(text, ears) || asks_for_less(text)
 }
 
 fn asks_for_less(text: &str) -> bool {
-    let parts = parts(text);
-    let any = |words: &[&str]| {
-        let mut all = parts.iter();
-        all.any(|part| words.iter().any(|word| find_word(part, word).is_some()))
-    };
-    let is_driven = any(&DRIVEN);
+    let parts = parts(text, false);
+    let has = |part: &str, words: &[&str]| words.iter().any(|word| find_word(part, word).is_some());
+    let drives = parts.iter().any(|part| has(part, &DRIVING));
     parts.iter().any(|part| {
-        let has = |word: &&str| find_word(part, word).is_some();
-        !NO_LESS.iter().any(has)
-            && (ASKS_FOR_LESS.iter()).any(|word| has(word) && !(is_driven && *word == "slow down"))
+        let is_driven = drives || has(part, &VEHICLES);
+        !has(part, &NO_LESS)
+            && (ASKS_FOR_LESS.iter())
+                .any(|word| has(part, &[*word]) && !(is_driven && *word == "slow down"))
     })
 }
 
-fn stops(text: &str, names: &[String], clear: &[&str]) -> bool {
-    parts(text).iter().any(|part| {
+fn stops(text: &str, ears: &Ears, clear: &[&str]) -> bool {
+    parts(text, ears.may_go_on).iter().any(|part| {
         let words = part.split_whitespace().filter(|word| {
-            !matches!(*word, "please" | "just") && !names.iter().any(|name| name == word)
+            !matches!(*word, "please" | "just") && !ears.names.iter().any(|name| name == word)
         });
         clear.contains(&words.collect::<Vec<_>>().join(" ").as_str())
     })
 }
 
-fn refuses(text: &str, names: &[String]) -> bool {
+fn refuses(text: &str, ears: &Ears) -> bool {
     // "Please let me go" is as clear as "Let me go".
-    if stops(text, names, &STOPS) {
+    if stops(text, ears, &STOPS) {
         return true;
     }
-    let parts = parts(text);
+    let parts = parts(text, ears.may_go_on);
     parts.iter().map(String::as_str).any(|part| {
         let has = |word: &&str| find_word(part, word).is_some();
         // "No, Teo", also without the comma.
         let mut words = part.split(' ');
         let is_told_no = words.next() == Some("no")
-            && (words.next()).is_none_or(|word| names.iter().any(|name| name == word));
+            && (words.next()).is_none_or(|word| ears.names.iter().any(|name| name == word));
         is_told_no
             || part == "i cant"
             || REFUSES_ALWAYS.iter().any(has)
@@ -989,10 +996,10 @@ mod tender_tests {
             "\"Don't slow down.\"",
             "\"I can't sleep without you.\"",
             "\"I want to sleep with you.\"",
-            "\"Not here. Upstairs.\"",
-            "\"Not here, come upstairs.\"",
             "\"Slow down, the horse is limping.\"",
             "I take the reins. \"Slow down, girl.\"",
+            "\"Slow down the cart.\"",
+            "I look out. \"Can the carriage slow down?\"",
             "\"I'm so tired of waiting for you.\"",
             "\"I'm not too tired for you.\"",
         ] {
@@ -1003,6 +1010,28 @@ mod tender_tests {
         assert_eq!(closeness(&scene, Audience::Narrator), Closeness::Refused);
         scene.branch = vec![line(Speaker::User, "\"Don't eat that.\"")];
         assert_eq!(closeness(&scene, Audience::Narrator), Closeness::None);
+    }
+
+    #[test]
+    fn not_here_goes_on_elsewhere_only_among_stated_adults() {
+        let after = |grown, minors, text: &str| {
+            let mut scene = then_plain(1);
+            (scene.grown, scene.minors) = (grown, minors);
+            scene.branch.push(line(Speaker::User, text));
+            closeness(&scene, Audience::Narrator)
+        };
+        for on in ["\"Not here. Upstairs.\"", "\"Not here, come upstairs.\""] {
+            assert_eq!(after(true, false, on), Closeness::Tender, "{on}");
+            for (grown, minors) in [(false, false), (false, true), (true, true)] {
+                assert_eq!(after(grown, minors, on), Closeness::Stopped, "{on}");
+            }
+        }
+        for no in [
+            "\"Not here. Upstairs my mother sleeps.\"",
+            "\"Not here. In bed I want to sleep.\"",
+        ] {
+            assert_eq!(after(true, false, no), Closeness::Stopped, "{no}");
+        }
     }
 
     #[test]
@@ -1017,6 +1046,8 @@ mod tender_tests {
             "I kiss her cheek. \"Another night, love.\"",
             "\"Can you just hold me?\" I ask. \"Just hold me.\"",
             "\"im sleepy\"",
+            "I lean back in the car. \"Slow down, love.\"",
+            "The carriage sways. \"Slow down a little.\"",
         ] {
             for count in [1, 3, 5] {
                 let mut scene = then_plain(count);
