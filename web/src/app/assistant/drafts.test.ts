@@ -675,7 +675,7 @@ test("a title that only resembles one does not lead to more readers", async () =
   await talk.send("Give Odile a habit");
   expect(part(drafted(), "Habit")).toMatchObject({ reader: "narrator", before: "" });
   expect(part(drafted(), "Habit").target).toBeUndefined();
-  ai.moves = [habit("everyone"), "Here."];
+  ai.moves = [{ read: { ref: "character-1" } }, habit("everyone"), "Here."];
   await talk.send("One that all know");
   expect(part(drafted(), "Habits")).toMatchObject({ reader: "everyone", before: "Rises early." });
 });
