@@ -15,7 +15,7 @@ import { opener } from "./opener.svelte";
 import { type Move, PretendAi } from "./pretendAi";
 import { Talk } from "./talk.svelte";
 import { answerOf, EVENTS, modelsOf, person, section, Store, WHOLE } from "./testing";
-import { isAboutTies, isTooYoung, tieIn, tieText, tiesIn } from "./tied";
+import { isAboutTies, isForNarrator, isTooYoung, tieIn, tieText, tiesIn } from "./tied";
 
 loadVault();
 const HOME = "3f0c2f0e-8f5b-4c0e-9a51-0d6c3f0b7a11";
@@ -468,4 +468,65 @@ test("who knows a connection to a mere name stays when it leads to somebody of t
   await say("Word Marta's relation to her father Jory better", { search: { words: "marta" }, "search#2": { words: "jory" } }, { read: { ref: "Marta" } }, anew, "Here.");
   expect(draftOf("Marta").fields.map(({ reader }) => reader)).toEqual(["character"]);
   expect(draftOf("Jory")).toBeUndefined();
+});
+
+test("only words that leave it to the narrator alone count", () => {
+  for (const one of ["He is her father, which only the narrator knows.", "only the narrator may know that", "Known only to the narrator: the key is false.", "Nobody but the narrator knows who rang.", "Her real name (narrator only)", "this is just for the narrator"])
+    expect(isForNarrator(one), one).toBe(true);
+  for (const one of ["The narrator knows the way to the harbour.", "Only Marta knows where the key is.", "She has told nobody that he is her father.", "Not only the narrator knows it.", "He is only the narrator of the play.", "The narrator only smiles.", "Nobody knows who rang."])
+    expect(isForNarrator(one), one).toBe(false);
+});
+
+const results = () => JSON.stringify(ai.asked);
+const SECRET = "Snow falls. Tomas is Mara's father, which only the narrator knows.";
+const telling = { ...fair, sections: [{ title: "Situation", text: SECRET }, ...EVENTS] };
+const situation = () => draftOf("The Fair")?.fields.find(({ title }) => title === "Situation")?.text;
+
+test("what only the narrator may know stays out of what others read, and is asked for anew once", async () => {
+  ai.moves = [{ draft: telling, "draft#2": whole("Mara Quill"), "draft#3": whole("Tomas Reed") }, { draft: { ref: "draft-1", sections: [{ title: "Situation", text: "Snow falls on the stalls." }, { title: "Truth", text: SECRET, reader: "narrator" }] } }, "Here."];
+  await talk.send("Make a scene at a fair with two people. Only the narrator may know that he is her father");
+  expect(results()).toContain("would tell others what only the narrator may know");
+  expect(situation()).toBe("Snow falls on the stalls.");
+  expect(draftOf("The Fair").fields.find(({ title }) => title === "Truth")).toMatchObject({ text: SECRET, reader: "narrator" });
+  expect(sent()).toContain("this one tie gets knows narrator, and no other");
+  expect(talk.problem).toBe("");
+});
+
+test("if it still says it the part stays out, and the person reads why", async () => {
+  ai.moves = [{ draft: telling, "draft#2": whole("Mara Quill"), "draft#3": whole("Tomas Reed") }, { draft: { ref: "draft-1", sections: [{ title: "Situation", text: SECRET }] } }, "Here."];
+  await talk.send("Make a scene at a fair with two people");
+  expect(situation()).toBeUndefined();
+  expect(results()).toContain("so it stays out. Do not draft it again.");
+  expect(talk.problem).toBe("Keeper left out “Situation” of The Fair, because others in the story would have read there what only the narrator may know. Ask for it again, or write it yourself.");
+  // Nobody said so this time.
+  expect(sent()).not.toContain("this one tie gets knows narrator");
+});
+
+test("a part that a character cannot do without is not asked for again either", async () => {
+  const mara = whole("Mara Quill");
+  ai.moves = [{ draft: { ...mara, sections: mara.sections.map((one) => (one.title === "Profile" ? { ...one, text: SECRET } : one)) } }, "Here."];
+  await talk.send("Make a woman who sells fish");
+  expect(ai.asked).toHaveLength(2);
+  expect(results()).not.toContain("cannot be played like this yet");
+  expect(talk.problem).toContain("left out “Profile” of Mara Quill");
+});
+
+test("a secret that one of them keeps, and a narrator who knows something, change nothing", async () => {
+  const text = "The narrator knows every stall. Mara keeps from everybody that she sank the boat.";
+  ai.moves = [{ draft: { ...fair, sections: [{ title: "Situation", text }, ...EVENTS] }, "draft#2": whole("Mara Quill"), "draft#3": whole("Tomas Reed") }, "Here."];
+  await talk.send("Make a scene at a fair with two people");
+  expect(situation()).toBe(text);
+  expect(talk.problem).toBe("");
+});
+
+test("a connection that says so is drafted on neither side unless the narrator alone knows it", async () => {
+  const tie = { who: "Tomas Reed", what: "father", line: "Only the narrator knows that Tomas is her father.", back: "daughter" };
+  ai.moves = [{ draft: whole("Mara Quill", { ties: [tie] }), "draft#2": whole("Tomas Reed") }, "Here.", "Here."];
+  await talk.send("Make a woman and a man who know each other");
+  expect([draftOf("Mara Quill"), draftOf("Tomas Reed")].flatMap(({ fields }) => fields.filter(({ what }) => what === "tie"))).toEqual([]);
+  expect(talk.problem).toContain("“Connection: Tomas Reed” of Mara Quill");
+  ai.moves = [{ more_of_them: { ref: "Mara Quill", ties: [{ ...tie, knows: "narrator" }] } }, "Here."];
+  await talk.send("Connect her to her father. Only the narrator may know that");
+  expect([draftOf("Mara Quill"), draftOf("Tomas Reed")].flatMap(({ fields }) => fields.flatMap(({ what, reader }) => (what === "tie" ? [reader] : [])))).toEqual(["narrator", "narrator"]);
+  expect(talk.problem).toBe("");
 });

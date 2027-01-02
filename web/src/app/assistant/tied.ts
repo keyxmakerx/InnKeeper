@@ -75,6 +75,17 @@ const FAMILY = /\b(?:connect(?:s|ed|ions?)?|relat(?:es?|ed|ions?|ionships?|ives?
 /** Whether words are about who belongs to whom. */
 export const isAboutTies = (words: string): boolean => FAMILY.test(words);
 
+const ALONE = [
+  /(?<!\bnot )\b(?:only|just|no ?-?one (?:but|except)|nobody (?:but|except)) the narrator (?:may |can |should |must |is to |is allowed to |gets to )?(?:ever )?(?:know|read|hear|see|learn|be told)s?\b/iu,
+  /\bthe narrator alone (?:may |can |should )?knows?\b/iu,
+  /\bknown (?:(?:only|just) to|to (?:only|just)) the narrator\b|\bknown to the narrator (?:only|alone)\b/iu,
+  /\b(?:only|just) for the narrator\b|\bfor the narrator(?:['’]s eyes)? (?:only|alone)\b/iu,
+  /\bnarrator[- ]only\b(?! \p{L})/iu,
+];
+/** Whether words say that nobody but the narrator may know something. Not every narrator who
+ * knows something, and no secret that somebody keeps. */
+export const isForNarrator = (words: string): boolean => ALONE.some((one) => one.test(words));
+
 /** The app knows a home by one word alone. */
 const HOME = /^(?:(?:their |her |his )?home|house|residence|lives (?:here|there|in|at))$/iu;
 
