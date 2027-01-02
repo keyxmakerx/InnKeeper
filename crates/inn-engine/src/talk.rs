@@ -1,8 +1,13 @@
 //! Whether people are talking, or something happens that wants to be told.
 
+use std::cell::LazyCell;
+use std::collections::BTreeSet;
+use std::iter;
+use std::sync::LazyLock;
+
 use crate::prompt::outside_quotes;
-use crate::story::Audience;
-use crate::text::find_word;
+use crate::story::{Audience, Clock, clocks};
+use crate::text::{Names, find_word};
 use crate::turns::name_words;
 use crate::{Card, Line, Present, Roleplay, Speaker, Wordiness};
 
@@ -262,7 +267,9 @@ const REFUSES_ALWAYS: [&str; 7] = [
     "i stop you",
 ];
 /// These only sound like one.
-const NO_REFUSAL: [&str; 33] = [
+const NO_REFUSAL: [&str; 35] = [
+    "dont slow down",
+    "do not slow down",
     "dont stop",
     "do not stop",
     "dare stop",
@@ -297,8 +304,95 @@ const NO_REFUSAL: [&str; 33] = [
     "back the",
     "my hands off",
 ];
+/// A gentle no: somebody would rather rest, talk or go slower. Anywhere in such a part, and
+/// heard rather too often than missed.
+const ASKS_FOR_LESS: [&str; 46] = [
+    "tired",
+    "exhausted",
+    "sleepy",
+    "worn out",
+    "headache",
+    "just sleep",
+    "only sleep",
+    "can we sleep",
+    "want to sleep",
+    "need to sleep",
+    "like to sleep",
+    "rather sleep",
+    "go to sleep",
+    "lets sleep",
+    "some sleep",
+    "falling asleep",
+    "slow down",
+    "slow this down",
+    "slower than this",
+    "maybe later",
+    "later maybe",
+    "later please",
+    "later love",
+    "another time",
+    "another night",
+    "some other time",
+    "maybe tomorrow",
+    "not right now",
+    "take a break",
+    "need a break",
+    "need a moment",
+    "need a minute",
+    "give me a moment",
+    "give me a minute",
+    "just talk",
+    "can we talk",
+    "rather talk",
+    "just sit",
+    "just lie here",
+    "just cuddle",
+    "just hold me",
+    "only hold me",
+    "not sure",
+    "im unsure",
+    "rather just",
+    "leave it at that",
+];
+/// These only sound like one.
+const NO_LESS: [&str; 16] = [
+    "tired of",
+    "not tired",
+    "not too tired",
+    "not that tired",
+    "never tired",
+    "not sleepy",
+    "sleep with you",
+    "sleep with me",
+    "sleep without you",
+    "not sleep",
+    "dont slow down",
+    "do not slow down",
+    "never slow down",
+    "not sure i can wait",
+    "not sure i can stop",
+    "not sure how long i can wait",
+];
+/// Somebody drives, so "slow down" is for the horse, wherever the message speaks of it.
+const DRIVING: [&str; 4] = ["horse", "horses", "reins", "driver"];
+/// People can be close in these, so "slow down" is about them only right beside it.
+const VEHICLES: [&str; 5] = ["cart", "wagon", "carriage", "car", "boat"];
+/// After "Not here", somebody wants to go on somewhere else.
+const ELSEWHERE: [&str; 8] = [
+    "upstairs",
+    "come upstairs",
+    "lets go upstairs",
+    "in bed",
+    "come to bed",
+    "in my room",
+    "in your room",
+    "in our room",
+];
 /// Only so many of the last messages say whether that is now.
 const JUST_NOW: usize = 3;
+/// Once the user has come close, it lasts until so many messages have passed without a
+/// word of it. In the middle of a scene, people often say none of those words.
+const LASTS: usize = 8;
 /// How many of the last messages are looked at for all of these.
 const LATELY: usize = 5;
 /// So much marks a moment. A word of the first kind counts twice, and once if it is
@@ -447,6 +541,8 @@ pub(crate) enum Closeness {
     Tender,
     /// The user has just said something like no, which may be meant for something else.
     Refused,
+    /// The user has just said a gentle no: they are tired, or want to go slower.
+    Less,
     /// The user has just said a clear stop.
     Stopped,
 }
@@ -461,30 +557,34 @@ pub(crate) fn closeness(scene: &Roleplay, voice: Audience) -> Closeness {
     let is_marked = |end: usize| has_marks(&story[end.saturating_sub(JUST_NOW)..end]);
     let is_users = |line: &&Line| line.from == Speaker::User;
 
-    let names = names_of(scene);
+    let ears = Ears::of(scene);
+    let lasts = |end: usize| lasts(&story, end, &ears);
     if let Some(at) = story.iter().rposition(is_users)
         && at + JUST_NOW >= story.len()
-        && refuses(&story[at].text, &names)
+        && declines(&story[at].text, &ears)
     {
-        let is_clear = stops(&story[at].text, &names, &STOPS);
-        if is_marked(at + 1) || is_marked(story.len()) {
+        let is_clear = stops(&story[at].text, &ears, &STOPS);
+        if is_marked(at + 1) || is_marked(story.len()) || lasts(at) {
             return if is_clear {
                 Closeness::Stopped
-            } else {
+            } else if refuses(&story[at].text, &ears) {
                 Closeness::Refused
+            } else {
+                Closeness::Less
             };
         }
         if is_clear && may_be_near(&story[(at + 1).saturating_sub(JUST_NOW)..=at]) {
             return Closeness::Stopped;
         }
     }
-    if !is_marked(story.len()) {
+    if !is_marked(story.len()) && !lasts(story.len()) {
         return Closeness::None;
     }
     for at in (0..story.len()).rev().filter(|at| is_users(&story[*at])) {
-        if refuses(&story[at].text, &names) {
+        if declines(&story[at].text, &ears) {
             // "Don't eat that" long before is no answer to a kiss, but one right before it is.
-            if is_marked(at + 1) || is_marked((at + JUST_NOW).min(story.len())) {
+            let is_near = is_marked(at + 1) || is_marked((at + JUST_NOW).min(story.len()));
+            if is_near || lasts(at) {
                 return Closeness::None;
             }
         } else if has_marks(&story[at..=at]) {
@@ -492,6 +592,80 @@ pub(crate) fn closeness(scene: &Roleplay, voice: Audience) -> Closeness {
         }
     }
     Closeness::Tender
+}
+
+/// Whether the user has come close and it still goes on right before the message at `end`.
+/// Only they begin it. Any no of theirs ends it, and so does somebody who comes in, a jump in
+/// time, and another place unless they go there together.
+///
+/// It reads back from there only as far as it must, because stories are long.
+fn lasts(story: &[&Line], end: usize, ears: &Ears) -> bool {
+    let is_word_of_it = |line: &&Line| has_marks(&[line]) || may_be_near(&[line]);
+    if !(story[end.saturating_sub(LASTS)..end].iter()).any(is_word_of_it) {
+        return false;
+    }
+    let clocks = LazyCell::new(|| clocks(story.iter().map(|line| line.stamp.as_ref())));
+    // The next word of it, and the last change of place before that.
+    let mut next = end.saturating_sub(1);
+    let mut moved: Option<usize> = None;
+    for at in (0..end).rev() {
+        if next - at >= LASTS {
+            return false;
+        }
+        let line = story[at];
+        let is_users = line.from == Speaker::User;
+        if is_users && declines(&line.text, ears) {
+            return false;
+        }
+        let is_word = has_marks(&[line]);
+        if is_word || may_be_near(&[line]) {
+            if moved.is_some_and(|moved| moved - at >= JUST_NOW) {
+                return false;
+            }
+            if is_word && is_users {
+                return true;
+            }
+            (next, moved) = (at, None);
+        }
+        let Some(before) = at.checked_sub(1) else {
+            return false;
+        };
+        if has_come_in(line, story[before])
+            || line.stamp.is_some() && has_jumped(clocks[before], clocks[at])
+        {
+            return false;
+        }
+        if moved.is_none() && has_moved(&story[..=at]) {
+            moved = Some(at);
+        }
+    }
+    false
+}
+
+/// Whether the newest message names another place than the last one that named any.
+fn has_moved(story: &[&Line]) -> bool {
+    let place = |line: &&Line| {
+        let place = line.stamp.as_ref()?.place.expose().trim().to_lowercase();
+        (!place.is_empty()).then_some(place)
+    };
+    let Some((newest, before)) = story.split_last() else {
+        return false;
+    };
+    let now = place(newest);
+    now.is_some() && (before.iter().rev().find_map(place)).is_some_and(|then| Some(then) != now)
+}
+
+/// Another day, or from the morning to the evening. An evening that becomes a night is none.
+fn has_jumped(before: Option<Clock>, now: Option<Clock>) -> bool {
+    let (Some(before), Some(now)) = (before, now) else {
+        return false;
+    };
+    let (before, now) = (before.time(), now.time());
+    let is_far = match (before.part, now.part) {
+        (Some(before), Some(now)) => (before as u8).abs_diff(now as u8) > 1,
+        _ => false,
+    };
+    before.day != now.day || is_far
 }
 
 /// Whether the user has just told somebody to stop, whatever the story is at. English words
@@ -505,8 +679,10 @@ pub(crate) fn is_told_to_stop(scene: &Roleplay, voice: Audience) -> bool {
 pub(crate) fn is_told_no(scene: &Roleplay) -> bool {
     let voice = Audience::Narrator;
     let close = closeness(scene, voice);
-    matches!(close, Closeness::Refused | Closeness::Stopped)
-        || is_told_to_stop(scene, voice)
+    matches!(
+        close,
+        Closeness::Refused | Closeness::Less | Closeness::Stopped
+    ) || is_told_to_stop(scene, voice)
         || is_told_not_to_touch(scene, voice)
 }
 
@@ -521,66 +697,120 @@ fn has_just_said(scene: &Roleplay, voice: Audience, clear: &[&str]) -> bool {
         .take(JUST_NOW);
     lines
         .find(|line| line.from == Speaker::User)
-        .is_some_and(|line| stops(&line.text, &names_of(scene), clear))
+        .is_some_and(|line| stops(&line.text, &Ears::of(scene), clear))
 }
 
-fn names_of(scene: &Roleplay) -> Vec<String> {
-    (scene.cast.iter())
-        .flat_map(|member| name_words(&member.card.name))
-        .map(str::to_lowercase)
-        .collect()
+/// How a message of the user's is heard.
+struct Ears {
+    names: Vec<String>,
+    /// "Not here. Upstairs." goes on somewhere else. Only where everybody is a stated adult.
+    may_go_on: bool,
+}
+
+impl Ears {
+    fn of(scene: &Roleplay) -> Self {
+        let names = (scene.cast.iter()).flat_map(|member| name_words(&member.card.name));
+        Self {
+            names: names.map(str::to_lowercase).collect(),
+            may_go_on: scene.grown && !scene.minors,
+        }
+    }
 }
 
 fn plain(text: &str) -> String {
     text.to_lowercase().replace('\u{2019}', "'")
 }
 
+/// Every word of [`TENDER`], [`PERHAPS_TENDER`] and [`NEAR`], with the number of its row:
+/// 0 is `TENDER`, then the others in this order. Stories are long, so all are found at once.
+static ROWS: LazyLock<(Names, Vec<usize>)> = LazyLock::new(|| {
+    let rows = || {
+        let others = PERHAPS_TENDER.iter().chain(&NEAR).copied();
+        iter::once(&TENDER[..]).chain(others).enumerate()
+    };
+    let words = rows().flat_map(|(_, row)| row.iter().copied());
+    let numbers = rows().flat_map(|(number, row)| row.iter().map(move |_| number));
+    (Names::new(words), numbers.collect())
+});
+
+fn rows_in(texts: &[String]) -> BTreeSet<usize> {
+    let (words, rows) = &*ROWS;
+    let found = texts.iter().flat_map(|text| words.find(text));
+    found.map(|at| rows[at]).collect()
+}
+
 fn has_marks(lines: &[&Line]) -> bool {
     let lines: Vec<String> = lines.iter().map(|line| plain(&line.text)).collect();
-    let says = |word: &str| lines.iter().any(|text| find_word(text, word).is_some());
     let begins_so = |word: &str| TENDER_BEGINNINGS.iter().any(|one| word.starts_with(one));
     let mut words = (lines.iter()).flat_map(|text| text.split(|c: char| !c.is_alphabetic()));
-    words.any(begins_so)
-        || TENDER.iter().any(|word| says(word))
-        || (PERHAPS_TENDER.iter())
-            .filter(|row| row.iter().any(|word| says(word)))
-            .count()
-            > 1
+    if words.any(begins_so) {
+        return true;
+    }
+    let rows = rows_in(&lines);
+    rows.contains(&0) || rows.range(1..=PERHAPS_TENDER.len()).count() > 1
 }
 
 fn may_be_near(lines: &[&Line]) -> bool {
     let lines: Vec<String> = lines.iter().map(|line| plain(&line.text)).collect();
-    let says = |word: &&str| lines.iter().any(|text| find_word(text, word).is_some());
-    let rows = PERHAPS_TENDER.iter().chain(&NEAR);
-    rows.filter(|row| row.iter().any(says)).count() > 1
+    rows_in(&lines).range(1..).count() > 1
 }
 
-fn stops(text: &str, names: &[String], clear: &[&str]) -> bool {
+/// What stands between two marks, without apostrophes. "Not here" is left out where the
+/// next one says where instead, and no more than that: "Upstairs my mother sleeps" is a no.
+fn parts(text: &str, may_go_on: bool) -> Vec<String> {
     let text = plain(text).replace('\'', "");
-    text.split(|c: char| !(c.is_alphabetic() || c == ' '))
-        .any(|part| {
-            let words = part.split_whitespace().filter(|word| {
-                !matches!(*word, "please" | "just") && !names.iter().any(|name| name == word)
-            });
-            clear.contains(&words.collect::<Vec<_>>().join(" ").as_str())
-        })
+    let parts: Vec<&str> = (text.split(|c: char| !(c.is_alphabetic() || c == ' ')))
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .collect();
+    let goes_on = |at: usize| {
+        let next = parts.get(at + 1);
+        may_go_on && parts[at] == "not here" && next.is_some_and(|next| ELSEWHERE.contains(next))
+    };
+    (0..parts.len())
+        .filter(|at| !goes_on(*at))
+        .map(|at| parts[at].to_owned())
+        .collect()
 }
 
-fn refuses(text: &str, names: &[String]) -> bool {
+/// Any no, clear or gentle.
+fn declines(text: &str, ears: &Ears) -> bool {
+    refuses(text, ears) || asks_for_less(text)
+}
+
+fn asks_for_less(text: &str) -> bool {
+    let parts = parts(text, false);
+    let has = |part: &str, words: &[&str]| words.iter().any(|word| find_word(part, word).is_some());
+    let drives = parts.iter().any(|part| has(part, &DRIVING));
+    parts.iter().any(|part| {
+        let is_driven = drives || has(part, &VEHICLES);
+        !has(part, &NO_LESS)
+            && (ASKS_FOR_LESS.iter())
+                .any(|word| has(part, &[*word]) && !(is_driven && *word == "slow down"))
+    })
+}
+
+fn stops(text: &str, ears: &Ears, clear: &[&str]) -> bool {
+    parts(text, ears.may_go_on).iter().any(|part| {
+        let words = part.split_whitespace().filter(|word| {
+            !matches!(*word, "please" | "just") && !ears.names.iter().any(|name| name == word)
+        });
+        clear.contains(&words.collect::<Vec<_>>().join(" ").as_str())
+    })
+}
+
+fn refuses(text: &str, ears: &Ears) -> bool {
     // "Please let me go" is as clear as "Let me go".
-    if stops(text, names, &STOPS) {
+    if stops(text, ears, &STOPS) {
         return true;
     }
-    let text = plain(text).replace('\'', "");
-    let mut parts = text
-        .split(|c: char| !(c.is_alphabetic() || c == ' '))
-        .map(str::trim);
-    parts.any(|part| {
+    let parts = parts(text, ears.may_go_on);
+    parts.iter().map(String::as_str).any(|part| {
         let has = |word: &&str| find_word(part, word).is_some();
         // "No, Teo", also without the comma.
         let mut words = part.split(' ');
         let is_told_no = words.next() == Some("no")
-            && (words.next()).is_none_or(|word| names.iter().any(|name| name == word));
+            && (words.next()).is_none_or(|word| ears.names.iter().any(|name| name == word));
         is_told_no
             || part == "i cant"
             || REFUSES_ALWAYS.iter().any(has)
@@ -774,6 +1004,8 @@ pub(crate) fn is_said(scene: &Roleplay) -> bool {
 mod tender_tests {
     use super::*;
     use crate::testing::{line, scene};
+    use inn_protocol::Stamp;
+    use uuid::Uuid;
 
     #[test]
     fn what_is_said_in_the_middle_of_something_is_found() {
@@ -961,6 +1193,16 @@ mod tender_tests {
             "No light falls in. I kiss her.",
             "\"I can't wait to see you.\"",
             "I wait at the door.",
+            "\"Slower.\"",
+            "\"Don't slow down.\"",
+            "\"I can't sleep without you.\"",
+            "\"I want to sleep with you.\"",
+            "\"Slow down, the horse is limping.\"",
+            "I take the reins. \"Slow down, girl.\"",
+            "\"Slow down the cart.\"",
+            "I look out. \"Can the carriage slow down?\"",
+            "\"I'm so tired of waiting for you.\"",
+            "\"I'm not too tired for you.\"",
         ] {
             assert_eq!(after(other), Closeness::Tender, "{other}");
         }
@@ -969,6 +1211,79 @@ mod tender_tests {
         assert_eq!(closeness(&scene, Audience::Narrator), Closeness::Refused);
         scene.branch = vec![line(Speaker::User, "\"Don't eat that.\"")];
         assert_eq!(closeness(&scene, Audience::Narrator), Closeness::None);
+    }
+
+    #[test]
+    fn not_here_goes_on_elsewhere_only_among_stated_adults() {
+        let after = |grown, minors, text: &str| {
+            let mut scene = then_plain(1);
+            (scene.grown, scene.minors) = (grown, minors);
+            scene.branch.push(line(Speaker::User, text));
+            closeness(&scene, Audience::Narrator)
+        };
+        for on in ["\"Not here. Upstairs.\"", "\"Not here, come upstairs.\""] {
+            assert_eq!(after(true, false, on), Closeness::Tender, "{on}");
+            for (grown, minors) in [(false, false), (false, true), (true, true)] {
+                assert_eq!(after(grown, minors, on), Closeness::Stopped, "{on}");
+            }
+        }
+        for no in [
+            "\"Not here. Upstairs my mother sleeps.\"",
+            "\"Not here. In bed I want to sleep.\"",
+        ] {
+            assert_eq!(after(true, false, no), Closeness::Stopped, "{no}");
+        }
+    }
+
+    #[test]
+    fn a_gentle_no_is_one_too() {
+        for less in [
+            "I yawn. \"I'm so tired, love. Can we just sleep tonight?\"",
+            "\"Let's slow down a little. I'd like to just sit here now.\"",
+            "\"I\u{2019}m tired.\"",
+            "\"Maybe later.\"",
+            "\"Can we just talk?\"",
+            "\"I'm not sure about this.\"",
+            "I kiss her cheek. \"Another night, love.\"",
+            "\"Can you just hold me?\" I ask. \"Just hold me.\"",
+            "\"im sleepy\"",
+            "I lean back in the car. \"Slow down, love.\"",
+            "The carriage sways. \"Slow down a little.\"",
+        ] {
+            for count in [1, 3, 5] {
+                let mut scene = then_plain(count);
+                scene.branch.push(line(Speaker::User, less));
+                assert_eq!(
+                    closeness(&scene, Audience::Narrator),
+                    Closeness::Less,
+                    "{less}"
+                );
+                // It is over, whatever the others do, until the user comes close again.
+                scene
+                    .branch
+                    .push(line(Speaker::Narrator, "She kisses him."));
+                scene.branch.push(line(Speaker::User, "I lie down."));
+                assert_eq!(closeness(&scene, Audience::Narrator), Closeness::None);
+                scene.branch.push(line(Speaker::User, "I kiss her."));
+                assert_eq!(closeness(&scene, Audience::Narrator), Closeness::Tender);
+            }
+            // Where nobody is close, it is about something else.
+            let mut scene = scene(&["Ilse"]);
+            scene.branch = vec![line(Speaker::User, "\"I'm tired. Maybe later.\"")];
+            assert_eq!(closeness(&scene, Audience::Narrator), Closeness::None);
+        }
+        // A clearer one beside it counts.
+        for (no, heard) in [
+            ("\"Stop. I'm tired.\"", Closeness::Stopped),
+            ("\"Not tonight, I'm tired.\"", Closeness::Stopped),
+            ("\"Wait. I'm not sure.\"", Closeness::Refused),
+            ("\"Not here. People are looking.\"", Closeness::Stopped),
+            ("\"Stop. Not here, upstairs.\"", Closeness::Stopped),
+        ] {
+            let mut scene = then_plain(1);
+            scene.branch.push(line(Speaker::User, no));
+            assert_eq!(closeness(&scene, Audience::Narrator), heard, "{no}");
+        }
     }
 
     #[test]
@@ -1073,6 +1388,114 @@ mod tender_tests {
         assert_eq!(closeness(&scene, Audience::Narrator), Closeness::Tender);
     }
 
+    /// The user comes close, then so many messages without a word that is listed.
+    fn then_plain(count: usize) -> Roleplay {
+        let mut scene = scene(&["Ilse"]);
+        scene.branch = vec![line(Speaker::User, "I kiss her.")];
+        for at in 0..count {
+            scene.branch.push(match at % 2 {
+                0 => line(Speaker::Narrator, "She smiles. \"Like this?\""),
+                _ => line(Speaker::User, "\"Yes. Slower.\""),
+            });
+        }
+        scene
+    }
+    fn stamped(time: &str, place: &str) -> Option<Stamp> {
+        Some(Stamp {
+            time: time.to_owned().into(),
+            place: place.to_owned().into(),
+        })
+    }
+
+    #[test]
+    fn a_close_scene_goes_on_between_the_words_that_tell_of_it() {
+        let now = |scene: &Roleplay| closeness(scene, Audience::Narrator);
+        for count in 0..LASTS {
+            assert_eq!(now(&then_plain(count)), Closeness::Tender, "{count}");
+        }
+        for count in LASTS..LASTS + 4 {
+            assert_eq!(now(&then_plain(count)), Closeness::None, "{count}");
+        }
+
+        // A word of it, whoever says it, makes it last anew.
+        let mut long = then_plain(5);
+        long.branch.push(line(Speaker::User, "I caress her."));
+        for count in 0..LASTS - 1 {
+            long.branch.push(line(Speaker::Narrator, "The fire burns."));
+            assert_eq!(now(&long), Closeness::Tender, "{count}");
+        }
+
+        // Only the user begins it.
+        let mut theirs = then_plain(JUST_NOW);
+        theirs.branch[0] = line(Speaker::Narrator, "She kisses him.");
+        assert_eq!(now(&theirs), Closeness::None);
+    }
+
+    #[test]
+    fn a_no_is_heard_deep_in_a_close_scene() {
+        for count in [4, 6] {
+            for (no, heard) in [
+                ("\"Wait.\"", Closeness::Refused),
+                ("\"Not yet.\"", Closeness::Refused),
+                ("\"No.\"", Closeness::Refused),
+                ("\"Stop the cart!\"", Closeness::Refused),
+                ("\"Stop.\"", Closeness::Stopped),
+                ("\"Not tonight.\"", Closeness::Stopped),
+                ("\"Don't stop.\"", Closeness::Tender),
+            ] {
+                let mut scene = then_plain(count);
+                scene.branch.push(line(Speaker::User, no));
+                assert_eq!(closeness(&scene, Audience::Narrator), heard, "{no}");
+                if heard == Closeness::Tender {
+                    continue;
+                }
+                // It is over then, whatever the others do.
+                let after = ["She sits up.", "\"Is there tea?\"", "She kisses him."];
+                scene.branch.push(line(Speaker::Narrator, after[0]));
+                scene.branch.push(line(Speaker::User, after[1]));
+                assert_eq!(closeness(&scene, Audience::Narrator), Closeness::None);
+                scene.branch.push(line(Speaker::Narrator, after[2]));
+                assert_eq!(closeness(&scene, Audience::Narrator), Closeness::None);
+                scene.branch.push(line(Speaker::User, "I kiss her."));
+                assert_eq!(closeness(&scene, Audience::Narrator), Closeness::Tender);
+            }
+        }
+    }
+
+    #[test]
+    fn a_close_scene_ends_where_the_story_goes_elsewhere() {
+        let now = |scene: &Roleplay| closeness(scene, Audience::Narrator);
+        let at = |time: &str, place: &str, then: &str, there: &str, since: usize| {
+            let mut scene = then_plain(since);
+            scene.branch[0].stamp = stamped(time, place);
+            scene.branch[since].stamp = stamped(then, there);
+            scene
+        };
+        let goes_on = at("Day 1, evening", "Bedroom", "Day 1, night", "bedroom", 5);
+        assert_eq!(now(&goes_on), Closeness::Tender);
+        // They go upstairs together.
+        let mut together = at("Day 1, evening", "Taproom", "", "Bedroom", 1);
+        together.branch.extend(then_plain(3).branch.split_off(1));
+        assert_eq!(now(&together), Closeness::Tender);
+
+        for (time, place, then, there) in [
+            ("Day 1, night", "Bedroom", "Day 2, morning", "Bedroom"),
+            ("Day 1, morning", "Bedroom", "Day 1, evening", "Bedroom"),
+            ("Day 1, night", "Bedroom", "Day 1, night", "Kitchen"),
+        ] {
+            let scene = at(time, place, then, there, 5);
+            assert_eq!(now(&scene), Closeness::None, "{then}, {there}");
+        }
+
+        let mut comes_in = then_plain(5);
+        for line in &mut comes_in.branch {
+            line.present = Present::Known(vec![comes_in.cast[0].id]);
+        }
+        assert_eq!(now(&comes_in), Closeness::Tender);
+        comes_in.branch[5].present = Present::Known(vec![comes_in.cast[0].id, Uuid::max()]);
+        assert_eq!(now(&comes_in), Closeness::None);
+    }
+
     #[test]
     fn only_long_replies_are_wordy() {
         let is = |count: usize, words: usize, own| {
@@ -1118,7 +1541,7 @@ mod tender_tests {
     fn it_passes_after_a_few_messages() {
         let mut scene = scene(&["Ilse"]);
         scene.branch = vec![line(Speaker::User, "I kiss her.")];
-        for _ in 0..JUST_NOW - 1 {
+        for _ in 0..LASTS - 1 {
             scene.branch.push(line(Speaker::User, "\"Tea?\""));
         }
         assert_eq!(closeness(&scene, Audience::Narrator), Closeness::Tender);

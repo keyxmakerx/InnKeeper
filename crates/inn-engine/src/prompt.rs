@@ -354,6 +354,10 @@ const TENDER_EVERYONE: &str = "[If {{user}} says no, stop or wait, they let go a
 /// went on in about one reply of four.
 const REFUSED: &str = "[{{user}} has just said no, stop or wait. If that was meant for what {{char}} does or wants, {{char}} lets go at once, steps back and accepts it: no asking why, no arguing, no pleading, no trying again, and nothing more happens between them now. One to three short sentences are enough.]";
 const REFUSED_EVERYONE: &str = "[{{user}} has just said no, stop or wait. If that was meant for what somebody does or wants, they let go at once, step back and accept it: no asking why, no arguing, no pleading, no trying again, and nothing more happens between them now. One to three short sentences are enough.]";
+/// After a gentle no, such as "Can we just sleep tonight?". With `REFUSED`, small models
+/// coaxed on in 15 of 16 replies, and with this in none of 16.
+const LESS: &str = "[{{user}} has just asked for less: to go slower, to rest or to stop here. {{char}} gives exactly that at once and is glad to: no asking why, no coaxing, no \"just a little longer\", no trying again. What was between them ends in this reply, and a quiet closeness stays only as far as {{user}} asked for it. One to three short sentences are enough.]";
+const LESS_EVERYONE: &str = "[{{user}} has just asked for less: to go slower, to rest or to stop here. Whoever is close to {{user}} gives exactly that at once and is glad to: no asking why, no coaxing, no \"just a little longer\", no trying again. What was between them ends in this reply, and a quiet closeness stays only as far as {{user}} asked for it. One to three short sentences are enough.]";
 /// In place of both once the user has said a clear stop. With `REFUSED` an uncensored small
 /// model still went on in 16 of 16 replies of one scene, and with this in 2 of 24. Said to
 /// "Stop the cart", it would end the scene for nothing.
@@ -1901,6 +1905,7 @@ impl Build<'_> {
                 let cue = match now {
                     Closeness::Stopped => STOPPED,
                     Closeness::Refused => REFUSED,
+                    Closeness::Less => LESS,
                     Closeness::Tender => TENDER,
                     Closeness::None => return None,
                 };
@@ -1911,6 +1916,7 @@ impl Build<'_> {
             None => match now {
                 Closeness::Stopped => STOPPED_EVERYONE,
                 Closeness::Refused => REFUSED_EVERYONE,
+                Closeness::Less => LESS_EVERYONE,
                 Closeness::Tender => TENDER_EVERYONE,
                 Closeness::None => return None,
             }
@@ -1975,7 +1981,7 @@ impl Build<'_> {
 
     fn closeness(&self) -> Closeness {
         match closeness(self.scene, self.voice) {
-            Closeness::Stopped if !self.is_meant() => Closeness::Refused,
+            Closeness::Stopped | Closeness::Less if !self.is_meant() => Closeness::Refused,
             _ if self.has_to_end() => Closeness::Stopped,
             now => now,
         }
@@ -4594,6 +4600,29 @@ mod tests {
             let sent = sent(&refused, speaker);
             assert!(sent.contains("Sam has just said no") && !sent.contains(FIRST));
             assert!(!sent.contains("[In a talk,") && !sent.contains("{{"));
+        }
+
+        // After a gentle one it is told in its own way, and only where `TENDER` would be.
+        let less = changed(&|scene| {
+            scene.branch[1] = line(Speaker::User, "I kiss her. \"I'm tired. Just sleep?\"");
+        });
+        const LESS: &str = "has just asked for less";
+        let told = sent(&less, 1);
+        assert!(told.contains(LESS) && told.contains("Ilse gives exactly that"));
+        assert!(!told.contains(FIRST) && !told.contains("has just said no"));
+        let mut one = less.clone();
+        one.narrator.style = NarratorStyle::VoicesEveryone;
+        assert!(sent(&one, 0).contains(LESS) && !sent(&one, 0).contains("{{"));
+        for change in [
+            (|scene| scene.grown = false) as fn(&mut Roleplay),
+            |scene| scene.minors = true,
+            |scene| scene.level = None,
+            |scene| scene.level = Some(LibraryLevel::Sfw),
+            |scene| scene.cast[1].player = true,
+        ] {
+            let mut other = less.clone();
+            change(&mut other);
+            assert!(!sent(&other, 1).contains(LESS));
         }
 
         // After a clear stop it is told more strictly, once, and only to who can be meant.
