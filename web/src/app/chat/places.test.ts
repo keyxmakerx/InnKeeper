@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
+import { newPiece } from "../../engine";
 import { initSync } from "../../wasm/inn_wasm";
 import { goesTo, isSaidCloser } from "./places.svelte";
 import { type Answer, playInn } from "./testing";
@@ -570,4 +571,21 @@ test("a name of several words is found without its first ones", () => {
   expect(goesTo("I walk to the shop.", clock)).toBe(-1);
   expect(goesTo("I go to the innkeeper.", "The inn")).toBe(-1);
   expect(goesTo("I go to (a+)+ and wait", "(a+)+")).toBeGreaterThanOrEqual(-1);
+});
+
+test("whoever names a hidden place by chance is not told that there is one", async () => {
+  const inn = await inTheInn([at("The common room", "Hm."), at("The common room", "Hm."), at("The common room", "Hm.")]);
+  const { places, store, story } = inn;
+  const place = (name: string, spoiler: boolean) => ({ ...newPiece({ built_in: "place" }, []), name, spoiler, summary: "Grey." });
+  const lore = [place("Silver Mine", true), place("Old Quarry", false)];
+  await store.saveAll(lore.map((one) => ({ id: one.id, collection: "lore" as const, parent: story.saved!.books[0]!, content: one })));
+  const news = async (words: string) => {
+    places.news = [];
+    await say(inn, words);
+    return places.news;
+  };
+  expect(await news("I walk to the Silver Mine.")).toEqual([]);
+  expect(await news("I walk to the Old Quarry.")).toMatchObject([{ what: "way", place: "Old Quarry" }]);
+  // By now it has been spoken of, and stands on the map with its name.
+  expect(await news("I walk to the Silver Mine.")).toMatchObject([{ what: "way", place: "Silver Mine" }]);
 });

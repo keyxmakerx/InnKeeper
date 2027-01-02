@@ -239,9 +239,16 @@ pub(crate) fn is_called_unmarked(text: &str, names: &[String]) -> bool {
         "bye",
         "goodbye",
     ];
-    const NOT_TO_THEM: [&str; 14] = [
-        "and", "or", "is", "was", "has", "had", "said", "told", "isn't", "left", "will", "would",
-        "went", "says",
+    /// What goes on to somebody who was just greeted. With anything else it may be about
+    /// them, as in "ok rona must not know", and then they would hear it.
+    const TO_THEM: [&str; 29] = [
+        "you", "youre", "you're", "your", "i", "im", "i'm", "what", "whats", "what's", "how",
+        "hows", "how's", "where", "wheres", "where's", "when", "why", "who", "whos", "who's",
+        "come", "look", "listen", "wait", "help", "please", "let's", "lets",
+    ];
+    /// "We tell Rona tomorrow."
+    const NOT_NOW: [&str; 7] = [
+        "nothing", "never", "later", "tomorrow", "tonight", "soon", "after",
     ];
     const CAN: [&str; 7] = ["can", "could", "will", "would", "are", "do", "have"];
     const TO: [&str; 9] = [
@@ -272,7 +279,12 @@ pub(crate) fn is_called_unmarked(text: &str, names: &[String]) -> bool {
         let small: Vec<String> = words.iter().map(|word| word.to_lowercase()).collect();
         let small: Vec<&str> = small.iter().map(String::as_str).collect();
         // What the user does to them.
-        if let ["i" | "we", rest @ ..] = small.as_slice() {
+        if let [own @ ("i" | "we"), rest @ ..] = small.as_slice() {
+            // "We ask Rona" is mostly a plan.
+            let is_plan = *own == "we" && matches!(rest, ["ask" | "tell" | "call", ..]);
+            if is_plan || small.iter().any(|word| NOT_NOW.contains(word)) {
+                return false;
+            }
             let name = match rest {
                 [one, "to" | "at" | "for", ..] if TO.contains(one) => 3,
                 [one, ..] if THEM.contains(one) => 2,
@@ -305,9 +317,12 @@ pub(crate) fn is_called_unmarked(text: &str, names: &[String]) -> bool {
             .unwrap_or_default();
         let follows_a_question = at > 0 && parts[at - 1].ends_with('?');
         match rest.first() {
-            Some(word) if greeted > 0 => !NOT_TO_THEM.contains(word),
+            Some(word) if greeted > 0 && TO_THEM.contains(word) => true,
             Some(word) => CAN.contains(word) && rest.get(1) == Some(&"you"),
-            None if greeted > 0 => true,
+            None if greeted > 0 => {
+                let first = next.first().map(|word| word.to_lowercase());
+                !first.is_some_and(|word| ABOUT.contains(&word.as_str()))
+            }
             None if part.ends_with(['!', '?']) => !follows_a_question,
             // "rona, are you there"
             None => {
@@ -387,6 +402,9 @@ mod tests {
             "hey Will",
             "i go back down to the kitchen. rona can you look at my hand",
             "rona do you know this guy",
+            "hey rona can you help",
+            "ok rona i need you",
+            "i tell rona what happened",
         ] {
             assert!(is_called_unmarked(text, &names), "{text}");
         }
@@ -409,6 +427,21 @@ mod tests {
             "who did it? rona?",
             "\"Morning Rona\" stands on the card",
             "ok will you come",
+            "ok rona must not know about this",
+            "good rona doesn't know",
+            "ok rona can't hear us",
+            "ok rona never said that",
+            "sorry rona knows already",
+            "ok rona hates me now",
+            "hey rona should not hear this",
+            "ok rona cant know",
+            "i tell rona nothing of this",
+            "we tell rona tomorrow",
+            "we ask rona later",
+            "ok rona thinks it was jonah",
+            "ok rona, she must not know",
+            "ok rona. they can't know",
+            "we call rona after supper",
         ] {
             assert!(!is_called_unmarked(text, &names), "{text}");
         }

@@ -546,7 +546,7 @@ export class StoryPlaces {
     const before = story.stampIn(null, after)?.place;
     const told = toldIn(text);
     const isOther = (name: string) => !!before && !isSameName(name, before);
-    const known = map.knownByName();
+    const known = map.knownByName(id);
     const places = known.map(({ name }) => ({ name, at: goesTo(told, name) }));
     const question = map.question();
     const messages = question?.messages.filter((one) => one.id !== id) ?? [];

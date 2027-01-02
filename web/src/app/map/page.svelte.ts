@@ -291,9 +291,13 @@ export class MapPage<S extends MapStory = MapStory> {
   nameOf(place: MapPlace): string {
     return this.called(place, this.places.get(place)?.name);
   }
-  /** The places that the persona knows, by their names. Never a hidden one. */
-  knownByName(): { place: MapPlace; name: string }[] {
-    return allOf(this.known).map(({ id, name }) => ({ place: id, name: this.called(id, name) }));
+  /** The places that the persona knew before this message, by their names. Whoever names a
+   * hidden one by chance must not learn from us that it is there. */
+  knownByName(message: string): { place: MapPlace; name: string }[] {
+    const question = this.question();
+    const messages = question?.messages.filter(({ id }) => id !== message) ?? [];
+    const view = question && storyMap({ ...question, messages });
+    return allOf(view).map(({ id, name }) => ({ place: id, name: this.called(id, name) }));
   }
 
   /** By the user's own name for it, or else the one that the engine gives. */
