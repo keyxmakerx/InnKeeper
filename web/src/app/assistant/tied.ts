@@ -109,10 +109,32 @@ export function withoutTheUnaware(text: string, names: readonly string[]): strin
     const between = sentence.slice(subject.length, at);
     return !/\b(?:he|she|they|who|neither|nobody|none|both)\b/u.test(between) && !namesOthers(between);
   };
-  // Each with the space before it, so that the others stay as they are.
+  // Each with the space before it, so that the others stay as they are. What goes on about
+  // it goes too: “He has never told her.”
   const sentences = text.split(/(?<=[.!?])(?=\s)|(?=\n)/);
-  const kept = sentences.filter((one) => !tells(one));
+  let told = "";
+  const kept = sentences.filter((one) => {
+    if (tells(one)) told = one;
+    else if (!goesOnAbout(told, one, own)) told = "";
+    return !told;
+  });
   return kept.length === sentences.length ? text : kept.join("").trim();
+}
+
+/** Whether a sentence speaks of the others in the one before it, or of the whole of it. */
+function goesOnAbout(told: string, sentence: string, own: ReadonlySet<string>): boolean {
+  const [first = ""] = sentence.match(/\p{L}+/u) ?? [];
+  if (!told || own.has(first)) return false;
+  if (/^(?:That|This|It|Nobody|Everybody|Everyone|Only)$/.test(first)) return true;
+  if (/^(?:He|She|They|His|Her|Their)$/.test(first)) {
+    const kinds = [/\b(?:he|his|him)\b/i, /\b(?:she|hers?)\b/i, /\b(?:they|their|them)\b/i];
+    const isOf = (words: string) => kinds.findIndex((kind) => kind.test(words));
+    const [subject = ""] = told.match(/\p{L}+/u) ?? [];
+    // Behind a name, “her father” says who is meant.
+    const [owns = ""] = told.match(/\b(?:his|her|their)\b/) ?? [];
+    return isOf(first) !== isOf(own.has(subject) ? owns : subject);
+  }
+  return new RegExp(`(?<!\\p{L})${first}(?!\\p{L})`, "u").test(told) && /^\p{Lu}/u.test(first);
 }
 
 /** The app knows a home by one word alone. */

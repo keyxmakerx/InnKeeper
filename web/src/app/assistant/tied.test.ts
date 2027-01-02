@@ -15,7 +15,7 @@ import { opener } from "./opener.svelte";
 import { type Move, PretendAi } from "./pretendAi";
 import { Talk } from "./talk.svelte";
 import { answerOf, EVENTS, modelsOf, person, section, Store, WHOLE } from "./testing";
-import { isAboutTies, isForNarrator, isTooYoung, tellsTheUnaware, tieIn, tieText, tiesIn } from "./tied";
+import { isAboutTies, isForNarrator, isTooYoung, tellsTheUnaware, tieIn, tieText, tiesIn, withoutTheUnaware } from "./tied";
 
 loadVault();
 const HOME = "3f0c2f0e-8f5b-4c0e-9a51-0d6c3f0b7a11";
@@ -578,6 +578,13 @@ test("in any other part only that sentence stays out", async () => {
   expect(draftOf("Mara Quill").fields.find(({ title }) => title === "Profile")).toMatchObject({ text: "Mara sells fish. She sings when she\nworks." });
   expect(JSON.stringify(ai.asked.at(-1))).toContain("do not know themselves");
   expect(talk.problem).toBe("");
+
+  // And what goes on about it.
+  const names = ["Mara Quill"];
+  for (const who of ["She", "Mara"])
+    for (const on of ["He has never told her.", "Tomas pays her rent in secret.", "Nobody has told her. That is why he left."])
+      expect(withoutTheUnaware(`Mara sells fish. ${who} does not know that Tomas is her father. ${on} She sings. He buys fish.`, names)).toBe("Mara sells fish. She sings. He buys fish.");
+  expect(withoutTheUnaware("Mara sells fish. He is unaware that Ada is his sister. His hat is red.", names)).toContain("His hat is red.");
 
   // With nothing else in it, the part stays out as a whole.
   talk.startOver();
