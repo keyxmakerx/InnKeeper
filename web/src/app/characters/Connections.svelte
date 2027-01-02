@@ -13,6 +13,8 @@
   import TextField from "../../ui/TextField.svelte";
   import { voiceClass } from "../../ui/theme";
   import UndoButton from "../../ui/UndoButton.svelte";
+  import { NAME } from "../assistant/name";
+  import { askKeeper } from "../assistant/opener.svelte";
   import type { Editing } from "./editing.svelte";
   import { type Around, type Other, otherIn, otherOf } from "./others.svelte";
   import { adjust, usageIn } from "./story/values";
@@ -180,6 +182,9 @@
     open = undefined;
     page.editSeveral(at("off"), parts);
   }
+
+  /** Stands in Keeper's box, where the person can change it before anything is sent. */
+  const wish = $derived(`Fill in the connections of ${me.name}: family, friends and a home that fit what is written there.`);
 
   const readers = $derived<readonly Reader[]>(
     me.sort === "people" ? ["everyone", "character", "narrator", "nobody"] : ["everyone", "narrator", "nobody"],
@@ -374,6 +379,9 @@
           }}>{label}</Button
         >
       {/each}
+      {#if me.sort === "people"}
+        <Button small onclick={() => askKeeper({ words: wish })}>Let {NAME} fill it in</Button>
+      {/if}
     </div>
   {/if}
 </section>

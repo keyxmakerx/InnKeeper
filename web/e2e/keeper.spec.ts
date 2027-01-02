@@ -695,7 +695,7 @@ for (const size of ["computer", "phone"] as const) {
       { title: "Event 1: The bell", text: "The bell rings, and nobody is near the rope." },
       { title: "Event 2: The boat", text: "An empty boat drifts in with a lamp that still burns." },
     ];
-    const [wren, tolly, hesper] = names.map((name) => ({ kind: "character", name, age: 40, line: "Works on the quay.", ...whole }));
+    const [wren, tolly, hesper] = names.map((name) => ({ kind: "character", name, age: 40, line: "Works on the quay.", ...whole, ties: [{ who: "{{user}}", what: "neighbour" }] }));
     let end = () => {};
     ai.beforeEnd = () => new Promise((resolve) => (end = resolve));
     ai.moves = [{ draft: { kind: "scene", name: "The Quay", sections, cast: names }, "draft#2": wren!, "draft#3": tolly!, "draft#4": hesper! }];
@@ -1490,6 +1490,53 @@ test("nothing of the map lies over Keeper’s window", async ({ page }) => {
   });
   expect(covered).toBe(0);
 });
+
+for (const size of ["computer", "phone"] as const) {
+  test(`who belongs to whom is drafted for both pages, and stands there once it is kept, on a ${size}`, async ({ page }) => {
+    await page.setViewportSize(sizes[size]);
+    await enter(page);
+    await page.locator("button[data-row]").filter({ hasText: "Marta Quill" }).first().click();
+    const ties = page.getByRole("region", { name: "Connections" });
+    await ties.getByRole("button", { name: "Let Keeper fill it in" }).click();
+    const box = panel(page).getByRole("textbox", { name: "Ask Keeper" });
+    await expect(box).toHaveValue(/^Fill in the connections of Marta Quill/);
+    // Nothing is sent before a press.
+    expect(ai.asked).toEqual([]);
+    const tied = { more_of_them: { ref: "Marta Quill", ties: [{ who: "Osric Vane", what: "old friend", line: "Osric owes Marta a boat.", back: "old friend", back_line: "Marta lent Osric her boat." }, { who: "Hild", what: "aunt" }] } };
+    ai.moves = [
+      { read: { ref: "story-1" } },
+      { search: { words: "marta" }, "search#2": { words: "osric" } },
+      // The first time it only hears what stands there.
+      tied,
+      tied,
+      "Here they are.",
+    ];
+    await box.fill("Make Osric an old friend of Marta");
+    await panel(page).getByRole("button", { name: "Ask", exact: true }).click();
+    await panel(page).getByRole("button", { name: "Let it read", exact: true }).click();
+    const mine = panel(page).getByRole("region", { name: "Draft: Marta Quill" });
+    const theirs = panel(page).getByRole("region", { name: "Draft: Osric Vane" });
+    await expect(mine).toContainText("Connection: Osric Vane");
+    await expect(mine).toContainText("They have no page, so only the name stands there");
+    await expect(theirs).toContainText("Marta lent Osric her boat.");
+    await expectAccessible(page);
+    if (process.env.PICTURES) {
+      await mine.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `${process.env.PICTURES}/ties-card-${size}.png` });
+    }
+    await mine.getByRole("button", { name: "Keep all" }).click();
+    await theirs.getByRole("button", { name: "Keep Connection: Marta Quill" }).click();
+    await expect(mine).toContainText("Kept");
+    await expect(theirs).toContainText("Kept");
+    await panel(page).getByRole("button", { name: "Close Keeper" }).click();
+    await expect(ties.getByRole("button", { name: /Osric Vane old friend/ })).toContainText("Osric owes Marta a boat.");
+    await expect(ties).toContainText("Hild");
+    if (process.env.PICTURES) {
+      await ties.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `${process.env.PICTURES}/ties-page-${size}.png` });
+    }
+  });
+}
 
 test("it keeps the model that was picked for it", async ({ page }) => {
   await enter(page);

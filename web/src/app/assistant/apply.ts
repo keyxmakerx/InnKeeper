@@ -23,6 +23,7 @@ import { asNicknames } from "../characters/nicknames";
 import { LONGEST_TRAIT } from "../characters/traits";
 import { LONGEST_LEVEL } from "../levels/levels.svelte";
 import { isNamed } from "../../ui/suggest";
+import { tieIn, tieOf, tieText, withTied } from "./tied";
 import { isOn } from "../chat/talk-starts";
 import type { Voicing } from "./voicing.svelte";
 
@@ -43,7 +44,7 @@ export interface Aging {
 /** One part of a draft: one text, which is kept, changed or thrown away. */
 export interface Field {
   id: string;
-  what: "name" | "line" | "age" | "words" | "examples" | "section" | "opening" | "cast" | "trait" | "moods" | "ledger" | "memory" | "voice" | "level" | "note" | "nicknames" | Beside;
+  what: "name" | "line" | "age" | "words" | "examples" | "section" | "opening" | "cast" | "trait" | "moods" | "ledger" | "memory" | "voice" | "level" | "note" | "nicknames" | "tie" | Beside;
   /** Of a section or an opening. The name of a trait, an outfit or a starting line. */
   title: string;
   /** The section or opening that gets this text. Without one it is new. */
@@ -69,6 +70,14 @@ export interface Field {
   known?: string;
   /** A starting line that only they and the narrator know. */
   isSecret?: boolean;
+  /** Whom or what a connection leads to. Without it, it is a name alone. */
+  to?: string;
+  /** Somebody new whom it will lead to once they are kept. Until then it is saved as a name. */
+  waitsFor?: string;
+  /** Lore that goes with them because of it. */
+  links?: boolean;
+  /** What whoever it leads to is called now. Only while it is being saved. */
+  called?: string;
   /** A trait that is taken off, or an outfit or starting line that goes. */
   off?: boolean;
   /** The section that it is taken from, so that it comes back there and nowhere else. Of an
@@ -111,6 +120,9 @@ export class NotApplied extends Error {
       | "outfit_without_name"
       | "has_outfit"
       | "too_many_nicknames"
+      | "not_as_tie"
+      | "too_young"
+      | "too_young_played"
       | `not_as_${Beside}`,
     /** The part as it has to be now. */
     readonly now?: Partial<Field>,
@@ -131,10 +143,16 @@ export function openingsOf(content: Content): readonly Opening[] {
   return "openings" in content ? content.openings : [];
 }
 
+/** As it reads once it is stored. */
+const storedTie = (text: string): string => {
+  const says = tieIn(text);
+  return says ? tieText(says) : text;
+};
+
 const switchWords = (on: boolean) => (on ? "On" : "Off");
 
 /** What stands now where this part goes. Undefined if there is no such place. */
-export function standing(content: Content, { what, target, title }: Field): string | undefined {
+export function standing(content: Content, { what, target, title, to }: Field): string | undefined {
   const piece = pieceOf(content);
   if (isBeside(what)) return piece && besideNow(piece, { what, title });
   switch (what) {
@@ -162,6 +180,11 @@ export function standing(content: Content, { what, target, title }: Field): stri
       return piece && (findTrait(piece.sections, title)?.trait.text ?? "");
     case "moods":
       return "personas" in content ? switchWords(isOn(content, "moods")) : undefined;
+    case "tie": {
+      if (!piece) return undefined;
+      const tie = tieOf(piece, { title, ...(to ? { to } : {}) });
+      return tie ? tieText(tie) : "";
+    }
     case "level":
       return "level" in content && "text" in content ? content.text : undefined;
     case "note":
@@ -197,6 +220,7 @@ export function takeBack(content: Content, field: Field): Content {
     };
   }
   if (target || (what !== "section" && what !== "opening")) {
+    if (what === "tie") return put(content, { ...field, off: false }, field.off ? "" : storedTie(field.text), field.before);
     // A trait that was new goes again, and one that was taken off comes back.
     if (what === "trait") {
       const { off, before, text, home } = field;
@@ -291,6 +315,11 @@ function put(content: Content, field: Field, from: string, to: string): Content 
       if (!field.off && !there && isFull(home)) throw new NotApplied("too_many_traits");
       if ([...to].length > LONGEST_TRAIT) throw new NotApplied("trait_too_long");
       return { ...piece!, sections: withTrait(sections, title, field.off ? undefined : to, id) };
+    }
+    case "tie": {
+      const next = withTied(piece!, field, field.off ? "" : to, field.called);
+      if (!next) throw new NotApplied("not_as_tie");
+      return next;
     }
     case "moods":
       return { ...(content as SavedRoleplay), moods: to === "On" };

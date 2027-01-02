@@ -822,3 +822,58 @@ test("a scene that may be deleted names nobody who is hidden in the open story, 
   expect(after).not.toContain('"with"');
   expect(JSON.stringify(ai.results)).not.toContain("Marta Quill");
 });
+
+/** Osric's page in the story, and what the AI hears when it ties him to somebody. */
+const tiedTo = async (who: string) => {
+  ai.moves = [{ more_of_them: { ref: "Osric Vane", ties: [{ who, what: "friend", line: "They row together.", back: "friend" }] } }, "Done."];
+  await talk.send("Change who Osric Vane is related to");
+  return JSON.stringify(ai.results).replaceAll(who, "X").replace(/draft-\d+/g, "draft");
+};
+
+test("who is hidden in the open story is no other than nobody for a connection", async () => {
+  const { story, marta, osric } = await innOpenAt();
+  opener.entry = osric;
+  ai.moves = [{ read: { ref: "story-1" } }, "Read."];
+  await talk.send("Who is in this story?");
+  expect(ai.sent).toContain("Marta Quill");
+  ai.moves = [{ read: { ref: "character-2" } }, "Read."];
+  await talk.send("And Osric?");
+  await tiedTo("Marta Quill");
+  expect(talk.drafts.all.map(({ id }) => id).sort()).toEqual([marta, osric].sort());
+  await story.changeHere(marta, (now) => ({ ...now, spoiler: true }));
+  // Nor does the list of drafts name her any more.
+  const before = ai.asked.length;
+  const hidden = await tiedTo("Marta Quill");
+  expect(hidden).toBe(await tiedTo("Nobody Known"));
+  const lists = ai.asked.slice(before).flatMap(({ messages }) => messages.flatMap(({ content }) => String(content).match(/drafts: [^\]]*/g) ?? []));
+  expect(lists.join()).toContain("Connection: somebody");
+  const [mine] = talk.drafts.all.filter(({ id }) => id === osric);
+  expect(mine!.fields.at(-2)).toMatchObject({ title: "Marta Quill" });
+  expect(mine!.fields.at(-2)!.to).toBeUndefined();
+});
+
+test("somebody as they are in a story that may not be read gets no other side", async () => {
+  let screen: Screen = { name: "start" };
+  const { store, story } = await inn(() => screen);
+  const wren = person("Wren", { age: 40 });
+  await store.saveAll([{ id: wren.id, collection: "character", content: wren }]);
+  const asked: string[] = [];
+  const timer = setInterval(() => {
+    if (!talk.question) return;
+    asked.push(...talk.question.things.map(({ id }) => id));
+    talk.reply(!talk.question.things.some(({ id }) => id === story.id));
+  }, 1);
+  ai.moves = [{ search: { words: "Marta Quill" }, "search#2": { words: "Wren" } }, "Found."];
+  await talk.send("Look for Marta Quill and Wren");
+  const told = JSON.stringify(ai.asked.at(-1)!.messages);
+  expect(told).toContain("Marta Quill");
+  await story.save([], (now) => ({ ...now, readers: [] }));
+  screen = { name: "write", story: story.id };
+  const wish = { ref: "Wren", ties: [{ who: "Marta Quill", what: "friend", back: "friend" }] };
+  // The first try reads what stands there now.
+  ai.moves = [{ more_of_them: wish }, { more_of_them: wish }, "Done."];
+  await talk.send("Make Wren a friend of Marta Quill");
+  clearInterval(timer);
+  expect(talk.drafts.all.map(({ id }) => id)).toEqual([wren.id]);
+  expect(JSON.stringify(ai.results)).not.toContain("other side");
+});

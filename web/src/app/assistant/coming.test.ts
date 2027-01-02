@@ -23,7 +23,7 @@ afterEach(() => {
   ai.stop();
 });
 
-const ASKED = "Make a scene on a quay with a ferrywoman and her son";
+const ASKED = "Make a scene on a quay with a ferrywoman and a fisher";
 const quay = { kind: "scene", name: "The Quay", sections: [{ title: "Situation", text: "Fog lies on the quay." }, ...EVENTS], cast: ["Mara Quill", "Tom Quill"] };
 const who = (name: string) => ({ kind: "character", name, age: 40, line: "Rows the ferry.", ...WHOLE });
 const ALL = { draft: quay, "draft#2": who("Mara Quill"), "draft#3": who("Tom Quill") };
