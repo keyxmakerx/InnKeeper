@@ -238,3 +238,15 @@ test("a copy names only pictures that were saved", () => {
     page: { blocks: [{ picture: { picture: "real", description: "" } }] },
   });
 });
+
+test("a tie calls somebody what they are called in the library", async () => {
+  const book = (await storyRecords()).find(({ collection }) => collection === "lorebook")!.content as Holdings["books"][number]["book"];
+  const vera = { ...wren(), name: "Vera" };
+  const tie = { id: "00000000-0000-4000-8000-0000000000aa", to: vera.id, name: "Vera", what: "keeper", line: "", reader: "everyone" as const };
+  const lamp = { ...wren(), id: "00000000-0000-4000-8000-0000000000ab", name: "The lamp", voice: null, ties: [tie] };
+  const voice = { ...vera.voice!, books: [book.id] };
+  const all = holdings({ characters: [{ ...vera, voice }], books: [{ book, pieces: [lamp] }] });
+  const { story } = draft({ kind: "character", content: { ...vera, voice } }, all, [book.id], { name: "The keeper" });
+  expect(story.books[0]?.pieces[0]?.ties?.[0]?.name).toBe("The keeper");
+  expect(JSON.stringify(story)).not.toContain("Vera");
+});

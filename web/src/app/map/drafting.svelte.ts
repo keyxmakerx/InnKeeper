@@ -84,6 +84,17 @@ export class MapDrafting implements OpenMap {
     );
   }
 
+  undescribed(): ReturnType<OpenMap["undescribed"]> {
+    return this.page.undescribed;
+  }
+
+  async leavePlain(places: MapPlace[], isPlain: boolean): Promise<boolean> {
+    const { page } = this;
+    if (!page.take([{ leave_empty: { places, empty: isPlain } }], undefined, page.maps.first)) return false;
+    await page.maps.flush();
+    return !page.maps.failed;
+  }
+
   /** The map that these words are for, and what makes it if it is new. */
   private mapFor(text: string): { map: string; first: MapStep[] } {
     const { ground, here, maps, knows } = this.page;

@@ -63,6 +63,11 @@ pub struct StoryLimits {
     /// What others call somebody, and the letters in one.
     pub nicknames: u32,
     pub nickname: u32,
+    /// Who and what belongs to one piece, and the letters in what they are to it and in
+    /// the line about it.
+    pub ties: u32,
+    pub tie_what: u32,
+    pub tie_line: u32,
 
     /// All texts of one piece, lorebook or scene together, in bytes of UTF-8.
     /// Leaves room for the rest within the 1 MB a record can hold.
@@ -106,6 +111,9 @@ pub const STORY_LIMITS: StoryLimits = StoryLimits {
     trait_text: 500,
     nicknames: 8,
     nickname: 60,
+    ties: 40,
+    tie_what: 60,
+    tie_line: 200,
 
     record_bytes: 600_000,
     public_bytes: 4_000_000,
@@ -124,6 +132,7 @@ pub enum StoryPart {
     Traits,
     Triggers,
     Links,
+    Ties,
     Openings,
     Examples,
     Starts,
@@ -400,6 +409,27 @@ impl Meter {
             .try_for_each(|one| self.text(StoryPart::Name, one, STORY_LIMITS.nickname))
     }
 
+    pub fn tie(
+        &mut self,
+        name: &Private<String>,
+        what: &Private<String>,
+        line: &Private<String>,
+    ) -> Checked {
+        let part = StoryPart::Ties;
+        for (text, most) in [
+            (name, STORY_LIMITS.name),
+            (what, STORY_LIMITS.tie_what),
+            (line, STORY_LIMITS.tie_line),
+        ] {
+            self.text(part, text, most)?;
+            // Each stands in one line of a prompt.
+            if text.expose().contains(['\n', '\r']) {
+                return Err(StoryProblem::NotOneLine { part });
+            }
+        }
+        Ok(())
+    }
+
     pub fn traits(&mut self, traits: &[Trait]) -> Checked {
         count(StoryPart::Traits, traits.len(), STORY_LIMITS.traits)?;
         traits.iter().try_for_each(|one| {
@@ -491,6 +521,11 @@ impl Piece {
         meter.usage(&self.usage)?;
         place(self.place)?;
         count(StoryPart::Links, self.links.len(), STORY_LIMITS.links)?;
+        count(StoryPart::Ties, self.ties.len(), STORY_LIMITS.ties)?;
+        unique(StoryPart::Ties, self.ties.iter().map(|tie| tie.id))?;
+        for tie in &self.ties {
+            meter.tie(&tie.name, &tie.what, &tie.line)?;
+        }
         if let Some(voice) = &self.voice {
             meter.text(StoryPart::Name, &voice.called, STORY_LIMITS.name)?;
             meter.text(StoryPart::Examples, &voice.examples, STORY_LIMITS.text)?;

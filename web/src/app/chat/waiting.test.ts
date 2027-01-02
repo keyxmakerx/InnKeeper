@@ -27,6 +27,7 @@ async function given({ data, story }: Inn) {
   const books = all.books.map(({ book }) => book.id);
   const chosen: Chosen = {
     books,
+    ties: [],
     messages: true,
     without_my_name: true,
     note: true,

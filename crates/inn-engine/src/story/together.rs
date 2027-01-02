@@ -478,6 +478,8 @@ pub fn cast_of(
         usage: _,
         place: _,
         links: _,
+        // Told to no other player yet.
+        ties: _,
         spoiler: _,
         voice: _,
         plan: _,
@@ -803,6 +805,8 @@ pub fn persona_to_send(piece: &Piece, picture: Option<Uuid>) -> PlayerPersona {
         usage: _,
         place: _,
         links: _,
+        // Told to no other player yet.
+        ties: _,
         spoiler: _,
         voice: _,
         plan: _,

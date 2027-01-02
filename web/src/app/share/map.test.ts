@@ -40,6 +40,7 @@ const DOT = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABAQAAAAA3bvkkAAAACklEQVR42mNgAAAAAgA
 const LINES = ["add 2 buildings: Old Mill, Smithy", "add 2 rooms: Loft, Store in Old Mill", "add river"].join("\n");
 const chosen: Chosen = {
   books: [],
+  ties: [],
   messages: false,
   without_my_name: true,
   note: false,
@@ -318,4 +319,40 @@ test("lore as it is in the story is read over there", async () => {
   expect(await left()).toEqual([]);
   // The original has nothing of it.
   expect(await data.get(inn.id)).toMatchObject({ content: { summary: inn.summary } });
+});
+
+test("the map and a ticked connection go along, and a place that comes only for the map brings none", async () => {
+  const tie = (at: number, name: string) => ({
+    id: `00000000-0000-4000-8000-0000000000a${at}`,
+    to: `00000000-0000-4000-8000-0000000000b${at}`,
+    name,
+    what: "aunt",
+    line: "",
+    reader: "everyone" as const,
+  });
+  const [ticked, other, ofPlace] = [tie(1, "Petra Holt"), tie(2, "Maud Ferris"), tie(3, "Silas Crewe")];
+  const { all, its } = await begun((records) => {
+    const give = (collection: string, name: string, ties: Piece["ties"] & object) => {
+      const one = records.find((one) => one.collection === collection && (one.content as Piece).name === name)!;
+      one.content = { ...(one.content as Piece), ties };
+    };
+    const marta = records.find(({ collection }) => collection === "character")!.content as Piece;
+    give("character", marta.name, [ticked, other]);
+    give("lore", "The Lantern Inn", [ofPlace]);
+  });
+  await its.put(true);
+  const made = put(all, { ...chosen, map: its.own, ties: [ticked.id] });
+  checkShare(made.share);
+  expect(mapsOf(made.share.story)).toBeDefined();
+  const { body, books } = made.share.story;
+  const { cast } = (body as Extract<typeof body, { scene: unknown }>).scene;
+  expect(cast.flatMap(({ piece }) => piece.ties ?? []).map(({ name }) => name)).toEqual(["Petra Holt"]);
+  expect(made.ties_left_out).toEqual([other.id]);
+  expect(books.flatMap(({ pieces }) => pieces).flatMap(({ ties = [] }) => ties)).toEqual([]);
+  expect(JSON.stringify(made.share)).toContain("The Lantern Inn");
+  for (const name of ["Maud Ferris", "Silas Crewe"]) expect(JSON.stringify(made.share)).not.toContain(name);
+
+  // Without the map there is the same to choose from.
+  expect(put(all, chosen).ties_left_out).toEqual([ticked.id, other.id]);
+  its.close();
 });

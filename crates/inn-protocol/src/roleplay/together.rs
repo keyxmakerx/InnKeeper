@@ -368,6 +368,7 @@ pub fn check_shared_map(map: &StoryMap) -> Checked {
     let is_clean = map.markers.is_empty()
         && map.brushes.is_empty()
         && map.thought_of.is_empty()
+        && map.plain_left.is_empty()
         && map.theme.name.expose().is_empty()
         && map.floors.iter().all(|floor| floor.picture.is_none())
         && !map.own.iter().any(is_own_picture);

@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use super::book::{ImportedBook, adopt, for_others, read_book, shareable, write_book};
+use super::book::{ImportedBook, InFile, adopt, for_others, read_book, write_book};
 use super::kept::{Carried, EXTENSION, Field, Kept, same, take_text, to_map};
 use super::renew_ids;
 use crate::Card;
@@ -26,10 +26,12 @@ pub struct ImportedCharacter {
 #[ts(export, export_to = "../engine/types/")]
 pub struct ExportedCard {
     pub card: Card,
-    /// Sections that only InnKeeper will find in the file. The screen says so.
+    /// Sections and ties that only InnKeeper will find in the file. The screen says so.
     pub only_here: Vec<Uuid>,
-    /// Sections that are not in the file at all. The screen says this too.
+    /// Sections and ties for no AI that are not in the file at all. The screen says this too.
     pub left_out: Vec<Uuid>,
+    /// Ties to somebody who is not in the file, which are not in it either.
+    pub ties_left_out: Vec<Uuid>,
 }
 
 crate::private_debug!(ImportedCharacter, ExportedCard);
@@ -70,20 +72,18 @@ pub fn character_from_card(
 /// A card has room for one lorebook, so the caller chooses if there are more.
 ///
 /// People share these files, so sections marked for no AI stay out, the
-/// creator's notes among them, unless the user picked them for `include`.
+/// creator's notes among them, unless the user picked them for `include`. So do ties to
+/// somebody who is not in the file.
 pub fn character_to_card(
     piece: &Piece,
     book: Option<(&Book, &[Piece])>,
     include: &[Uuid],
     new_id: &mut dyn FnMut() -> Uuid,
 ) -> ExportedCard {
-    let mut left_out = Vec::new();
-    let piece = &shareable(piece, include, &mut left_out);
-    let pieces: Vec<Piece> = book
-        .map_or(&[][..], |(_, pieces)| pieces)
-        .iter()
-        .map(|piece| shareable(piece, include, &mut left_out))
-        .collect();
+    let lore = book.map_or(&[][..], |(_, pieces)| pieces);
+    let mut file = InFile::of(lore.iter().chain([piece]), include);
+    let piece = &file.shareable(piece);
+    let pieces: Vec<Piece> = lore.iter().map(|piece| file.shareable(piece)).collect();
     let mut fresh = vec![piece.clone()];
     fresh.extend_from_slice(&pieces);
     renew_ids(&mut fresh, new_id);
@@ -98,11 +98,13 @@ pub fn character_to_card(
     }
     card.character_book =
         book.map(|(book, _)| write_book(book, &pieces, &fresh[1..], Reader::Character));
+    only_here.extend(piece.ties.iter().map(|tie| tie.id));
     only_here.extend(pieces.iter().flat_map(super::book::only_here));
     ExportedCard {
         card,
         only_here,
-        left_out,
+        left_out: file.left_out,
+        ties_left_out: file.ties_left_out,
     }
 }
 
@@ -213,6 +215,7 @@ fn read_card(card: &Card, split_headings: bool, new_id: &mut dyn FnMut() -> Uuid
         usage: Usage::default(),
         place: PromptPlace::default(),
         links: Vec::new(),
+        ties: Vec::new(),
         spoiler: false,
         voice: Some(Voice {
             called: source.nickname.clone().unwrap_or_default().into(),
@@ -393,7 +396,7 @@ fn to_u32(number: usize) -> u32 {
 mod tests {
     use inn_protocol::{Accent, EmptyPart, Plan, Shows, Stamp};
 
-    use super::super::testing::{counter, id, piece, section, with_wishes};
+    use super::super::testing::{counter, id, piece, section, tie, with_wishes};
     use super::*;
 
     const V1: &[u8] = include_bytes!("../../tests/fixtures/card_v1.json");
@@ -639,6 +642,54 @@ mod tests {
         assert_eq!(exported.left_out, [id(15)]);
         assert_eq!(has(&exported), 1);
         assert_eq!(exported.only_here, [id(12), id(22)]);
+    }
+
+    #[test]
+    fn ties_go_along_only_with_whoever_is_in_the_file() {
+        let mut character = made_here();
+        character.piece.ties = vec![
+            tie(101, Some(2), "Quay", "Sleeps above the nets."),
+            tie(102, Some(99), "PRIVATE", "PRIVATE"),
+        ];
+        let exported = export(&character);
+        assert_eq!(exported.ties_left_out, [id(102)]);
+        let json = exported.card.to_json();
+        let text = String::from_utf8(json.clone()).unwrap();
+        assert!(!text.contains("PRIVATE"));
+        assert!(![2, 101].iter().any(|n| text.contains(&id(*n).to_string())));
+        let after = import(&read(&json));
+        assert_eq!(after.piece.ties.len(), 1);
+        assert_eq!(
+            after.piece.ties[0].to,
+            Some(after.book.unwrap().pieces[0].id)
+        );
+
+        let ticked = import(&export_with(&character, &[id(102)]).card);
+        assert_eq!(ticked.piece.ties[1].to, None);
+        assert_eq!(ticked.piece.ties[1].name.expose(), "PRIVATE");
+
+        // One for no AI is named like a section for no AI, and goes along only if picked.
+        character.piece.ties = vec![inn_protocol::Tie {
+            reader: Reader::Nobody,
+            ..tie(104, Some(2), "Quay", "PRIVATE")
+        }];
+        let exported = export(&character);
+        assert_eq!(
+            (exported.left_out, exported.ties_left_out),
+            (vec![id(104)], vec![])
+        );
+        let picked = import(&export_with(&character, &[id(104)]).card);
+        assert_eq!(picked.piece.ties[0].line.expose(), "PRIVATE");
+
+        // Alone in the file, only a tie tells that this is more than a plain card.
+        let mut plain = piece(1, "Wren");
+        plain.voice = Some(Voice::default());
+        plain.ties = vec![tie(103, None, "{{user}}", "Rents her attic.")];
+        let alone = ImportedCharacter {
+            piece: plain,
+            book: None,
+        };
+        assert_eq!(import(&export(&alone).card).piece.ties.len(), 1);
     }
 
     #[test]

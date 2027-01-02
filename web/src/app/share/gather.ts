@@ -48,6 +48,8 @@ export interface Gathered {
   messages: SavedMessage[];
   /** How many events of a story stay behind, because they have not begun. */
   waiting: number;
+  /** Whom ties lead to that are not in any of it, only to tell what may be named. */
+  tied: Piece[];
 }
 
 /** Something that it needs does not open, or is not on this device. */
@@ -78,18 +80,32 @@ export async function gather(data: Data, what: Shareable, id: string): Promise<G
     return pieces.flatMap((piece) => (piece ? [{ piece, collection, parent: null }] : []));
   };
 
+  /** None of them goes along. One that is not there or does not open is missing here. */
+  const tied = async (all: Gathered): Promise<Gathered> => {
+    const pieces = [...[...all.pieces, ...all.cast, ...all.personas].map(({ piece }) => piece), ...all.books.flatMap((one) => one.pieces)];
+    const known = new Set([...pieces, ...characters].map(({ id }) => id));
+    const asked = new Set(pieces.flatMap(({ ties = [] }) => ties.flatMap(({ to }) => (to && !known.has(to) ? [to] : []))));
+    const items = await Promise.all([...asked].map((id) => data.get(id)));
+    return {
+      ...all,
+      tied: items.flatMap((item) =>
+        item?.state === "open" && (item.collection === "lore" || item.collection === "persona") ? [openPiece(item.content)] : [],
+      ),
+    };
+  };
+
   const [kinds, characters] = await Promise.all([all("kind", openKind), all("character", openPiece)]);
-  const nothing = { cast: [], personas: [], pieces: [], books: [], messages: [], waiting: 0, kinds, characters };
+  const nothing = { cast: [], personas: [], pieces: [], books: [], messages: [], waiting: 0, tied: [], kinds, characters };
   if (what === "character") {
     const [own] = await kept([id], "character");
     if (!own) throw new Incomplete();
     const its = await books(own.piece.voice?.books ?? []);
-    return { ...nothing, name: own.piece.name, what: { character: own.piece }, pieces: [own], books: its };
+    return tied({ ...nothing, name: own.piece.name, what: { character: own.piece }, pieces: [own], books: its });
   }
   if (what === "lorebook") {
     const [own] = await book(id);
     if (!own) throw new Incomplete();
-    return { ...nothing, name: own.book.name, what: "lorebook", books: [own] };
+    return tied({ ...nothing, name: own.book.name, what: "lorebook", books: [own] });
   }
   const story = await read(id, (saved) => openRoleplay(JSON.stringify(saved)));
   if (!story) throw new Incomplete();
@@ -112,7 +128,7 @@ export async function gather(data: Data, what: Shareable, id: string): Promise<G
   // Lore of this story alone is in a book with the story's id, and a copy needs its own.
   const itsOwn = crypto.randomUUID();
   const as = (id: string) => (id === story.id ? itsOwn : id);
-  return {
+  return tied({
     ...nothing,
     name: story.name,
     what: { story: { ...roleplay, books: roleplay.books.map(as) } },
@@ -125,7 +141,7 @@ export async function gather(data: Data, what: Shareable, id: string): Promise<G
     })),
     messages: messagesHere(messages, [...here.same]),
     waiting: here.waiting,
-  };
+  });
 }
 
 /** From the newest message back to the first, oldest first. Throws if one between is missing. */
@@ -148,6 +164,8 @@ export interface Chosen extends ShareChoice {
   books: readonly string[];
   /** The map, if it goes along with its story. */
   map?: OwnMap | undefined;
+  /** Ids of ties that go along by name, though whom they lead to does not. */
+  ties: readonly string[];
 }
 
 /** The personas who write or are present in the messages that go along, by id. */
@@ -227,7 +245,7 @@ export function toRead(all: Gathered, chosen: Chosen, story?: string): Marked[] 
 
 /** The copy without its pictures, and what the screen has to say about it. */
 export function put(all: Gathered, chosen: Chosen): Shared {
-  const { messages, books, map, ...choice } = chosen;
+  const { messages, books, ties, map, ...choice } = chosen;
   const { what } = all;
   const pieces = (kept: readonly Kept[]) => kept.map(({ piece }) => piece);
   const story: ToShare =
@@ -243,7 +261,7 @@ export function put(all: Gathered, chosen: Chosen): Shared {
         }
       : what;
   const ticked = all.books.filter(({ book }) => what === "lorebook" || books.includes(book.id));
-  const made = makeShare(story, ticked, all.kinds, all.characters, choice);
+  const made = makeShare(story, ticked, all.kinds, all.characters, choice, ties);
   if (map) finishMap(made.share, map.look, ticked.length);
   return made;
 }

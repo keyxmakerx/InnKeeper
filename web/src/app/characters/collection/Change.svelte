@@ -31,6 +31,8 @@
   import FromCollection from "../story/FromCollection.svelte";
   import GoesTo from "../story/GoesTo.svelte";
   import OpenThing from "../story/OpenThing.svelte";
+  import { Beyond } from "../beyond.svelte";
+  import { isSurprise } from "../ties";
   import { isPerson, linkableOf, peopleIn, rowOf } from "../story/values";
   import { standsIn, whereItStands } from "../homes";
   import Losing from "../Losing.svelte";
@@ -89,6 +91,19 @@
   const linkable = $derived(
     [...shelf.characters, ...shelf.lore].map((piece) => linkableOf(piece, page.kinds)),
   );
+  const around = $derived({
+    pieces: [...shelf.characters, ...shelf.personas, ...shelf.lore],
+    kinds: page.kinds,
+    pictures,
+    yours: shelf.personas.map(({ id }) => id),
+    // Its name is a surprise everywhere but on its own page.
+    covers: (one: string) => {
+      const piece = page.piece(one) ?? shelf.get<Piece>(one);
+      return one !== id && (piece ? isSurprise(piece) : beyond.covers(one));
+    },
+  });
+  // svelte-ignore state_referenced_locally
+  const beyond = new Beyond(data, () => around.pieces);
   $effect(() => pictures.want(person?.picture ?? null));
   const visit = (id: string) => (location.hash = address.change(id));
   const lineOf = (piece: Piece): PieceLine =>
@@ -248,6 +263,8 @@
       {line}
       {persona}
       {linkable}
+      {around}
+      mindmap={address.mindmap(piece.id)}
       onpicture={(id) => (painting = id)}
       onvisit={visit}
       onopen={person ? undefined : (id) => (open = id)}
@@ -416,6 +433,7 @@
       moreBooks={theirs.length > 1}
       {persona}
       src={pictures.get(person.picture)}
+      known={[...shelf.characters, ...shelf.personas, ...shelf.lore]}
       uses={() => shelf.uses(id)}
       {stands}
       whole

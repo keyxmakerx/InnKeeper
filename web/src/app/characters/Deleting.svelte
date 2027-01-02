@@ -321,7 +321,7 @@
     {/if}
     {#if others}
       {#if one}<p role="status">{plan ? usedBy(one.id).replace(/\.?$/, ".") : ""}{#if looked?.whenMade(one.id)}{" "}{withCapital(looked.whenMade(one.id))}.{/if}</p>{/if}
-      <p>A story that uses one of them keeps a copy of its own.{#if scenesLose}{" "}A scene does not: it stays, but without them.{/if}{#if has("lorebook")}{" "}A lorebook goes with its lore.{/if}</p>
+      <p>A story that uses one of them keeps a copy of its own.{#if scenesLose}{" "}A scene does not: it stays, but without them.{/if}{#if has("lorebook")}{" "}A lorebook goes with its lore.{/if}{#if plan?.named}{" "}The connections of others keep the name.{/if}</p>
     {/if}
     {#if changed.size}
       <Notice look="problem" title="Nothing is deleted yet">Something changed while you looked. It stays, and says so in the list.</Notice>

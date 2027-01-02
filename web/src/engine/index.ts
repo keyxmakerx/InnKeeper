@@ -29,6 +29,8 @@ import type { DirectorQuestion } from "./types/DirectorQuestion";
 import type { BuiltInStart } from "./types/BuiltInStart";
 import type { ExportedBook } from "./types/ExportedBook";
 import type { ExportedCard } from "./types/ExportedCard";
+import type { Home } from "./types/Home";
+import type { MapHome } from "../protocol/MapHome";
 import type { ImportedBook } from "./types/ImportedBook";
 import type { ImportedCharacter } from "./types/ImportedCharacter";
 import type { Copied } from "./types/Copied";
@@ -598,6 +600,13 @@ export const openKind = (saved: unknown) => answer<Kind>(() => core.openKind(jso
 export const builtInKind = (kind: BuiltInKind) =>
   answer<BuiltInStart>(() => core.builtInKind(json(kind)));
 
+/**
+ * Where somebody lives, by their connections. In a story its map counts first, so give
+ * the usual places there as `homes`.
+ */
+export const homeOf = (piece: Piece, homes: readonly MapHome[], pieces: readonly Piece[]) =>
+  answer<Home | null>(() => core.homeOf(json(piece), json(homes), json(pieces)));
+
 /** A new piece without a name. `kinds` are the user's own. */
 export const newPiece = (kind: KindRef, kinds: readonly Kind[]) =>
   answer<Piece>(() => core.newPiece(json(kind), json(kinds), newId));
@@ -614,8 +623,8 @@ export const bookFromLorebook = (book: Lorebook, name: string, split: boolean) =
   answer<ImportedBook>(() => core.bookFromLorebook(json(book), name, split, newId));
 
 /**
- * Sections for no AI stay out, unless `include` holds their ids. Show the user
- * what was `left_out`, and what is `only_here`: other programs do not find it.
+ * Sections for no AI, and ties to somebody who is not in the file, stay out, unless
+ * `include` holds their ids. Show the user what was `left_out` and `ties_left_out`, and what is `only_here`: other programs do not find it.
  */
 export const characterToCard = (piece: Piece, book: ImportedBook | undefined, include: string[]) =>
   answer<ExportedCard>(() =>
@@ -675,7 +684,8 @@ export type ToPublish =
 /**
  * Makes the readable copy for the library. `books` are the lorebooks that the
  * user ticked, and `characters` are all of the user's. `numbers` are those that
- * came with the last revision.
+ * came with the last revision. A tie to somebody who is not in the item stays out,
+ * unless `ties` holds its id. Show the user what was `ties_left_out`.
  */
 export const prepareItem = (
   what: ToPublish,
@@ -683,6 +693,7 @@ export const prepareItem = (
   kinds: readonly Kind[],
   characters: readonly Piece[],
   numbers: Numbers = { given: {}, used: 0 },
+  ties: readonly string[] = [],
 ) =>
   answer<Prepared>(() =>
     core.prepareItem(
@@ -690,6 +701,7 @@ export const prepareItem = (
       json(books.map(({ book, pieces }) => [book, pieces])),
       json(kinds),
       json(characters),
+      json(ties),
       json(numbers),
     ),
   );
@@ -732,6 +744,7 @@ export const makeShare = (
   kinds: readonly Kind[],
   characters: readonly Piece[],
   choice: ShareChoice,
+  ties: readonly string[] = [],
 ) =>
   answer<Shared>(() =>
     core.makeShare(
@@ -739,6 +752,7 @@ export const makeShare = (
       json(books.map(({ book, pieces }) => [book, pieces])),
       json(kinds),
       json(characters),
+      json(ties),
       json(choice),
     ),
   );

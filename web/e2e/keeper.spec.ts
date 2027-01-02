@@ -1407,6 +1407,67 @@ test("after Keeper read text by others, only the changes that are ticked are kep
   await expect(mark("Watchtower")).toHaveCount(0);
 });
 
+for (const size of ["computer", "phone"] as const) {
+  test(`places with only a name are said, described on a press, or left empty, on a ${size}`, async ({ page }) => {
+    await page.setViewportSize(sizes[size]);
+    await enter(page);
+    await page.locator('[data-part="world"]').getByRole("link", { name: "Map" }).click();
+    await button(page, "Draw").click();
+    ai.moves = ["MAP\nadd place: Old Mill, north of The Lantern Inn\nadd place: Ferry Landing, east of The Lantern Inn\nEND"];
+    await button(page, "Say what to change").click();
+    await page.getByRole("textbox", { name: "Say what to change" }).fill("A mill and a ferry");
+    await page.keyboard.press("Enter");
+    await panel(page).getByRole("button", { name: "Let it read" }).click();
+    await page.getByRole("region", { name: "What Keeper would change" }).getByRole("button", { name: "Keep" }).click();
+    await button(page, "Done").click();
+    await button(page, "Ask Keeper").click();
+    const line = panel(page).getByRole("group", { name: "What is still empty" });
+    const both = /^(Old Mill and Ferry Landing|Ferry Landing and Old Mill) have no description yet\./;
+    const isSaid = async () => {
+      await panel(page).getByRole("button", { name: "Start over" }).click();
+      await expect(line).toContainText(both);
+    };
+    await isSaid();
+    await line.scrollIntoViewIfNeeded();
+    await settled(page);
+    await expectAccessible(page);
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/places-line-${size}.png` });
+
+    const before = ai.asked.length;
+    const describes = (name: string, line: string, text: string) => ({ kind: "place", name, line, sections: [{ title: "Description", text }] });
+    ai.moves = [{
+      draft: describes("Old Mill", "A watermill that has stood still for years.", "The wheel is green with moss, and swallows nest in the hopper. It smells of old flour and wet stone."),
+      "draft#2": describes("Ferry Landing", "Where the flat ferry ties up.", "A few planks on posts, a bell on a rope, and a bench for whoever waits. The river is loud here."),
+    }];
+    await line.getByRole("button", { name: "Fill in" }).click();
+    const question = panel(page).getByRole("button", { name: "Let it read" });
+    const card = panel(page).getByRole("region", { name: "Draft: Old Mill" });
+    await expect(question.or(card)).toBeVisible();
+    if (await question.isVisible()) await question.click();
+    await expect(card).toContainText("swallows nest in the hopper");
+    await expect(line).toHaveCount(0);
+    expect(ai.asked.length - before).toBe(1);
+    await settled(page);
+    await expectAccessible(page);
+    await card.scrollIntoViewIfNeeded();
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/places-card-${size}.png` });
+    await card.getByRole("button", { name: "Keep all", exact: true }).click();
+    await expect(card.getByRole("button", { name: /^Keep/ })).toHaveCount(0);
+
+    // The other one is offered again in a new conversation, and can stay without.
+    await panel(page).getByRole("button", { name: "Start over" }).click();
+    await expect(line).toContainText("Ferry Landing has no description yet.");
+    await line.getByRole("button", { name: "Leave empty" }).click();
+    await expect(line).toContainText("Stays empty.");
+    await button(page, "Close Keeper").click();
+
+    // Its description stands on the map, where the name was.
+    await page.locator("[data-mark]").filter({ hasText: "Old Mill" }).click();
+    await expect(page.locator("main")).toContainText("A watermill that has stood still for years.");
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/places-map-${size}.png` });
+  });
+}
+
 test("nothing of the map lies over Keeper’s window", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 850 });
   await enter(page);

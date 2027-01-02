@@ -50,6 +50,19 @@ pub fn built_in_kind(kind: &str) -> Answer {
     write(&story::built_in_kind(read::<BuiltInKind>(kind)?))
 }
 
+/// Where somebody lives, or null. `homes` are those on the map of the story, if it is
+/// asked for one, and `pieces` what it holds.
+#[wasm_bindgen(js_name = homeOf)]
+pub fn home_of(piece: &str, homes: &str, pieces: &str) -> Answer {
+    let pieces: Vec<Piece> = read(pieces)?;
+    let pieces: Vec<&Piece> = pieces.iter().collect();
+    write(&story::home_of(
+        &read(piece)?,
+        &read::<Vec<_>>(homes)?,
+        &pieces,
+    ))
+}
+
 /// The moods that the AI is told how to show.
 #[wasm_bindgen(js_name = moodList)]
 pub fn mood_list() -> Answer {
@@ -88,7 +101,8 @@ pub fn book_from_lorebook(
 }
 
 /// `book` is null or a lorebook with its pieces. `include` are the ids of
-/// sections for no AI that go along all the same.
+/// sections for no AI, and of ties to somebody who is not in the file, that go along all
+/// the same.
 #[wasm_bindgen(js_name = characterToCard)]
 pub fn character_to_card(
     piece: &str,
@@ -184,15 +198,23 @@ enum ToShare {
 }
 
 /// `books` are the lorebooks that the user ticked, with their pieces, and
-/// `characters` are all of the user's.
+/// `characters` are all of the user's. `ties` as in `prepareItem`.
 #[wasm_bindgen(js_name = makeShare)]
-pub fn make_share(what: &str, books: &str, kinds: &str, characters: &str, choice: &str) -> Answer {
+pub fn make_share(
+    what: &str,
+    books: &str,
+    kinds: &str,
+    characters: &str,
+    ties: &str,
+    choice: &str,
+) -> Answer {
     let what: ToShare = read(what)?;
     let books: Vec<(Book, Vec<Piece>)> = read(books)?;
     let books: Vec<_> = books.iter().map(|(book, all)| (book, &all[..])).collect();
     let kinds: Vec<Kind> = read(kinds)?;
     let characters: Vec<Piece> = read(characters)?;
     let characters: Vec<&Piece> = characters.iter().collect();
+    let ties: Vec<Uuid> = read(ties)?;
     let choice: story::ShareChoice = read(choice)?;
     let item = |subject| {
         let selection = story::Selection {
@@ -200,6 +222,7 @@ pub fn make_share(what: &str, books: &str, kinds: &str, characters: &str, choice
             books: &books,
             kinds: &kinds,
             characters: &characters,
+            ties: &ties,
         };
         story::share_item(selection, choice.explicit)
     };
@@ -221,6 +244,7 @@ pub fn make_share(what: &str, books: &str, kinds: &str, characters: &str, choice
                 books: &books,
                 kinds: &kinds,
                 characters: &characters,
+                ties: &ties,
                 messages,
                 maps: maps.as_deref().map(|(whole, pick)| (whole.all(), pick)),
             };

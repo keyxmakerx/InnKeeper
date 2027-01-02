@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { beforeAll, expect, test } from "vitest";
 import type { PublicMaps } from "../../protocol/PublicMaps";
+import type { PublicScene } from "../../protocol/PublicScene";
 import type { PublicStory } from "../../protocol/PublicStory";
 import type { Share } from "../../protocol/Share";
 import { loadVault } from "../data/testing";
@@ -52,6 +53,10 @@ async function filled(): Promise<Share> {
     { picture: { picture: 0, description: "" } },
   ];
   scene.cast[0]!.piece.sections[0]!.traits = [{ name: "", text: "" }];
+  scene.cast[0]!.piece.ties = [
+    { to: null, name: "", what: "", line: "", reader: "character" },
+    { to: scene.cast[1]!.piece.number, name: "", what: "", line: "", reader: "narrator" },
+  ];
   scene.groups = [{ number: 900, name: "" }];
   scene.cast[0]!.group = 900;
   const stamp = { time: "", place: "" };
@@ -119,6 +124,10 @@ test("a place is told in words", async () => {
   const { where } = placeAt(share, "/story/body/scene/cast/0/piece/sections/0/text");
   expect(where).toMatch(/Marta Quill, Profile$/);
   expect(placeAt(share, "/story/nothing/here").text).toBe("");
+  const { scene } = share.story.body as { scene: PublicScene };
+  scene.cast[0]!.piece.ties = [{ to: null, name: "Tobias", what: "brother", line: "Taught Robin.", reader: "everyone" }];
+  const line = placeAt(share, "/story/body/scene/cast/0/piece/ties/0/line");
+  expect(line).toEqual({ where: expect.stringMatching(/Marta Quill, connection to Tobias$/), text: "Taught Robin." });
 });
 
 test("the words around a name are found in a long text", () => {

@@ -150,6 +150,16 @@
    "links": [
     "00000000-0000-4000-8000-000000000002"
    ],
+   "ties": [
+    {
+     "id": "00000000-0000-4000-8000-000000000a01",
+     "to": "00000000-0000-4000-8000-000000000002",
+     "name": "Tobias",
+     "what": "brother",
+     "line": "Rows out for her in any weather.",
+     "reader": "character"
+    }
+   ],
    "spoiler": true,
    "voice": {
     "called": "Captain Wren",
@@ -1468,6 +1478,16 @@
      "links": [
       "00000000-0000-4000-8000-000000000002"
      ],
+     "ties": [
+      {
+       "id": "00000000-0000-4000-8000-000000000a01",
+       "to": "00000000-0000-4000-8000-000000000002",
+       "name": "Tobias",
+       "what": "brother",
+       "line": "Rows out for her in any weather.",
+       "reader": "character"
+      }
+     ],
      "spoiler": true,
      "voice": {
       "called": "Captain Wren",
@@ -2319,6 +2339,15 @@
          "links": [
           2
          ],
+         "ties": [
+          {
+           "to": 2,
+           "name": "Tobias",
+           "what": "brother",
+           "line": "Rows out for her in any weather.",
+           "reader": "character"
+          }
+         ],
          "spoiler": true,
          "voice": {
           "called": "Captain",
@@ -2487,6 +2516,15 @@
         },
         "place": "auto",
         "links": [],
+        "ties": [
+         {
+          "to": null,
+          "name": "Tobias",
+          "what": "brother",
+          "line": "Rows out for her in any weather.",
+          "reader": "character"
+         }
+        ],
         "spoiler": true,
         "voice": null,
         "plan": {
@@ -2692,6 +2730,15 @@
      "links": [
       2
      ],
+     "ties": [
+      {
+       "to": 2,
+       "name": "Tobias",
+       "what": "brother",
+       "line": "Rows out for her in any weather.",
+       "reader": "character"
+      }
+     ],
      "spoiler": true,
      "voice": {
       "called": "Captain",
@@ -2798,6 +2845,15 @@
        },
        "place": "auto",
        "links": [],
+       "ties": [
+        {
+         "to": null,
+         "name": "Tobias",
+         "what": "brother",
+         "line": "Rows out for her in any weather.",
+         "reader": "character"
+        }
+       ],
        "spoiler": true,
        "voice": null,
        "plan": {
@@ -2952,6 +3008,15 @@
        },
        "place": "auto",
        "links": [],
+       "ties": [
+        {
+         "to": null,
+         "name": "Tobias",
+         "what": "brother",
+         "line": "Rows out for her in any weather.",
+         "reader": "character"
+        }
+       ],
        "spoiler": true,
        "voice": null,
        "plan": {
@@ -3509,6 +3574,15 @@
        },
        "place": "auto",
        "links": [],
+       "ties": [
+        {
+         "to": null,
+         "name": "Tobias",
+         "what": "brother",
+         "line": "Rows out for her in any weather.",
+         "reader": "character"
+        }
+       ],
        "spoiler": true,
        "voice": null,
        "plan": {

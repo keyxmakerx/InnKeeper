@@ -53,22 +53,35 @@ function both(base: unknown, mine: unknown, theirs: unknown): unknown {
     return lists(base, mine, theirs) ?? mine;
   }
   if (isObject(base) && isObject(mine) && isObject(theirs)) {
-    return "reader" in mine ? sections(base, mine, theirs) : objects(base, mine, theirs);
+    return withLists(base, mine, theirs);
   }
   return mine;
 }
 
-/** A section leaves out its traits while it has none, and then has the same shape all the same. */
-function sections(base: Fields, mine: Fields, theirs: Fields): Fields {
-  const whole = [mine, theirs, base].find((one) => one.traits);
-  if (!whole) return objects(base, mine, theirs);
-  const filled = ({ traits, ...rest }: Fields): Fields => ({ ...rest, traits: traits ?? [] });
+/** The lists that the shared core leaves out while they are empty. Whoever has one and
+ * whoever has none have the same shape all the same. */
+const LISTS = ["traits", "nicknames", "ties", "left_empty"];
+
+function withLists(base: Fields, mine: Fields, theirs: Fields): Fields {
+  /** Each list that somebody has, with the field that it stands behind there. */
+  const behind = LISTS.flatMap((list) => {
+    const whole = [mine, theirs, base].find((one) => one[list]);
+    const fields = Object.keys(whole ?? {});
+    return whole ? [[list, fields[fields.indexOf(list) - 1]] as const] : [];
+  });
+  if (!behind.length) return objects(base, mine, theirs);
+  const filled = (all: Fields): Fields =>
+    Object.fromEntries(
+      Object.entries(all).flatMap(([field, value]) => [
+        ...(LISTS.includes(field) ? [] : [[field, value] as const]),
+        ...behind.flatMap(([list, after]) => (after === field ? [[list, all[list] ?? []] as const] : [])),
+      ]),
+    );
   const ours = filled(mine);
   const merged = objects(filled(base), ours, filled(theirs));
   // Of another shape.
   if (merged === ours) return mine;
-  const isLeft = (field: string) => field !== "traits" || !same(merged.traits, []);
-  return Object.fromEntries(Object.keys(whole).filter(isLeft).map((field) => [field, merged[field]]));
+  return Object.fromEntries(Object.entries(merged).filter(([field, value]) => !LISTS.includes(field) || !same(value, [])));
 }
 
 function objects(base: Fields, mine: Fields, theirs: Fields): Fields {

@@ -146,6 +146,10 @@ export const full = (): PublicStory => ({
             ...piece(1, "Wren"),
             picture: 1,
             links: [4],
+            ties: [
+              { to: null, name: "Tobias", what: "brother", line: "Rows out for her", reader: "everyone" },
+              { to: 4, name: "The flood", what: "saw it come", line: "Never told anybody", reader: "everyone" },
+            ],
             voice: {
               called: "Little Wren",
               openings: [
