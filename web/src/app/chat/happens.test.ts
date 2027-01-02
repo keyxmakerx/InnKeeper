@@ -192,7 +192,7 @@ test("whoever is away and is named can be brought in", async () => {
   expect(calledFor(inn.story)).toEqual([]);
   inn.answers[0] = "Ask Osric.\n[Next: Sam]";
   await say(inn, "Who knows the way?");
-  expect(calledFor(inn.story)).toEqual([{ id, isNamed: true }]);
+  expect(calledFor(inn.story)).toEqual([{ id, isNamed: true, isSpokenTo: false }]);
   await inn.story.bring(id);
   expect(calledFor(inn.story)).toEqual([]);
 });
@@ -208,7 +208,7 @@ test("a word of somebody's lore is not their name", async () => {
   }));
   inn.answers[0] = "A chessboard stands in the corner.\n[Next: Sam]";
   await say(inn, "I look around.");
-  expect(calledFor(inn.story)).toEqual([{ id, isNamed: false }]);
+  expect(calledFor(inn.story)).toEqual([{ id, isNamed: false, isSpokenTo: false }]);
 });
 
 test("the two events that Keeper writes with a scene start one after the other, and nobody presses anything", async () => {

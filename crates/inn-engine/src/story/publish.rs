@@ -500,6 +500,8 @@ impl Publisher<'_> {
                 accent: page.accent,
                 blocks: Vec::new(),
             },
+            // Only if the user picks it, by [`publish_with_scene`](crate::map::publish_with_scene).
+            map: None,
         };
         for CastGroup { id, name } in groups {
             let is_member = |member: &CastMember| {

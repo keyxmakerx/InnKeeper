@@ -8,29 +8,36 @@
   import Notice from "../../ui/Notice.svelte";
   import Row from "../../ui/Row.svelte";
   import Switch from "../../ui/Switch.svelte";
-  import { nameKey, wayKey } from "./own-map.svelte";
+  import { nameKey, openMaps, wayKey, withOuter } from "./own-map.svelte";
 
   type Props = {
     offer: MapOffer;
     pick: MapPick;
     /** Places whose text an AI wrote on, out of the story. */
     written?: ReadonlySet<string>;
+    /** Places that only somebody who is a spoiler brings along. */
+    secret?: ReadonlySet<string>;
+    /** It comes with its scene, whose lorebooks say which texts go along. */
+    scene?: boolean;
     /** Pictures under the map can go along, because it stays the user's own. */
     under?: boolean;
   };
-  let { offer, pick = $bindable(), written = new Set(), under = false }: Props = $props();
+  let { offer, pick = $bindable(), written = new Set(), secret = new Set(), scene = false, under = false }: Props = $props();
 
   const picked = $derived(new Set(pick.places));
   const texts = $derived(new Set(pick.texts));
   const ways = $derived(new Set(pick.ways.map(wayKey)));
   const nameOf = $derived(new Map(offer.places.map(({ place, name }) => [place, name || "Untitled"])));
   /** Those on the map itself, and on the smaller maps that go along. */
-  const shown = $derived(offer.places.filter(({ map }) => map === pick.map || pick.inner.includes(map)));
+  const shown = $derived.by(() => {
+    const maps = scene ? openMaps(offer, pick) : new Set([pick.map, ...pick.inner]);
+    return offer.places.filter(({ map }) => maps.has(map));
+  });
   const groups = $derived(
     (
       [
         ["own", "Places you wrote or drew", "place"],
-        ["story", "Places that only the story or an AI named", "scroll"],
+        ["story", scene ? "Places that only the scene or an AI named" : "Places that only the story or an AI named", "scroll"],
         ["spoiler", "Places marked as spoilers", "eye"],
       ] as const
     )
@@ -72,12 +79,14 @@
   function put(places: readonly OfferedPlace[], on: boolean) {
     const which = new Set(places.map(({ place }) => place));
     const others = pick.places.filter((one) => !which.has(one));
-    const next = on ? [...others, ...which] : others;
+    // A room of a scene brings its house.
+    const along = on && scene ? withOuter(offer, pick.map, which) : { places: which, inner: [] };
+    const next = on ? [...new Set([...others, ...along.places])] : others;
     const has = new Set(next);
     // Ways that the user drew come back with their places.
     const back = offer.ways.filter(
       ({ drawn, between: [from, to] }) =>
-        on && drawn && has.has(from) && has.has(to) && (which.has(from) || which.has(to)),
+        on && drawn && has.has(from) && has.has(to) && (along.places.has(from) || along.places.has(to)),
     );
     const kept = pick.ways.filter(([from, to]) => has.has(from) && has.has(to));
     const keys = new Set(kept.map(wayKey));
@@ -86,7 +95,7 @@
       places: next,
       texts: pick.texts.filter((one) => has.has(one)),
       ways: [...kept, ...back.map(({ between }) => between).filter((one) => !keys.has(wayKey(one)))],
-      inner: pick.inner.filter((one) => {
+      inner: [...new Set([...pick.inner, ...along.inner])].filter((one) => {
         const inside = offer.maps.find(({ map }) => map === one)?.inside;
         return inside && has.has(inside);
       }),
@@ -102,14 +111,18 @@
 <div class="all">
   {#each groups as { source, title, icon, places } (source)}
     {const count = $derived(places.filter(({ place }) => picked.has(place)).length)}
-    <Row {title} {icon} line="{count} of {places.length} go along" open={source === "own"}>
-      {#if source === "story"}
+    <Row {title} {icon} line="{count} of {places.length} go along" open={source === "own" || (source === "story" && scene)}>
+      {#if source === "story" && scene}
+        <p class="quiet">Keeper can have thought these up, or they stand in how the scene begins. Look at each name before it goes along.</p>
+      {:else if source === "story"}
         <Notice look="warning">
           These names come out of what was written while playing, also by others, or were thought up by
           an AI that had read it. Look at each one.
         </Notice>
       {:else if source === "spoiler"}
-        <p class="quiet">Whoever takes the map sees these only once they ask for the spoilers.</p>
+        <p class="quiet">
+          Whoever takes the {scene ? "scene" : "map"} sees these only once they ask for the spoilers.
+        </p>
       {/if}
       {#if places.length > 3}
         <div class="row">
@@ -123,10 +136,11 @@
             <Switch
               look="box"
               label={one.name || "Untitled"}
+              {...secret.has(one.place) && { hint: "Stands in the lorebook of somebody who is a spoiler. On the map everybody sees its name at once." }}
               {...one.in_spoiler && { hint: "Lies in a place marked as a spoiler, so it shows only with that." }}
               bind:checked={() => picked.has(one.place), (on) => put([one], on)}
             />
-            {#if one.has_text && picked.has(one.place)}
+            {#if one.has_text && picked.has(one.place) && !scene}
               <div class="text">
                 <Switch
                   look="box"
@@ -157,7 +171,7 @@
             <Switch
               look="box"
               label="{nameOf.get(between[0])} to {nameOf.get(between[1])}"
-              {...!drawn && { hint: "Only the story shows this one: somebody went there." }}
+              {...!drawn && !scene && { hint: "Only the story shows this one: somebody went there." }}
               bind:checked={() => ways.has(wayKey(between)), (on) => flipWay(between, on)}
             />
           </li>
@@ -183,7 +197,7 @@
                     inner: flip(pick.inner, map, on),
                     places: pick.places.filter((one) => !there.has(one)),
                   };
-                  put(offer.places.filter((one) => on && one.map === map && one.source === "own"), on);
+                  put(offer.places.filter((one) => on && one.map === map && ((one.source === "own" && !secret.has(one.place)) || (scene && one.source === "story"))), on);
                 }
               }
             />
@@ -200,7 +214,9 @@
       line="{count} of {all.length} go along"
       open={!under}
     >
-      {#if !under}
+      {#if scene}
+        <p class="quiet">Keeper can have given these. Without its tick, a wood or a river goes along and its name stays with you.</p>
+      {:else if !under}
         <Notice look="warning">
           An AI can have given these while you played. Without its tick, a wood or a river goes along and
           its name stays with you.

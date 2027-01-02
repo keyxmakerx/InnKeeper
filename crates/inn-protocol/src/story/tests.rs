@@ -274,6 +274,7 @@ fn public_scene() -> PublicStory {
                     description: text("A map"),
                 }],
             },
+            map: None,
         })),
         kinds: vec![PublicKind {
             number: 1,

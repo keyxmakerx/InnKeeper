@@ -208,13 +208,14 @@ export function whatHappened(story: Story, { events }: SavedMessage): string | u
 }
 
 /** Who is away and was called for by the last message. Asks no AI. `isNamed` is false
- * where only a word of what is written about them came up. */
-export function calledFor(story: Story): { id: string; isNamed: boolean }[] {
+ * where only a word of what is written about them came up, and `isSpokenTo` is true where
+ * the user spoke to them. */
+export function calledFor(story: Story): { id: string; isNamed: boolean; isSpokenTo: boolean }[] {
   const moment = story.moment(story.branch.at(-1)?.id ?? null);
   const elsewhere = new Set(moment?.roleplay.elsewhere.flatMap(({ people }) => people));
   try {
     const arrivals = moment ? arrivalsIn(storyOf(moment, 0)) : [];
-    return arrivals.filter(({ id }) => !elsewhere.has(id)).map(({ id, reason }) => ({ id, isNamed: reason === "named" }));
+    return arrivals.filter(({ id }) => !elsewhere.has(id)).map(({ id, reason }) => ({ id, isNamed: reason !== "lore", isSpokenTo: reason === "spoken_to" }));
   } catch {
     return [];
   }

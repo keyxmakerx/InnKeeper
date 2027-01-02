@@ -3,8 +3,14 @@ import type { Narrator } from "./Narrator";
 import type { Page } from "./Page";
 import type { PublicCastGroup } from "./PublicCastGroup";
 import type { PublicCastMember } from "./PublicCastMember";
+import type { PublicMaps } from "./PublicMaps";
 import type { PublicSceneOpening } from "./PublicSceneOpening";
 import type { PublicSection } from "./PublicSection";
 import type { Turns } from "./Turns";
 
-export type PublicScene = { name: string, summary: string, picture: number | null, tags: Array<string>, sections: Array<PublicSection>, cast: Array<PublicCastMember>, groups: Array<PublicCastGroup>, narrator: Narrator, turns: Turns, openings: Array<PublicSceneOpening>, page: Page<number>, };
+export type PublicScene = { name: string, summary: string, picture: number | null, tags: Array<string>, sections: Array<PublicSection>, cast: Array<PublicCastMember>, groups: Array<PublicCastGroup>, narrator: Narrator, turns: Turns, openings: Array<PublicSceneOpening>, page: Page<number>, 
+/**
+ * The scene's map, if the user chose to include it. Its own name, summary, picture
+ * and tags stay empty, because those of the scene stand for it.
+ */
+map?: PublicMaps, };

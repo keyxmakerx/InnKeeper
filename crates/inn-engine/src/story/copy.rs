@@ -456,6 +456,8 @@ impl Copier<'_> {
             turns,
             openings,
             page,
+            // It goes below the copy, by [`take_maps`](crate::map::take_maps).
+            map: _,
         } = scene;
         let id = (self.new_id)();
         let group_ids: HashMap<u16, Uuid> = groups

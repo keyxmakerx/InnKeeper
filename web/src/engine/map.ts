@@ -257,11 +257,15 @@ export const prepareMaps = (
 ): [Prepared, MapBeside] =>
   answer(() => core.prepareMaps(json(whole), json(pick), json(kinds), json(numbers)));
 
+/** What `prepareItem` gave for a scene, with what was picked of its map. */
+export const addMaps = (prepared: Prepared, whole: WholeMaps, pick: MapPick, kinds: readonly Kind[]): Prepared =>
+  answer(() => core.addMaps(json(prepared), json(whole), json(pick), json(kinds)));
+
 /** Published maps as they are drawn. Null if the item holds none. */
 export const showMaps = (story: PublicStory, withSpoilers: boolean): ShownMaps | null =>
   answer(() => core.showMaps(json(story), withSpoilers));
 
-/** What of an item about maps is only for those who ask for the spoilers. Null for others. */
+/** What of an item's maps is only for those who ask for the spoilers. Null if it has none. */
 export const mapSecrets = (story: PublicStory): MapSecrets | null =>
   answer(() => core.mapSecrets(json(story)));
 

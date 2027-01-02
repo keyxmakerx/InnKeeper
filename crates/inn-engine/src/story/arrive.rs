@@ -26,6 +26,18 @@ pub fn arrivals_in(story: &Story) -> Vec<Arrival> {
         return Vec::new();
     };
     let mut found = arrivals(&scene);
+    // Nobody can call whom they do not know of, and who came would tell.
+    let is_spoiler = |id| {
+        story
+            .characters
+            .iter()
+            .any(|one| one.id == id && one.spoiler)
+    };
+    for one in found.iter_mut().filter(|one| is_spoiler(one.id)) {
+        if one.reason == ArrivalReason::SpokenTo {
+            one.reason = ArrivalReason::Named;
+        }
+    }
 
     let saved = &story.roleplay;
     let in_cast = |piece: &&Piece| saved.cast.iter().any(|member| member.piece == piece.id);
@@ -211,6 +223,11 @@ mod tests {
         let mut spoiler = story("The harbour.");
         spoiler.characters[1].spoiler = true;
         assert!(found(&spoiler).is_empty());
+
+        let mut called = story("\"Ilse?\"");
+        assert_eq!(found(&called), [(id(2), ArrivalReason::SpokenTo)]);
+        called.characters[1].spoiler = true;
+        assert_eq!(found(&called), [(id(2), ArrivalReason::Named)]);
 
         let mut hidden = story("The harbour.");
         hidden.branch[0].hidden = true;

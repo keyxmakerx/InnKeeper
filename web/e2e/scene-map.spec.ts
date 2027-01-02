@@ -1,11 +1,11 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { button, join, someone } from "./account/people";
 import { expectAccessible, sizes } from "./gallery/checks";
 
 // The server of the story tests.
 test.use({ baseURL: "http://localhost:8094", contextOptions: { reducedMotion: "reduce" } });
 
-const mark = (page: Page, name: string) => page.locator("[data-mark]").filter({ hasText: name });
+const mark = (page: Page | Locator, name: string) => page.locator("[data-mark]").filter({ hasText: name });
 const heading = (page: Page, name: string) => page.getByRole("heading", { level: 1, name, exact: true });
 const saved = (page: Page) =>
   expect
@@ -51,7 +51,7 @@ test("a scene gets a map, and a story that begins from it has a copy", async ({ 
 
   await button(page, "Settings of the map").click();
   const settings = page.getByRole("dialog");
-  await expect(settings).toContainText("If you share or publish the scene, the map stays with you.");
+  await expect(settings).toContainText("If you publish the scene, you pick whether the map goes along.");
   await expect(settings).not.toContainText("Show everyone");
   await expect(settings).not.toContainText("Beyond this story");
   await page.keyboard.press("Escape");
@@ -74,6 +74,90 @@ test("a scene gets a map, and a story that begins from it has a copy", async ({ 
   await page.goto(scene);
   await toMap(page);
   await expect(mark(page, "Old Mill")).toBeVisible();
+});
+
+/** On the shelf by its name. Returns what was sent. */
+async function publish(page: Page) {
+  await button(page, "Look it over").click();
+  await page.waitForTimeout(700);
+  await expect(page.getByText("Looking for your private things in it…")).toHaveCount(0);
+  const all = page.getByRole("button", { name: /^Leave (it|all)/ });
+  while (await all.count()) await all.last().click();
+  await page.getByRole("checkbox", { name: "I have looked through it" }).check();
+  const sent = page.waitForRequest((request) => request.url().includes("/api/library/publish"));
+  await page.getByRole("button", { name: /^Publish( the new version)?$/ }).click();
+  await expect(heading(page, "It is on the shelf")).toBeFocused();
+  return (await sent).postData()!;
+}
+
+test("a published scene brings its map, and only with a tick", async ({ page, browser }) => {
+  test.slow();
+  const name = `Lantern ${Math.random().toString(36).slice(2, 8).replace(/\d/g, "x")}`;
+  const goes = page.getByRole("switch", { name: "The map goes along" });
+  const its = page.getByRole("region", { name: "Its map" });
+  const shot = async (page: Page, name: string) => {
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/${name}.png` });
+  };
+  await openScene(page);
+  await toMap(page);
+  await button(page, "Add").click();
+  await button(page, "Place").click();
+  await page.getByRole("group", { name: "New place", exact: true }).getByRole("button", { name: "Name" }).click();
+  await page.getByRole("textbox", { name: "Name", exact: true }).fill("Old Mill");
+  await page.keyboard.press("Enter");
+  await button(page, "Done").click();
+  await saved(page);
+
+  await page.goto("/#/library/publish");
+  await page.getByRole("radio", { name: "Scenes" }).check();
+  await page.getByRole("button", { name: /Snowed In/ }).click();
+  await expect(goes).not.toBeChecked();
+  await goes.check();
+  await expect(mark(its, "Old Mill")).toBeVisible();
+  await expectAccessible(page);
+  await its.scrollIntoViewIfNeeded();
+  await shot(page, "publish-computer");
+  const before = page.viewportSize()!;
+  await page.setViewportSize({ width: 411, height: 801 });
+  await its.scrollIntoViewIfNeeded();
+  await expectAccessible(page);
+  await shot(page, "publish-phone");
+  await page.setViewportSize(before);
+  await page.getByRole("textbox", { name: "Pen name" }).fill(`Ada ${name}`);
+  await button(page, "Make this name").click();
+  await page.getByRole("textbox", { name: "Name", exact: true }).fill(name);
+  await page.getByRole("radio", { name: "SFW" }).first().check();
+  expect(await publish(page)).toContain("Old Mill");
+
+  // Somebody else sees it on the page, begins, and has it in the story.
+  const context = await browser.newContext({ baseURL: "http://localhost:8094", reducedMotion: "reduce" });
+  const reader = await context.newPage();
+  await join(reader, someone(), "e2e-story-data");
+  const link = await page.getByRole("link", { name: "See it in the library" }).getAttribute("href");
+  await reader.goto(`/${link!}`);
+  await expect(reader.getByRole("heading", { name: "The map", exact: true })).toBeVisible();
+  await expect(mark(reader, "Old Mill")).toBeVisible();
+  await expectAccessible(reader);
+  await mark(reader, "Old Mill").scrollIntoViewIfNeeded();
+  await shot(reader, "read-computer");
+  await button(reader, "Keep for later").click();
+  await expect(reader.getByText("It is in your collection")).toBeVisible();
+  await reader.goto("/#/collection");
+  await reader.getByRole("radio", { name: "Scenes" }).check();
+  await reader.getByRole("list", { name: "Scenes", exact: true }).getByRole("button", { name: new RegExp(name) }).click();
+  await reader.getByRole("dialog").getByRole("link", { name: "Change" }).click();
+  await toMap(reader);
+  await expect(mark(reader, "Old Mill")).toBeVisible();
+  await context.close();
+
+  // An update knows that it was there. Without the tick it is gone from the next version.
+  await page.goto("/#/library/yours");
+  await page.getByRole("link", { name: "Update", exact: true }).click();
+  await expect(goes).toBeChecked();
+  await expect(mark(its, "Old Mill")).toBeVisible();
+  await goes.uncheck();
+  await expect(its.locator("[data-mark]")).toHaveCount(0);
+  expect(await publish(page)).not.toContain("Old Mill");
 });
 
 for (const [size, viewport] of Object.entries(sizes)) {

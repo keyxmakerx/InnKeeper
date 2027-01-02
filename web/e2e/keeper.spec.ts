@@ -1982,6 +1982,7 @@ test("a village that was just drawn is in sight with its roofs", async ({ page }
 const BOATHOUSE = "INSIDE The Boathouse\nTaproom | large | fireplace, tables\nKitchen | usual | stove\nEND";
 for (const size of ["computer", "phone"] as const) {
   test(`a map for a scene is drawn from any page, on a ${size}`, async ({ page }) => {
+    test.slow();
     await page.setViewportSize(sizes[size]);
     await enter(page);
     await page.evaluate(() => (location.hash = "#/collection"));
@@ -2012,5 +2013,22 @@ for (const size of ["computer", "phone"] as const) {
     // The scene has other places too, so the boathouse stands among them.
     await expect(page.getByRole("main").locator("[data-mark]").filter({ hasText: "Boathouse" })).toBeVisible();
     if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/map-card-opened-${size}.png` });
+
+    // Whoever publishes the scene with it says yes to each name of Keeper's.
+    await page.goto("/#/library/publish");
+    await page.reload();
+    await page.getByRole("radio", { name: "Scenes" }).check();
+    await page.getByRole("button", { name: /Snowed In/ }).first().click();
+    await page.getByRole("switch", { name: "The map goes along" }).check();
+    const its = page.getByRole("region", { name: "Its map" });
+    const boathouse = its.getByRole("checkbox", { name: /Boathouse/ });
+    await expect(boathouse).not.toBeChecked();
+    await expect(its.locator("[data-mark]").filter({ hasText: "Boathouse" })).toHaveCount(0);
+    await its.scrollIntoViewIfNeeded();
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/publish-keeper-${size}.png`, fullPage: true });
+    // A room brings its house.
+    await its.getByRole("checkbox", { name: "Taproom" }).check();
+    await expect(boathouse).toBeChecked();
+    await expect(its.locator("[data-mark]").filter({ hasText: "Boathouse" })).toBeVisible();
   });
 }

@@ -1,10 +1,11 @@
 import { checkPublish, EngineError, prepareItem, tidyLabel, type ToPublish } from "../../engine";
-import { mapName, prepareMaps, type WholeMaps } from "../../engine/map";
+import { addMaps, mapName, prepareMaps, type WholeMaps } from "../../engine/map";
 import { openRoleplay, SavedError } from "../../engine/saved";
 import type { ImportedBook } from "../../engine/types/ImportedBook";
 import type { MapBeside } from "../../engine/types/MapBeside";
 import type { MapPick } from "../../engine/types/MapPick";
 import type { Numbers } from "../../engine/types/Numbers";
+import type { Prepared } from "../../engine/types/Prepared";
 import type { CatalogueEntry } from "../../protocol/CatalogueEntry";
 import type { Kind } from "../../protocol/Kind";
 import type { LibraryItem } from "../../protocol/LibraryItem";
@@ -27,7 +28,7 @@ import { type LibraryApi, LibraryError } from "./api";
 import { twoAtATime } from "./copy";
 import { type Marked, marked } from "../characters/drafted";
 import { type Behind, behind } from "../characters/ties";
-import { piecesOf } from "./lines";
+import { mapsOf, piecesOf } from "./lines";
 import type { Link, Source, Taken } from "./notes";
 import { withPlayer } from "./private";
 
@@ -35,14 +36,15 @@ import { withPlayer } from "./private";
 export type Own =
   | { kind: "character"; content: Piece }
   | { kind: "lorebook"; content: ImportedBook }
-  | { kind: "scene"; content: Scene }
+  /** `map` only if it goes along. */
+  | { kind: "scene"; content: Scene; map?: OwnMap | undefined }
   | ({ kind: "story" } & OwnStory)
   | { kind: "map"; content: OwnMap };
 
 /** What the pieces of a story are in it, where it has something of its own. */
 export type InStory = Pick<Holdings, "characters" | "books">;
 
-/** One map of a story, with what of it goes along. */
+/** One map of a story or a scene, with what of it goes along. */
 export interface OwnMap {
   id: string;
   name: string;
@@ -134,6 +136,8 @@ export function unreadIn(own: Own, all: Holdings, books: readonly string[]): Mar
       ),
     );
   }
+  const ticked = new Set(books);
+  const placed = own.kind === "scene" && own.map ? piecesIn(own.map) : [];
   const itself: Marked[] =
     own.kind === "lorebook"
       ? book(own.content)
@@ -142,8 +146,16 @@ export function unreadIn(own: Own, all: Holdings, books: readonly string[]): Mar
     ...itself,
     ...castOf(own, all).map((content): Marked => ({ collection: "character", parent: null, content })),
     ...booksOf(own, all)
-      .filter(({ book }) => books.includes(book.id))
+      .filter(({ book }) => ticked.has(book.id))
       .flatMap(book),
+    // Those of the ticked lorebooks are in there already.
+    ...booksOf(own, all)
+      .filter(({ book }) => !ticked.has(book.id))
+      .flatMap(({ book, pieces }) =>
+        pieces
+          .filter(({ id }) => placed.some((one) => one.id === id))
+          .map((content): Marked => ({ collection: "lore", parent: book.id, content })),
+      ),
   ]);
 }
 
@@ -182,7 +194,10 @@ export function makersOf(own: Own, all: Holdings, books: readonly string[]): str
         ? []
         : own.kind === "map"
           ? piecesIn(own.content).map(({ creator }) => creator)
-          : [own.content.creator];
+          : [
+              own.content.creator,
+              ...(own.kind === "scene" && own.map ? piecesIn(own.map).map(({ creator }) => creator) : []),
+            ];
   const names = [
     ...direct,
     ...castOf(own, all).map(({ creator }) => creator),
@@ -241,12 +256,21 @@ export function replaceNames(at: object, names: readonly string[]): void {
 
 function preparedMap({ whole, pick, look }: OwnMap, kinds: readonly Kind[], numbers?: Numbers) {
   const [made, beside] = prepareMaps(whole, pick, kinds, numbers);
-  const { body } = made.story;
-  if (body !== "lorebook" && "map" in body) {
-    // Elsewhere the app would guess another look, from the words of another story.
-    for (const { theme } of body.map.maps) theme.from ||= look;
-  }
+  keepLook(made, look);
   return { ...made, beside };
+}
+
+/** Elsewhere the app would guess another look, from the words of another story. */
+function keepLook({ story }: Prepared, look: string) {
+  for (const { theme } of mapsOf(story)?.maps ?? []) theme.from ||= look;
+}
+
+/** The scene with its map. A hidden place out of a lorebook that stays needs one for its name. */
+function withMap(scene: Prepared, { whole, pick, look }: OwnMap, kinds: readonly Kind[]): Prepared {
+  const made = addMaps(scene, whole, pick, kinds);
+  keepLook(made, look);
+  for (const book of made.story.books.slice(scene.story.books.length)) book.name = "Places on the map";
+  return made;
 }
 
 /** A map may have no name of its own, and shows the story's then. Elsewhere it goes
@@ -288,10 +312,12 @@ export function draft(
         : own.kind === "scene"
           ? { scene: [own.content, cast] }
           : { story: [own.content, cast] };
+  const prepared = (own: Exclude<Own, { kind: "map" }>) => {
+    const made = prepareItem(what(own), books, all.kinds, all.characters, numbers, ties);
+    return own.kind === "scene" && own.map ? withMap(made, own.map, all.kinds) : made;
+  };
   const made =
-    own.kind === "map"
-      ? preparedMap(own.content, all.kinds, numbers)
-      : { ...prepareItem(what(own), books, all.kinds, all.characters, numbers, ties), beside: undefined };
+    own.kind === "map" ? preparedMap(own.content, all.kinds, numbers) : { ...prepared(own), beside: undefined };
   const { story, beside } = made;
   const { ages = {}, without = [], ...front } = words;
   Object.assign(frontOf(story), front);

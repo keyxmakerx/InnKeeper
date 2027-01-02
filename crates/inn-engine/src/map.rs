@@ -62,7 +62,8 @@ pub use ground::{
 pub use public::{
     MapBeside, MapOffer, MapPick, MapSecrets, MapTarget, NamedPart, OfferedMap, OfferedName,
     OfferedPlace, OfferedWay, PlaceSource, PublishedMaps, ShownMaps, TakenMaps, TakenPicture,
-    UnderFloor, WholeMaps, map_name, map_secrets, met, offer, publish_maps, show_maps, take_maps,
+    UnderFloor, WholeMaps, map_name, map_secrets, met, offer, publish_maps, publish_with_scene,
+    show_maps, take_maps,
 };
 pub use same::maps_here;
 pub use shared::{
