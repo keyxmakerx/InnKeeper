@@ -94,4 +94,10 @@ thought_of: Array<MapPlace>,
  * Those of them that an AI named and the user only kept. Its names can come out of
  * the story, so they are not published like the user's own.
  */
-suggested: Array<MapPlace>, };
+suggested: Array<MapPlace>, 
+/**
+ * Places that are only a name and that the user wants to stay so: nobody asks for a
+ * description of them. Only on the first map too, for the user alone, and no AI is
+ * told. Left out when empty, so that an older version opens the map.
+ */
+plain_left?: Array<MapPlace>, };

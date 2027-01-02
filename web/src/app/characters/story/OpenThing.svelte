@@ -12,7 +12,7 @@
   import "../../../ui/control.css";
   import Field from "../../../ui/Field.svelte";
   import ImportancePicker from "../../../ui/ImportancePicker.svelte";
-  import LinkPicker, { type Linkable } from "../../../ui/LinkPicker.svelte";
+  import type { Linkable } from "../../../ui/LinkPicker.svelte";
   import Notice from "../../../ui/Notice.svelte";
   import OpenPiece from "../../../ui/OpenPiece.svelte";
   import type { PieceLine } from "../../../ui/PieceList.svelte";
@@ -30,7 +30,9 @@
   import OwnHere from "./OwnHere.svelte";
   import GoesTo from "./GoesTo.svelte";
   import ModelField from "./ModelField.svelte";
+  import Connections from "../Connections.svelte";
   import type { Editing } from "../editing.svelte";
+  import type { Around } from "../others.svelte";
   import HowItShows from "../HowItShows.svelte";
   import HowLong from "../HowLong.svelte";
   import TraitPicker from "../TraitPicker.svelte";
@@ -68,6 +70,10 @@
     /** The user plays them, so the story decides nothing about them. */
     persona?: boolean;
     linkable: readonly Linkable[];
+    /** Whom and what its connections can lead to. */
+    around: Around;
+    /** Where the mind map is. */
+    mindmap?: string;
     onpicture: (id: string) => void;
     onvisit: (id: string) => void;
     /** Opens another, or nothing. Leave it out where this has a page of its own. */
@@ -78,7 +84,7 @@
     more?: Snippet;
   };
 
-  let { page, assistant, piece, line, member, persona, linkable, onpicture, onvisit, onopen, importance, more }: Props = $props();
+  let { page, assistant, piece, line, member, persona, linkable, around, mindmap, onpicture, onvisit, onopen, importance, more }: Props = $props();
 
   /** A persona has none until they have an outfit or a starting page. */
   const usualVoice = newPiece({ built_in: "person" }, []).voice!;
@@ -86,6 +92,8 @@
   /** Outside of a story, everything here is the piece's own. */
   const inside = $derived(page instanceof StoryPage ? page : undefined);
   const story = $derived(page.story);
+  /** Of people one asks first where they live and who belongs to them. */
+  const somebody = $derived(piece.voice !== null || !!persona || isPerson(piece, page.kinds));
   const speaks = $derived(member !== undefined || (!inside && piece.voice !== null && !persona));
   const stories = $derived(page.storiesWith(id));
   /** Only one of the user's own has a page for that, and nobody of another player. */
@@ -173,6 +181,10 @@
   <UndoButton at={`${id}/${at}`} last={page.changedAt} {what} onclick={() => page.undo()} />
 {/snippet}
 
+{#snippet connections()}
+  {#key id}<Connections {page} {piece} {around} {onvisit} {mindmap} />{/key}
+{/snippet}
+
 <div class="whole" bind:this={whole}>
 <OpenPiece
   item={{ ...line, line: piece.summary }}
@@ -201,6 +213,7 @@
       </Notice>
     </div>
   {/if}
+  {#if somebody}{@render connections()}{/if}
   {#if plan && piece.plan}
     {const before = $derived(piece.plan)}
     <div class="gap">
@@ -285,6 +298,7 @@
       />
     {/key}
   {/if}
+  {#if !somebody}{@render connections()}{/if}
 
   {#snippet side()}
     <SideBlock title="Picture">
@@ -461,18 +475,6 @@
               inside.editPiece(id, `${id}/usage`, own, false, adjust(story, id, { usage: now }));
             } else edit("usage", { usage: now });
           }}
-        />
-      </SideBlock>
-    {/if}
-    {#if !persona}
-      <SideBlock title="Goes with">
-        {#snippet undo()}{@render back("links", "what it goes with")}{/snippet}
-        <LinkPicker
-          label="Goes with"
-          unseen
-          options={linkable.filter((one) => one.id !== id)}
-          onopen={onvisit}
-          bind:chosen={() => piece.links, (links) => edit("links", { links })}
         />
       </SideBlock>
     {/if}

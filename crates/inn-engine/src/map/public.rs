@@ -15,7 +15,9 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use super::ground::{Atlas, Ground, KnownPlace, draw_to_change};
+use crate::library::Prepared;
 use crate::private_debug;
+use crate::story::share::for_no_ai;
 use crate::story::{Numbers, PublishError, Selection, Subject, publish};
 
 /// A story's maps, with everything that is on them.
@@ -149,8 +151,10 @@ pub struct PublishedMaps {
     pub story: PublicStory,
     /// As in [`Published`](crate::story::Published).
     pub pictures: Vec<Uuid>,
-    /// Sections of the picked texts that stay behind because no AI may read them.
+    /// Sections and ties of the picked texts that stay behind because no AI may read them.
     pub left_out: Vec<Uuid>,
+    /// As in [`Published`](crate::story::Published).
+    pub ties_left_out: Vec<Uuid>,
     pub beside: MapBeside,
 }
 
@@ -477,9 +481,7 @@ pub fn publish_maps(
         let by_name = piece.is_some() && is_line && named.insert(MapPlace::loose(&name));
         let goes = match (with_text, piece) {
             (Some(piece), _) => {
-                let hidden = piece.sections.iter();
-                let hidden = hidden.filter(|one| one.reader == Reader::Nobody);
-                left_out.extend(hidden.map(|one| one.id));
+                left_out.extend(for_no_ai([piece]));
                 Some(piece.clone())
             }
             (None, Some(piece)) if piece.spoiler || !by_name => Some(bare(piece)),
@@ -516,6 +518,7 @@ pub fn publish_maps(
             books: if pieces.is_empty() { &[] } else { &books },
             kinds,
             characters: &[],
+            ties: &[],
         },
         numbers,
     )?;
@@ -639,12 +642,65 @@ pub fn publish_maps(
         },
         pictures: out.pictures,
         left_out,
+        ties_left_out: published.ties_left_out,
         beside: MapBeside {
             under,
             suggested,
             drafted,
         },
     })
+}
+
+/// Adds the map of a scene to the scene's own readable copy. The `texts` of the pick
+/// say nothing here: what is written about a place goes along with the lorebook that
+/// the user ticked. A hidden place out of another lorebook comes in one after the
+/// others, with only its name.
+pub fn publish_with_scene(
+    whole: WholeMaps,
+    pick: &MapPick,
+    kinds: &[Kind],
+    scene: &mut Prepared,
+) -> Result<(), PublishError> {
+    let books = scene.story.books.iter();
+    let there: HashSet<u16> = books
+        .flat_map(|book| &book.pieces)
+        .map(|piece| piece.number)
+        .collect();
+    let goes = |place: &&MapPlace| {
+        let piece = whole.piece(place);
+        let number = piece.and_then(|piece| scene.numbers.known(piece.id));
+        number.is_some_and(|number| there.contains(&number))
+    };
+    let pick = MapPick {
+        texts: pick.places.iter().filter(goes).cloned().collect(),
+        ..pick.clone()
+    };
+    let made = publish_maps(whole, &pick, kinds, &mut scene.numbers)?;
+    let PublicBody::Map(mut maps) = made.story.body else {
+        return Ok(());
+    };
+    // The scene has a name of its own.
+    maps.name = Private::default();
+    for own in &mut maps.own {
+        if let PublicMade::Picture(picture) = &mut own.made {
+            let id = made.pictures[usize::from(*picture)];
+            let known = scene.pictures.iter().position(|known| *known == id);
+            *picture = number(known.unwrap_or_else(|| {
+                scene.pictures.push(id);
+                scene.pictures.len() - 1
+            }))?;
+        }
+    }
+    for mut book in made.story.books {
+        book.pieces.retain(|piece| !there.contains(&piece.number));
+        if !book.pieces.is_empty() {
+            scene.story.books.push(book);
+        }
+    }
+    if let PublicBody::Scene(scene) = &mut scene.story.body {
+        scene.map = Some(maps);
+    }
+    Ok(())
 }
 
 struct Out<'a> {
@@ -734,6 +790,7 @@ impl Out<'_> {
             // Where a name comes from, which the offer has said to the user.
             thought_of: _,
             suggested: _,
+            plain_left: _,
         } = &map;
         let mut public = PublicMap {
             name: name.clone(),
@@ -1130,12 +1187,10 @@ pub struct ShownMaps {
 
 private_debug!(ShownMaps);
 
-/// None if the item is about something else, or breaks a rule. The ids in it are
-/// only good for this drawing.
+/// None if the item has no maps, or breaks a rule. The ids in it are only good for
+/// this drawing.
 pub fn show_maps(story: &PublicStory, with_spoilers: bool) -> Option<ShownMaps> {
-    let PublicBody::Map(maps) = &story.body else {
-        return None;
-    };
+    let maps = story.maps()?;
     let mut last = 0;
     let mut new = || {
         last += 1;
@@ -1186,7 +1241,7 @@ pub fn show_maps(story: &PublicStory, with_spoilers: bool) -> Option<ShownMaps> 
     })
 }
 
-/// What of an item about maps is only for those who ask for the spoilers. Each list is
+/// What of an item's maps is only for those who ask for the spoilers. Each list is
 /// in the order of the item's own.
 #[derive(Clone, PartialEq, Eq, Serialize, TS)]
 #[ts(export, export_to = "../engine/types/")]
@@ -1203,11 +1258,9 @@ pub struct MapSecrets {
 
 private_debug!(MapSecrets);
 
-/// None if the item is about something else. It takes also what breaks a rule.
+/// None if the item has no maps. It takes also what breaks a rule.
 pub fn map_secrets(story: &PublicStory) -> Option<MapSecrets> {
-    let PublicBody::Map(all) = &story.body else {
-        return None;
-    };
+    let all = story.maps()?;
     let spoilers: HashSet<u16> = story
         .pieces()
         .filter(|piece| piece.spoiler)
@@ -1371,6 +1424,7 @@ mod tests {
                 { "place": "loose:hushed ford", "name": "HUSHED ford" }],
             "thought_of": ["loose:old oak", "loose:pantry", "loose:hushed ford"],
             "suggested": ["loose:hushed ford"],
+            "plain_left": ["loose:hushed ford"],
         });
         let inside = json!({
             "id": id(20), "name": "HUSHED rooms", "inside": inn,
@@ -1852,6 +1906,68 @@ mod tests {
             .map(|one| (copied.numbers.known(one.id).unwrap(), one.id));
         let taken = take_maps(body(story), &by_number.collect(), into, &mut ids);
         (pieces, taken)
+    }
+
+    #[test]
+    fn a_scene_takes_its_map_along_with_the_ticked_lore_and_no_other() {
+        let told = told();
+        let book: Book = serde_json::from_value(serde_json::json!({
+            "id": id(0x500), "name": "The coast", "summary": "", "picture": null, "tags": [],
+            "creator": "", "look_back": null, "kept": {}
+        }))
+        .unwrap();
+        let scene: Scene =
+            serde_json::from_value(serde_json::json!({ "id": id(0x502), "name": "Low tide" }))
+                .unwrap();
+        // One of the three places, and something that is on no map.
+        let salt = Piece {
+            id: id(0x501),
+            name: "Salt".to_owned().into(),
+            ..told.pieces[0].clone()
+        };
+        let lore = [told.pieces[0].clone(), salt];
+        let books = [(&book, &lore[..])];
+        let what = crate::library::ToPublish::Scene(&scene, &[]);
+        let made = crate::library::prepare(what, &books, &[], &[], &[], Numbers::default());
+        let mut made = made.unwrap();
+        let before = made.story.clone();
+        let mut pick = told.usual();
+        pick.places.push(place(3));
+        publish_with_scene(told.whole(), &pick, &[], &mut made).unwrap();
+        for book in &mut made.story.books[1..] {
+            book.name = "Places on the map".to_owned().into();
+        }
+        made.story.check(true, made.pictures.len()).unwrap();
+
+        let maps = made.story.maps().unwrap();
+        let number = |wanted: u128| made.numbers.known(id(wanted)).unwrap();
+        let has = |place: &PublicMapPlace| maps.places.contains(place);
+        assert!(has(&PublicMapPlace::Piece(number(1))));
+        // Its lorebook stays, and so does what is written there.
+        assert!(has(&PublicMapPlace::Named("Mill".to_owned().into())));
+        // Only a piece can say that it is a spoiler, so its name comes in one.
+        assert!(has(&PublicMapPlace::Piece(number(3))));
+        let [coast, others] = &made.story.books[..] else {
+            panic!("{} books", made.story.books.len());
+        };
+        let [cave] = &others.pieces[..] else {
+            panic!("{} pieces", others.pieces.len());
+        };
+        assert!(cave.spoiler && cave.sections.is_empty() && cave.number == number(3));
+        let json = serde_json::to_string(&made.story).unwrap();
+        assert!(!json.contains("about the mill") && !json.contains("about the cave"));
+        assert!(!json.contains("0000-0000"));
+
+        assert!(show_maps(&made.story, false).unwrap().spoilers);
+        let secrets = map_secrets(&made.story).unwrap();
+        assert_eq!(secrets.places.iter().filter(|one| **one).count(), 1);
+
+        // The scene itself and its lorebook are as without the map.
+        assert_eq!(*coast, before.books[0]);
+        if let PublicBody::Scene(scene) = &mut made.story.body {
+            scene.map = None;
+        }
+        assert_eq!(made.story.body, before.body);
     }
 
     #[test]

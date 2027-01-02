@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
+import engine from "../../../../../crates/inn-engine/tests/stored/0.1.0-beta.10.json";
 import type { Piece } from "../../../protocol/Piece";
 import type { SavedRoleplay } from "../../../protocol/SavedRoleplay";
 import type { Scene } from "../../../protocol/Scene";
@@ -9,6 +10,7 @@ import { Playing } from "../../chat/playing.svelte";
 import { savePlace } from "../../chat/shelf";
 import { playInn } from "../../chat/testing";
 import type { Data, Draft } from "../../data";
+import trash from "../../data/stored/0.1.0-beta.10-trash.json";
 import { Device, loadVault, type Person, TestServer } from "../../data/testing";
 import { together } from "../../shell/clash/conflicts.svelte";
 import { type Going, planFor } from "../clearing";
@@ -276,4 +278,23 @@ test("what comes back into a scene that lies there does not make it changed", as
   await data.sync();
   await laptop.data.sync();
   for (const one of [data, laptop.data]) expect(await one.changedLying()).toEqual(new Set());
+}, 60_000);
+
+test("what beta 10 put into the trash can is hidden, and comes back to where it was", async () => {
+  // Never edit these files, as `data/stored.test.ts` says.
+  const { data } = phone;
+  const [wren, book, before] = [engine.character[0]!, engine.lorebook[0]!, engine.scene[0]!];
+  const [scene, list] = trash as unknown as [Draft, Draft];
+  await data.saveAll([{ id: wren.id, collection: "character", content: wren }, { id: book.id, collection: "lorebook", content: book }, scene]);
+  await data.sync();
+  await data.save(list);
+  await data.sync();
+  expect(await lying(data)).toEqual([wren.id, book.id]);
+  expect(await data.changedLying()).toEqual(new Set());
+  for (const { id } of [wren, book]) expect(await data.get(id)).toBeUndefined();
+
+  expect(await bringBack(data, [wren.id, book.id])).toEqual([wren.id, book.id]);
+  expect(await sceneOf(data, before.id)).toEqual(before);
+  expect([await stored(data, wren.id), await stored(data, book.id)]).toEqual([wren, book]);
+  expect(await lying(data)).toEqual([]);
 }, 60_000);

@@ -213,6 +213,20 @@ test("a search on the page of a story does not find who is hidden there", async 
   expect(told).not.toContain("Marta");
 });
 
+test("a draft of somebody who is hidden since is answered alike, whatever stands there", async () => {
+  const { story, marta } = await innOpenAt();
+  ai.moves = [{ read: { ref: "character-2" } }, { draft: { ref: "character-2", line: "Knows every boot." } }, "Here."];
+  await talk.send("Change her line");
+  await story.changeHere(marta, (now) => ({ ...now, spoiler: true, sections: now.sections.map((one) => ({ ...one, text: `HERS ALONE ${one.text}` })) }));
+  const change = async (title: string) => {
+    ai.moves = [{ draft: { ref: "character-2", sections: [{ title, text: "Sings." }] } }, "Here."];
+    await talk.send("Once more");
+    return ai.asked.at(-1)!.messages.findLast(({ role }) => role === "tool")!.content;
+  };
+  expect(await change("Profile")).toBe(await change("Habits"));
+  expect(ai.sent).not.toContain("HERS ALONE");
+});
+
 test("the AI cannot tell from a cast who is open on the page", async () => {
   const { story, marta } = await innOpenAt();
   const ask = async (name: string) => {
@@ -737,7 +751,7 @@ const toolsOf = (nth: number) => (ai.asked[nth]!.tools as { function: { name: st
 
 test("a wish for the map that means the story takes along what was played, and nothing covered", async () => {
   const { story } = await inn();
-  onMap.map = { of: story.id, canChange: true, unsure: false, tell: () => "", tellPlaces: () => "", written: () => [], propose: () => ({ shown: 1, problems: [] }) };
+  onMap.map = { of: story.id, canChange: true, unsure: false, tell: () => "", tellPlaces: () => "", written: () => [], undescribed: () => [], leavePlain: async () => false, propose: () => ({ shown: 1, problems: [] }) };
   try {
     ai.moves = ["MOVE nothing"];
     await talk.askMap("Put a well behind the inn");

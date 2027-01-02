@@ -758,7 +758,7 @@ const comes = async () =>
 const cards = () => talk.drafts.all.map((draft) => notesOn(draft, { asked: "", hasNamesake: false, hasOnlyOwn: talk.hasOnlyOwn }).map(({ id }) => id));
 /** Keeper draws something on the map of this story. */
 async function draw(story: SavedRoleplay): Promise<void> {
-  onMap.map = { of: story.id, canChange: true, unsure: false, tell: () => "", tellPlaces: () => "", written: () => [], propose: () => ({ shown: 1, problems: [] }) };
+  onMap.map = { of: story.id, canChange: true, unsure: false, tell: () => "", tellPlaces: () => "", written: () => [], undescribed: () => [], leavePlain: async () => false, propose: () => ({ shown: 1, problems: [] }) };
   await withYes("", ["INSIDE The inn\nKitchen | usual | stove\nEND"], () => talk.askMap(DRAW_PLACE));
   expect(talk.problem ?? "").toBe("");
 }
@@ -914,7 +914,7 @@ test("what comes stays a surprise in the story, begins all the same, and Keeper 
   expect(lore.map(({ spoiler }) => spoiler)).toEqual([true, true]);
   expect(lore.map(({ plan }) => plan!.starts).flat()).toHaveLength(2);
   const bell = talk.drafts.all.find(({ title }) => title === "The bell")!;
-  ai.moves = [{ draft: { ref: bell.ref, sections: [{ title: "What happens", text: "The bell rings twice." }] } }, "Done."] as never;
+  ai.moves = [{ read: { ref: bell.ref } }, { draft: { ref: bell.ref, sections: [{ title: "What happens", text: "The bell rings twice." }] } }, "Done."] as never;
   await talk.send("Let the bell ring twice in that event");
   expect(ai.asked.flatMap(({ messages }) => messages).some(({ content }) => String(content).includes("No such ref"))).toBe(false);
   const changed = talk.drafts.all.flatMap(({ fields }) => fields).find(({ text }) => text === "The bell rings twice.");
@@ -939,7 +939,7 @@ test("a map that stops opening while it is looked at whose it is stays untold", 
   const story = own();
   let isUnsure = false;
   const tell = vi.fn(() => "The hidden mill");
-  onMap.map = { of: story.id, canChange: true, get unsure() { return isUnsure; }, tell, tellPlaces: tell, written: () => [], propose: () => ({ shown: 1, problems: [] }) };
+  onMap.map = { of: story.id, canChange: true, get unsure() { return isUnsure; }, tell, tellPlaces: tell, written: () => [], undescribed: () => [], leavePlain: async () => false, propose: () => ({ shown: 1, problems: [] }) };
   const list = store.list.bind(store);
   vi.spyOn(store, "list").mockImplementation((async (...wanted: Parameters<Store["list"]>) => {
     if (wanted[0] === "settings") isUnsure = true;

@@ -108,6 +108,8 @@ export class NotApplied extends Error {
       | "other_voices"
       | "has_age"
       | "text_too_long"
+      | "outfit_without_name"
+      | "has_outfit"
       | "too_many_nicknames"
       | `not_as_${Beside}`,
     /** The part as it has to be now. */

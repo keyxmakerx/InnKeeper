@@ -166,9 +166,9 @@ traits: boolean | null,
  */
 moods: boolean | null, 
 /**
- * Of whom the user does not want to be asked again what they wear. The assistant
- * offers to note that while the Ledger says nothing of it. No AI is told, and it is
- * never shared.
+ * Of whom the user does not want to be asked again about their clothes. The assistant
+ * offers to note what they wear while the Ledger says nothing of it, and to save it as
+ * an outfit while they have none. No AI is told, and it is never shared.
  */
 clothes_left?: Array<string>, 
 /**

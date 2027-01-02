@@ -25,6 +25,7 @@ const ALL: &[&str] = &[
     include_str!("stored/0.1.0-beta.7.json"),
     include_str!("stored/0.1.0-beta.8.json"),
     include_str!("stored/0.1.0-beta.9.json"),
+    include_str!("stored/0.1.0-beta.10.json"),
     NEWEST,
 ];
 
@@ -181,6 +182,22 @@ fn shared_and_published_copies_of_every_version_open() {
     opens_whole::<PlayerPersona>("/together/player_persona");
     opens_whole::<TogetherMaps>("/together/maps");
     opens_whole::<TogetherPlace>("/together/place");
+}
+
+/// A scene can bring its map since the version after beta 10. One that brings none is written as before.
+#[test]
+fn a_published_scene_without_a_map_does_not_change() {
+    for file in &ALL[..ALL.len() - 1] {
+        let file: Value = serde_json::from_str(file).unwrap();
+        let shared = file["shared_copy"].as_array().into_iter().flatten();
+        let shared = shared.map(|one| &one["story"]);
+        let published = file["published"].as_array().into_iter().flatten();
+        for old in published.chain(shared) {
+            let opened: PublicStory = serde_json::from_value(old.clone()).unwrap();
+            let again = serde_json::to_value(&opened).unwrap();
+            assert!(again.pointer("/body/scene/map").is_none());
+        }
+    }
 }
 
 /// The words that a list of choices takes, as its reader names them when it is given

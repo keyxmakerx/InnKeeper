@@ -186,6 +186,81 @@ fn addressed(said: &str) -> Vec<(String, bool)> {
     found
 }
 
+/// What stands in front of a name without a comma when somebody is greeted.
+const GREETINGS: [&str; 21] = [
+    "good",
+    "morning",
+    "evening",
+    "afternoon",
+    "night",
+    "hi",
+    "hello",
+    "hey",
+    "oh",
+    "ah",
+    "yes",
+    "no",
+    "ok",
+    "okay",
+    "thanks",
+    "thank",
+    "you",
+    "sorry",
+    "bye",
+    "goodbye",
+    "dear",
+];
+/// With these after a name, somebody is talked about.
+const ABOUT: [&str; 9] = [
+    "she", "he", "they", "her", "his", "him", "their", "them", "who",
+];
+
+/// What stands by itself in spoken words as a name does when somebody is called, as in
+/// "Morning, Rona." and "Rona?". Not where people are counted up or asked about: that
+/// one of them comes is worse than that one does not.
+pub(crate) fn calls_in(text: &str) -> Vec<String> {
+    let is_mark = |c: char| ",.!?;:…—–".contains(c);
+    let is_name = |word: &&str| word.chars().next().is_some_and(char::is_uppercase);
+    let mut found = Vec::new();
+    for said in in_quotes(text) {
+        let parts: Vec<&str> = said.split_inclusive(is_mark).collect();
+        let words = |at: usize| -> Vec<&str> {
+            let part = parts.get(at).copied().unwrap_or_default();
+            part.trim_end_matches(is_mark).split_whitespace().collect()
+        };
+        for at in 0..parts.len() {
+            let mut name = words(at);
+            let greeted = name
+                .iter()
+                .take_while(|word| GREETINGS.contains(&word.to_lowercase().as_str()))
+                .count();
+            // "No" can be a name too.
+            if greeted < name.len() {
+                name.drain(..greeted);
+            }
+            if name.is_empty() || name.len() > 3 || !name.iter().all(is_name) {
+                continue;
+            }
+            let next = words(at + 1);
+            let next = next.first().map(|word| word.to_lowercase());
+            let is_about = next.is_some_and(|word| ABOUT.contains(&word.as_str()));
+            let before = at.checked_sub(1).map(|at| (parts[at], words(at)));
+            // "Who did it? Rona?" and "Wren, Rona, and Osric".
+            let is_answer = parts[at].ends_with('?')
+                && before.as_ref().is_some_and(|(part, _)| part.ends_with('?'));
+            let is_counted = before.as_ref().is_some_and(|(part, words)| {
+                let last = words.last().filter(|word| is_name(word));
+                let greets = |word: &&str| GREETINGS.contains(&word.to_lowercase().as_str());
+                part.ends_with(',') && last.is_some_and(|word| !greets(word))
+            });
+            if !is_about && !is_answer && !is_counted {
+                found.push(name.join(" "));
+            }
+        }
+    }
+    found
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -26,6 +26,8 @@ export type Screen =
   | { name: "seat"; place: string; map?: true }
   /** What was changed in two places. */
   | { name: "changed" }
+  /** Who belongs to whom: in a story, a scene, or around one person. With `middle`, that one stands there. */
+  | { name: "mindmap"; of: string; middle?: string }
   | { name: "collection" }
   /** What was deleted and can still come back. */
   | { name: "trash" }
@@ -76,6 +78,7 @@ export const address = {
   seat: (place: string) => `#/together/${place}/play`,
   seatMap: (place: string) => `#/together/${place}/map`,
   changed: "#/changed",
+  mindmap: (of: string, middle?: string) => `#/mind-map/${of}${middle ? `/${middle}` : ""}`,
   collection: "#/collection",
   trash: "#/collection/trash",
   somebody: "#/collection/new",
@@ -132,6 +135,10 @@ export function screenAt(hash: string): Screen {
     return { name: "share", what, id: page };
   }
   const [piece] = more;
+  if (start === "#" && kind === "mind-map" && id && ID.test(id) && !more.length) {
+    if (page === undefined) return { name: "mindmap", of: id };
+    if (ID.test(page)) return { name: "mindmap", of: id, middle: page };
+  }
   if (start === "#" && kind === "story" && page === "write" && id && ID.test(id)) {
     if (piece && ID.test(piece) && more.length === 1) return { name: "write", story: id, piece };
   }

@@ -377,6 +377,29 @@ test("a change counts only in this story, and Undo leaves nothing behind", async
   page.close();
 });
 
+test("what is changed while an earlier change is being saved is saved too, and nothing waits after that", async () => {
+  const [data] = await twoDevices();
+  const story = await begin(data);
+  const page = await openPage(data, story);
+  const { id } = page.cast[0]!.piece;
+  const saveAll = data.saveAll.bind(data);
+  let later: Promise<void> | undefined;
+  data.saveAll = async (drafts) => {
+    // The next change is waiting to be saved before this one is through.
+    if (!later) {
+      page.editPiece(id, "summary", { summary: "Owes the harbour money." });
+      later = page.flush();
+    }
+    return saveAll(drafts);
+  };
+  page.editPiece(id, "name", { name: "Ada" });
+  await page.flush();
+  await later;
+  expect(page.isAtRisk()).toBe(false);
+  expect(await own(data, story, id)).toMatchObject({ name: "Ada", summary: "Owes the harbour money." });
+  expect(page.piece(id)).toMatchObject({ name: "Ada", summary: "Owes the harbour money." });
+});
+
 test("typing the original's text on the way to another one is one step for Undo", async () => {
   const [data] = await twoDevices();
   const id = await begin(data);

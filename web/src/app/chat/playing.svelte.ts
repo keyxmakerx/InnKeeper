@@ -82,6 +82,7 @@ import { type Moment, newSeed, NoPersona, sceneOf, storyOf } from "./scene";
 import { seam } from "./seam";
 import { isDeleted, isPerson, reworded, saveProblem, speakerId, Story } from "./story.svelte";
 import { isStoryFromOthers } from "../characters/outside";
+import { hasOwnMap } from "../characters/whose-map";
 import { endSurprising } from "./surprising.svelte";
 import { unsentIn } from "./unsent";
 import { type Waits, waitsIn } from "./waits";
@@ -500,6 +501,10 @@ export class Playing {
     this.ledger = new StoryLedger({
       ...beside,
       maps: () => this.maps.all,
+      isByOthers: async () => {
+        const { saved } = this.story;
+        return !saved || !(await hasOwnMap(options.data, saved, this.isShared).catch(() => false));
+      },
       ...(options.mapOthers && { others: options.mapOthers }),
       onsetout: (headings) => this.places.setOut(headings),
     });
@@ -1054,6 +1059,7 @@ export class Playing {
     // The reply that is being written elsewhere comes after it.
     if (this.writing && !this.isThere(this.writing.id)) this.writing.after = id;
     await places.follow(sent, true);
+    await places.callIn(sent);
     // Words added while it was being saved stay.
     if (this[box].startsWith(typed)) this[box] = this[box].slice(typed.length);
     return true;

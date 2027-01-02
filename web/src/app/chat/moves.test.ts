@@ -54,6 +54,44 @@ test("being named brings nobody in", async () => {
   expect(places.news).toEqual([]);
 });
 
+test("whoever the user speaks to comes in and answers, and can be kept out", async () => {
+  const { say, places, story, known, osric, playing } = await inn([`"Morning."${YOURS}`, `Hm.${YOURS}`]);
+  await say('I walk in. "Morning, Osric."');
+  expect(story.stage).toContain(osric);
+  // They heard it, and nobody else answers.
+  expect(known(-2)).toContain(osric);
+  expect(story.branch.at(-1)!.from).toEqual({ character: osric });
+  const [came] = places.news;
+  if (came?.what !== "came") throw new Error("nobody came");
+  expect(came.who).toBe(osric);
+  await playing.delete(story.branch.at(-1)!);
+  await places.notYet(came);
+  expect(story.stage).not.toContain(osric);
+  expect(known()).not.toContain(osric);
+  // Kept out, they don't come at the next word either.
+  await say('"Osric?"');
+  expect(story.stage).not.toContain(osric);
+});
+
+test("whoever is only talked about, or is away, does not come in", async () => {
+  const { say, story, osric } = await inn([`Aye.${YOURS}`, `Hm.${YOURS}`]);
+  await say('"Where is Osric today?"');
+  expect(story.stage).not.toContain(osric);
+  await story.save([], (now) => ({
+    ...now,
+    cast: now.cast.map((one) => (one.piece === osric ? { ...one, place: "away" as const } : one)),
+  }));
+  await say('"Osric?"');
+  expect(story.stage).not.toContain(osric);
+});
+
+test("in a story with others the host lets in whom somebody calls", async () => {
+  const { say, places, story, osric } = await inn([`Aye.${YOURS}`], true);
+  await say('"Morning, Osric."');
+  expect(story.stage).not.toContain(osric);
+  expect(places.news).toMatchObject([{ what: "waits", who: osric }]);
+});
+
 test("whoever did not come after all has heard nothing, and does not come straight back", async () => {
   const comes = `Osric opens the door.\n[Here: Sam, Marta, Pim, Osric]${YOURS}`;
   const { say, places, story, known, osric } = await inn([comes, comes]);

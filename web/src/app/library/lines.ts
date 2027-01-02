@@ -25,6 +25,7 @@ import type { Shows } from "../../protocol/Shows";
 import type { Stamp } from "../../protocol/Stamp";
 import type { Triggers } from "../../protocol/Triggers";
 import type { Usage } from "../../protocol/Usage";
+import { nameHere, tieText } from "../characters/ties";
 import { wholeText } from "../characters/whole";
 import { isAppLook } from "./looks";
 
@@ -35,6 +36,8 @@ export interface Line {
   /** What someone wrote as its title. Otherwise the label is the app's own word. */
   title?: string;
   text: string;
+  /** What makes up the title of a tie, and whether it leads to a piece that is here. */
+  tie?: { name: string; what: string; isHere: boolean };
   /** Holds a text to read, in which a name can give way to whoever plays. */
   prose?: true;
   /** Who is told, for a text that an AI reads. */
@@ -139,6 +142,7 @@ class Lines {
 }
 
 type Names = (number: number) => string;
+type Others = { nameOf: Names; outcomeOf: Names; inScene: boolean; isSpoiler: (number: number) => boolean };
 
 function place(at: PromptPlace): string {
   return typeof at === "string" ? sentence(at) : `Among the messages, ${at.among_messages.below} from the end`;
@@ -259,7 +263,7 @@ function voice(out: Lines, value: PublicVoice) {
   out.setting("Can be played", yes(playable));
 }
 
-function pieceLines(out: Lines, piece: PublicPiece, nameOf: Names, outcomeOf: Names, inScene: boolean) {
+function pieceLines(out: Lines, piece: PublicPiece, { nameOf, outcomeOf, inScene, isSpoiler }: Others) {
   const {
     number: _,
     kind: _kind,
@@ -275,6 +279,7 @@ function pieceLines(out: Lines, piece: PublicPiece, nameOf: Names, outcomeOf: Na
     usage: when,
     place: at,
     links,
+    ties = [],
     spoiler,
     voice: speaks,
     plan: event,
@@ -289,6 +294,15 @@ function pieceLines(out: Lines, piece: PublicPiece, nameOf: Names, outcomeOf: Na
   if (speaks) voice(out, speaks);
   sections(out, parts, inScene);
   if (event) plan(out, event, nameOf, outcomeOf);
+  for (const { to, name: other, what, line, reader, ...rest } of ties) {
+    nothingElse(rest);
+    // Somebody in the item is called what they are called there.
+    // One without any words is shown too, so that it can neither hide nor stop the page.
+    const label = tieText({ name: to === null ? other : nameHere(nameOf(to), other), what }) || "Somebody";
+    const secret = reader === "narrator" || (inScene && reader === "character") || (to !== null && isSpoiler(to));
+    out.prose(label, line, readers[reader], secret, label);
+    out.all.at(-1)!.tie = { name: other, what, isHere: to !== null };
+  }
   out.words("Leads to", links.map(nameOf).join(", "));
   out.setting("Colour", accent && sentence(accent));
   out.setting("Hidden from whoever plays", yes(spoiler));
@@ -298,7 +312,7 @@ function pieceLines(out: Lines, piece: PublicPiece, nameOf: Names, outcomeOf: Na
 }
 
 function sceneLines(out: Lines, scene: PublicScene, nameOf: Names) {
-  const { name, summary, picture, tags, sections: parts, cast, groups, narrator, turns, openings, page, ...rest } =
+  const { name, summary, picture, tags, sections: parts, cast, groups, narrator, turns, openings, page, map: _, ...rest } =
     scene;
   nothingElse(rest);
   out.picture("Picture", picture, name);
@@ -434,16 +448,22 @@ function mapsLines(out: Lines, maps: PublicMaps, known: Known) {
   if (all[0]) mapLines(out, all[0], known, 0);
 }
 
+/** The maps that an item is about, or that a scene brings along. */
+export const mapsOf = ({ body }: PublicStory): PublicMaps | undefined =>
+  body === "lorebook" ? undefined : "map" in body ? body.map : "scene" in body ? body.scene.map : undefined;
+
 /** Every part of an item, that which it is about first. */
 export function partsOf(story: PublicStory): Part[] {
   const { body, kinds: own, books, ...rest } = story;
   nothingElse(rest);
   const scene = body !== "lorebook" && "scene" in body ? body.scene : undefined;
   const character = body !== "lorebook" && "character" in body ? body.character : undefined;
-  const maps = body !== "lorebook" && "map" in body ? body.map : undefined;
+  const maps = mapsOf(story);
   const all = piecesOf(story);
   const names = new Map(all.map((piece) => [piece.number, piece.name || "Untitled"]));
   const nameOf: Names = (number) => names.get(number) ?? `Number ${number}`;
+  const spoilers = new Set(all.flatMap(({ number, spoiler }) => (spoiler ? [number] : [])));
+  const isSpoiler = (number: number) => spoilers.has(number);
   const ends = new Map(all.flatMap(({ plan }) => plan?.outcomes.map(({ id, point }) => [id, point]) ?? []));
   const outcomeOf: Names = (number) => ends.get(number) ?? `Number ${number}`;
   const secrets = maps && mapSecrets(story);
@@ -473,7 +493,7 @@ export function partsOf(story: PublicStory): Part[] {
   ) => {
     const lines = (out: Lines) => {
       fill(out);
-      pieceLines(out, piece, nameOf, outcomeOf, scene !== undefined);
+      pieceLines(out, piece, { nameOf, outcomeOf, inScene: scene !== undefined, isSpoiler });
     };
     const secret = piece.spoiler || deep.has(piece.number);
     return part(group, `piece ${piece.number}`, piece.name || "Untitled", kindOf(piece), secret, lines, book);
@@ -485,7 +505,9 @@ export function partsOf(story: PublicStory): Part[] {
   if (maps && secrets) {
     const names = maps.places.map((place) => ("named" in place ? place.named : nameOf(place.piece)));
     const known = { names, secrets };
-    parts.push(part("front", "map", maps.name || "Untitled", "Map", false, (out) => mapsLines(out, maps, known)));
+    const fill = (out: Lines) => mapsLines(out, maps, known);
+    if (scene) parts.push(part("map", "map", maps.maps[0]?.name || "The map", "The map of the scene", false, fill));
+    else parts.push(part("front", "map", maps.name || "Untitled", "Map", false, fill));
     maps.maps.forEach((map, at) => {
       if (at === 0) return;
       const title = map.name || (map.inside !== null && names[map.inside]) || "Untitled";

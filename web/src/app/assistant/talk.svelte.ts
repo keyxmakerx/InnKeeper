@@ -18,7 +18,7 @@ import { explain as explainLibrary } from "../library/words";
 import { address, type Screen } from "../shell/address";
 import { describe } from "../together/services";
 import { ASKED } from "../together/words";
-import type { Field } from "./apply";
+import { type Field, NotApplied } from "./apply";
 import { ALL_THERE, Desk, type Found, type Gap, type Link, type Question } from "./desk";
 import { type Draft, Drafts, isThrownAway, wordsFor } from "./drafts.svelte";
 import { type Topic, topicsFor } from "./help";
@@ -42,9 +42,11 @@ import { type Thing, Things } from "./things";
 import { Voicings } from "./voicing.svelte";
 import type { Waiting } from "./waiting";
 import { isEmptied } from "./ownwords";
-import { drawsWhole, inBrackets, isNobody, isPlainYes, offersToClear, saysDraft, wantsCleared, wantsNew, wantsTelling, withoutLines } from "./words";
+import { asksToMake, drawsWhole, inBrackets, isNobody, isPlainYes, offersToClear, saysDraft, wantsCleared, wantsNew, wantsTelling, withoutLines } from "./words";
 import { LINE } from "./whole";
+import { type OutfitWish, saveOutfit, takeOutfit, type Worn } from "./worn";
 import { labelsFor, meantBy, wantsMap } from "./formap";
+import { isOnMap, pageOf, Sights } from "./sights.svelte";
 import { MapCard, OTHERS_PLAY } from "./mapcard.svelte";
 
 /** One bubble on the screen. An answer is one or more: whatever comes later stands below
@@ -107,7 +109,11 @@ const MOST_WRITTEN = 2;
 const ONLY_READS = ["search", "read", "library", "explain", "open", "ages"];
 /** Scenes to pick from on buttons. */
 const MOST_TO_PICK = 6;
+/** “The card is on the screen”, “I can't delete that”, “Let me look”. */
+const SAYS_CARD = /\bcard\b|\b(?:can['’]?t|cannot|can not|unable|let me|I['’]ll|I will)\b/iu;
+const NO_CLEARING = "[No card for deleting shows: words alone make none. Call clear_out now with what they want gone. If there is nothing like that, say so in one sentence.]";
 const NOT_SHOWN = "[Nothing shows: words alone make no card. Call the tool for it now, with all of the text. If there is nothing to draft or change, say so in one sentence.]";
+const PLACE_NOW = "\n[Each place needs both its line, which says in a few words what it is, and one section “Description”: in two to four sentences what everybody sees, hears or smells there, as it always is. Nothing secret, and not what happens there now. Draft a place without a page with the kind place and exactly its name. Describe all of them in this answer, one call for each, and look nothing up.]";
 const NOTHING_TO_FILL = "Nothing was asked, because the AI may not read it or nothing is missing any more.";
 const NO_CARD = "Nothing was drafted. Ask once more, or pick another AI.";
 const ON_SCREEN = "It is on the screen.";
@@ -170,6 +176,8 @@ export class Talk {
   /** How often something was saved, here or elsewhere. Whoever shows what stands in the
    * records looks again. */
   changes = $state(0);
+  /** The same for messages, which hold what the Ledger says. */
+  tellings = $state(0);
   /** Why the last answer did not come, in words. */
   problem = $state("");
   /** The answer broke off, and what was finished by then is here. */
@@ -333,6 +341,7 @@ export class Talk {
 
   constructor(private readonly options: TalkOptions) {
     const { data } = options;
+    this.sights = new Sights(data);
     this.things = new Things(data, (service) => describe(options.models, service));
     this.published = new Published(data, options.library);
     // It reads no story, so it has nobody in it.
@@ -362,6 +371,7 @@ export class Talk {
       if (data.problem === "closed") return this.close();
       // The messages of a story say nothing about who is in it.
       if (changes.some(({ collection }) => collection !== "message")) this.changes++;
+      else this.tellings++;
       const look = Promise.all([
         this.lookAt(changes.map(({ id }) => id)),
         changes.some(({ collection }) => collection === "settings") ? this.lookAtLevels(changes.map(({ id }) => id)) : undefined,
@@ -536,6 +546,7 @@ export class Talk {
       published: this.published,
       has: this.options.has,
       ask: async (question) => isNow() && this.askPerson(question),
+      sees: (text) => this.sees(text),
       showFound: (found) =>
         isNow() && this.show("found", this.unseen("found", found, ({ thing }) => thing.id)),
       showPublished: (found) =>
@@ -577,6 +588,7 @@ export class Talk {
     this.things.close();
     this.aloud.close();
     this.published.close();
+    this.sights.letGo();
   }
 
   /** Forgets the conversation, on every device, and with it what was read and allowed for it. */
@@ -601,6 +613,7 @@ export class Talk {
     this.said = [];
     this.coming = [];
     this.messages = [];
+    this.before = [];
     this.problem = "";
     this.hasRest = false;
     this.isFull = false;
@@ -675,6 +688,43 @@ export class Talk {
     await this.drafts.settled();
     return this.closed ? [] : this.desk.lacking(screen);
   }
+  /** Who wears something in the open story that is no outfit yet. No AI is asked for that either. */
+  async outfitless(screen = this.options.screen()): Promise<Worn[]> {
+    await this.drafts.settled();
+    return this.closed ? [] : this.desk.outfitless(screen);
+  }
+  /** The person pressed “Save”. Gives why it was not saved. */
+  async saveOutfit(worn: Worn, wish: OutfitWish): Promise<string> {
+    await this.things.ready();
+    const story = this.things.get(worn.story.id);
+    if (story?.collection !== "chat") return wordsFor(new NotApplied("gone"));
+    // The outfit can be named after a place. This says no if others wrote anything in the story.
+    const isOwn = await this.things.hasOwnMap(story.id).catch(() => false);
+    return saveOutfit(this.options.data, worn, wish, !isOwn).then(() => "", wordsFor);
+  }
+  undoOutfit(worn: Worn, wish: OutfitWish): Promise<string> {
+    return takeOutfit(this.options.data, worn, wish).then(() => "", wordsFor);
+  }
+  /** They do not want to be asked about these clothes in this story, or after all they do. */
+  async leaveClothes(ids: readonly string[], story: string, isLeft: boolean): Promise<readonly string[] | undefined> {
+    const changed = await this.markEmpty(ids.map((id) => ({ id, parts: ["clothes"] })), story, isLeft);
+    return changed?.map(({ id }) => id);
+  }
+  /** The map of what is open, for the places on it. */
+  readonly sights: Sights;
+  /** Looks at the map that belongs to this page, if it has one. */
+  async lookAround(screen = this.options.screen()): Promise<void> {
+    await this.things.ready();
+    if (this.closed) return;
+    await this.sights.look(this.desk.mapOf(screen));
+    if (this.closed) this.sights.letGo();
+  }
+  /** Places that nobody described, as the line names them. What waits on a card, or was thrown
+   * away there, is not offered again. */
+  get undescribed(): Missing[] {
+    const { all } = this.drafts;
+    return this.sights.lacking.filter(({ id }) => !all.some((one) => one.place === id || `piece:${one.id}` === id));
+  }
   /** The person pressed “Leave empty” in this conversation. */
   isFull = $state(false);
   /** What the last press on it added, to take back while that page is open. */
@@ -684,7 +734,8 @@ export class Talk {
   async fillIn(all: readonly Missing[]): Promise<void> {
     if (this.busy) return;
     const { desk } = this;
-    desk.adds = { only: new Map(all.map(({ id, gaps }) => [id, gaps.map(({ part }) => part)])) };
+    const { map } = this.sights;
+    desk.adds = { only: new Map(all.map(({ id, gaps }) => [id, gaps.map(({ part }) => part)])), ...(map ? { map } : {}) };
     try {
       await this.send(FILL, undefined, true);
     } finally {
@@ -723,14 +774,17 @@ export class Talk {
     const after = <T>(before: readonly T[], those: readonly T[]) => (isEmpty ? [...before, ...those] : before.filter((one) => !those.includes(one)));
     try {
       const drafts: Parameters<Data["saveAll"]>[0] = [];
-      for (const { id, parts } of all) {
-        const item = await data.get<Piece>(id);
+      const plain = all.flatMap(({ id }) => (isOnMap(id) && !pageOf(id) ? [id] : []));
+      for (const { id: of, parts } of all) {
+        const id = isOnMap(of) ? pageOf(of) : of;
+        const item = id ? await data.get<Piece>(id) : undefined;
         // Of somebody who is only in the story any more there is nothing to write on.
-        if (item?.state !== "open" || item.collection !== "character") continue;
+        if (item?.state !== "open" || (item.collection !== "character" && item.collection !== "lore")) continue;
         const { left_empty = [], ...rest } = item.content;
-        const those = change(left_empty, parts.filter((part) => part !== "clothes"));
-        if (!those.length) continue;
-        changed.set(id, those);
+        // Of a place the whole page is meant.
+        const those = change(left_empty, parts.flatMap((part) => (part === "clothes" ? [] : part === "place" ? ["profile" as const] : [part])));
+        if (!those.length || !id) continue;
+        changed.set(of, id === of ? those : ["place"]);
         const now = after(left_empty, those);
         // An older version can't open somebody with the word, so an empty list is not stored.
         drafts.push({ id, collection: item.collection, parent: item.parent, content: now.length ? { ...rest, left_empty: now } : rest });
@@ -744,8 +798,17 @@ export class Talk {
         const now = after(clothes_left, those).slice(-MOST_LEFT);
         if (those.length) drafts.push({ id: place.id, collection: "chat", parent: place.parent, content: now.length ? { ...rest, clothes_left: now } : rest });
       }
+      // The map saves by itself, one change after another.
+      const { map } = this.sights;
+      if (plain.length && map && (await map.leavePlain(plain, isEmpty))) for (const id of plain) changed.set(id, ["place"]);
+      else if (plain.length) throw new Error("the map is not saved");
       // All of them or none.
-      if (drafts.length) await data.saveAll(drafts);
+      if (drafts.length) {
+        await data.saveAll(drafts).catch(async (error: unknown) => {
+          if (plain.length) await map?.leavePlain(plain, !isEmpty);
+          throw error;
+        });
+      }
       return this.closed ? undefined : [...changed].map(([id, parts]) => ({ id, parts }));
     } catch (error) {
       if (!this.closed) this.problem = wordsFor(error);
@@ -805,7 +868,7 @@ export class Talk {
     const how = () => {
       if (this.goesOn) return `\n${REST_ONLY}\n${finishWith(desk.gaps, false, desk.asked, "")}`;
       if (desk.awaitsDraft) return `${DRAFT_FIRST}${/\b(?:my|me|I)\b/.test(words.replace(FOR_ME, "")) ? WHO_I_AM : ""}`;
-      if (desk.adds) return desk.adds.isWho ? WHO_NOW : desk.adds.only ? `${FILL_NOW}${desk.isDressing ? DRESS_NOW : ""}` : ADD_NOW;
+      if (desk.adds) return desk.adds.isWho ? WHO_NOW : desk.adds.only ? `${desk.isPlacing ? "" : FILL_NOW}${desk.isDressing ? DRESS_NOW : ""}${desk.isPlacing ? PLACE_NOW : ""}` : ADD_NOW;
       return isChange ? CHANGE_NOW : "";
     };
     const asked: ChatMessage = {
@@ -1122,6 +1185,10 @@ export class Talk {
     let cuts = 0;
     /** It called something that puts a card or buttons there, or hears why not. */
     let tried = false;
+    /** It was told once of the parts that it wanted to write without their text. */
+    let saidBlind = false;
+    /** It was told that there is no card for deleting. */
+    let saidNoCard = false;
     /** What it wrote before it was told that nothing shows. */
     let spoken: string | undefined;
     const comesLast = ({ what }: Gap) => what === "events" || what === "known" || what === "outfit";
@@ -1205,6 +1272,12 @@ export class Talk {
           now.push({ role: "assistant", content: text || ON_SCREEN }, { role: "user", content: finishWith(gaps, isAgain, desk.asked, cuts ? this.writtenOf(gaps.map(({ name }) => name)) : "") });
           continue;
         }
+        if (!this.plain && !saidBlind && desk.leftBlind) {
+          saidBlind = true;
+          this.update((one) => ({ text: one.text.replace(text.trim(), () => "").trim() }));
+          now.push({ role: "assistant", content: text || ON_SCREEN }, { role: "user", content: `[Still as it was: ${desk.leftBlind}. If their wish changes it, draft it now with its text before you, and keep everything else in it. If not, leave it, and say in one sentence what you drafted.]` });
+          continue;
+        }
         // A draft can be the whole answer.
         if (!text.trim() && this.hasShown()) return [...now, { role: "assistant", content: ON_SCREEN }];
         if (!text.trim() && one.thought && reason === "length") throw new NotAnswered(ONLY_THOUGHT);
@@ -1223,6 +1296,12 @@ export class Talk {
             now.push({ role: "assistant", content: text }, { role: "user", content: NOT_SHOWN });
             continue;
           }
+        }
+        if (!this.plain && !isCut && !tried && !saidNoCard && desk.lacksCard && SAYS_CARD.test(text) && !text.trim().endsWith("?")) {
+          saidNoCard = true;
+          this.update((one) => ({ text: one.text.replace(text.trim(), () => "").trim() }));
+          now.push({ role: "assistant", content: text }, { role: "user", content: NO_CLEARING });
+          continue;
         }
         // It may only have spoken of cards, and what it wrote then was the answer.
         if (spoken && !tried && !this.problem) this.update((one) => ({ text: `${spoken}\n\n${one.text}`.trim() }));
@@ -1278,7 +1357,7 @@ export class Talk {
     const words = this.said.findLast(({ from }) => from === "person")?.text ?? "";
     // It may ask something first.
     if (text.trim().endsWith("?")) return false;
-    return desk.awaitsDraft || (!wantsTelling(words) && !words.includes("?") && !desk.mayClear && saysDraft(text));
+    return desk.awaitsDraft || (!wantsTelling(words) && (!words.includes("?") || asksToMake(words)) && !desk.mayClear && saysDraft(text));
   }
 
   /** The last two answers were questions, and nothing is drafted. */
@@ -1331,6 +1410,16 @@ export class Talk {
     return topicsFor(this.said.findLast(({ from }) => from === "person")?.text ?? "", this.options.screen().name);
   }
 
+  /** What the AI had before it when it was asked last. */
+  private before: readonly ChatMessage[] = [];
+  /** By its beginning and its end, as a long text can come in several pages. */
+  private sees(text: string): boolean {
+    const plain = (one: string) => one.replace(/\\+[nrt"]/g, "").replace(/[^\p{L}\p{N}]+/gu, "");
+    const all = plain(this.before.map(({ content, tool_calls }) => content + (tool_calls ?? []).map((one) => one.arguments).join(" ")).join(" "));
+    const wanted = plain(text);
+    return all.includes(wanted.slice(0, 120)) && all.includes(wanted.slice(-120));
+  }
+
   private request(messages: readonly ChatMessage[], { target, context_tokens }: Choice): Chat {
     const context = contextOf({ target, context_tokens });
     const reply = Math.min(MOST_REPLY, Math.floor(context / 4));
@@ -1338,9 +1427,10 @@ export class Talk {
     const tools = this.plain ? [] : [...this.desk.tools];
     const taken = sizeOf([system]) + sizeOfTools({ tools });
     const room = Math.min(MOST_ROOM, Math.floor(context * 0.9) - reply - taken);
-    const said = this.plain ? spoken(messages) : messages;
+    const said = shorten(this.plain ? spoken(messages) : messages, room);
+    this.before = said;
     return {
-      messages: [system, ...shorten(said, room)],
+      messages: [system, ...said],
       params: { max_tokens: reply },
       // Somebody waits, and each step would begin with thoughts of its own.
       background: "form",

@@ -501,7 +501,23 @@ export abstract class Editing {
 
   protected with(id: string, part: Partial<Content>): Entries {
     const held = this.records.get(id);
-    return held ? [[id, { ...held, content: { ...held.content, ...part } as Content }]] : [];
+    if (!held) return [];
+    const content = { ...held.content, ...part } as Content;
+    // The core leaves the list out while it is empty, and puts it where it belongs.
+    return [[id, { ...held, content: "ties" in part ? openPiece(content) : content }]];
+  }
+
+  /** Loads somebody of whom something is changed here, though they are not on this page. */
+  async reach(id: string): Promise<boolean> {
+    if (!this.piece(id)) await this.inTurn(() => this.bring([id]));
+    return !!this.piece(id);
+  }
+
+  /** Changes several pieces in one step of Undo, such as both sides of a tie. */
+  editSeveral(at: string, parts: ReadonlyMap<string, Partial<Piece>>, typing = false, front: Partial<Content> = {}): void {
+    const entries = [...parts].flatMap(([id, part]) => this.with(id, part));
+    if (Object.keys(front).length) entries.push(...this.with(this.id, front));
+    this.change(at, entries, typing);
   }
 
   editPiece(id: string, at: string, part: Partial<Piece>, typing = false): void {
@@ -551,11 +567,14 @@ export abstract class Editing {
   /** Puts all changes in the store now. Whether it could is in `failed`. */
   flush(): Promise<void> {
     clearTimeout(this.timer);
-    // As it is now, because closing empties the page.
-    const [records, changed] = [this.records, [...this.dirty]];
+    const now = () => [this.records, [...this.dirty]] as const;
+    // Closing empties the page.
+    const before = now();
     return this.inTurn(async () => {
       try {
-        await this.write(records, changed);
+        // The one before may have put something from elsewhere on the page. Without that,
+        // this would save over it, and the change would go on waiting.
+        await this.write(...(this.isClosed() ? before : now()));
         this.failed = false;
       } catch {
         // The changes stay on the page, and go with the next one.

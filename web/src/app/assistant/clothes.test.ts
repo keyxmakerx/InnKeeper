@@ -69,6 +69,18 @@ test("clothes are missing only if somebody else's are noted, and only of whoever
   expect(ai.asked).toHaveLength(0);
 });
 
+test("what somebody notes in the Ledger by hand is seen at once", async () => {
+  const { story, marta, osric, sam, all, say, bare } = await inn();
+  await say(all, wears(marta));
+  expect((await bare()).sort()).toEqual([osric, sam].sort());
+  const before = talk.tellings;
+  const newest = story.branch.at(-1)!;
+  await story.save([{ ...newest, ledger: { ...newest.ledger, changes: [...newest.ledger.changes, wears(osric)] } }], (now) => now);
+  // Whoever shows the line looks again at this.
+  await vi.waitFor(() => expect(talk.tellings).toBeGreaterThan(before));
+  expect(await bare()).toEqual([sam]);
+});
+
 test("whoever took off all they wore, or whose line the person fixed, lacks nothing", async () => {
   const { story, marta, osric, sam, all, say, bare } = await inn();
   await say(all, wears(marta), wears(osric));

@@ -16,9 +16,13 @@ pictures: Array<string>,
  */
 numbers: Numbers, 
 /**
- * Sections that stay behind because no AI may read them.
+ * Sections and ties that stay behind because no AI may read them.
  */
 left_out: Array<string>, 
+/**
+ * Ties to somebody who is not in the item. They stay behind unless they are ticked.
+ */
+ties_left_out: Array<string>, 
 /**
  * Tags that the library has no spelling or no room for.
  */

@@ -8,13 +8,16 @@ import type { Page } from "../../protocol/Page";
 import type { Plan } from "../../protocol/Plan";
 import type { PublicPiece } from "../../protocol/PublicPiece";
 import type { PublicSection } from "../../protocol/PublicSection";
+import type { PublicTie } from "../../protocol/PublicTie";
 import type { Share } from "../../protocol/Share";
 import type { SharedSpeaker } from "../../protocol/SharedSpeaker";
 import type { Stamp } from "../../protocol/Stamp";
 import type { Triggers } from "../../protocol/Triggers";
 import type { Accent } from "../../ui/theme";
 import { readerNames } from "../../ui/readers";
+import { piecesOf } from "../library/lines";
 import { builtInLook } from "../characters/story/values";
+import { nameHere, tieText } from "../characters/ties";
 import { wholeText } from "../characters/whole";
 
 export interface Part {
@@ -103,6 +106,14 @@ export function contentsOf(share: Share): { groups: Group[]; messages: Line[] } 
     return own ? { label: own.name, icon: own.icon, accent: own.accent } : builtInLook("other");
   }
 
+  const names = new Map(piecesOf(share.story).map(({ number, name }) => [number, name]));
+  /** Also without a line, so that nobody is named unseen. */
+  const tied = ({ to, name, what, line, reader }: PublicTie): Part => ({
+    title: tieText({ name: to === null ? name : nameHere(names.get(to) ?? "", name), what }) || "Somebody",
+    text: line,
+    note: readerNames[reader],
+  });
+
   function piece(one: PublicPiece, more: Part[] = []): Group {
     const { voice, plan, usage, spoiler } = one;
     return {
@@ -118,6 +129,7 @@ export function contentsOf(share: Share): { groups: Group[]; messages: Line[] } 
         ...part("Called", voice?.called ?? "", readerNames.everyone),
         ...part("Nicknames", one.nicknames?.join(", ") ?? "", readerNames.everyone),
         ...sections(one.sections),
+        ...(one.ties ?? []).map(tied),
         ...words("Comes in when one of these is said", usage.words),
         ...(plan ? planned(plan) : []),
         ...part("Lines that show how they talk", voice?.examples ?? "", readerNames.character),
@@ -213,7 +225,7 @@ export function placeAt(share: Share, pointer: string): { where: string; text: s
     else if (typeof next === "object" && next !== null) {
       const { name, title } = next as { name?: unknown; title?: unknown };
       const called = name || title;
-      if (typeof called === "string") names.push(called);
+      if (typeof called === "string") names.push(steps[at - 1] === "ties" ? `connection to ${called}` : called);
     }
     now = next;
   });

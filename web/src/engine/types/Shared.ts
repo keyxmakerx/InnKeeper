@@ -12,9 +12,13 @@ share: Share,
  */
 pictures: Array<string>, 
 /**
- * Sections that stay behind because no AI may read them. The screen says so.
+ * Sections and ties that stay behind because no AI may read them. The screen says so.
  */
 left_out: Array<string>, 
+/**
+ * See [`Published::ties_left_out`](super::Published::ties_left_out).
+ */
+ties_left_out: Array<string>, 
 /**
  * What the persona who is played now is called, in their record and on
  * their messages. If it is empty, `without_my_name` does nothing, and the

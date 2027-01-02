@@ -682,6 +682,7 @@
       {...looked}
       origin={origins.get(id)}
       src={pictures.get(looked.piece?.picture ?? null)}
+      known={[...shelf.characters, ...shelf.personas, ...shelf.lore]}
       uses={() => shelf.uses(id)}
       {stands}
       onclose={() => (opened = undefined)}

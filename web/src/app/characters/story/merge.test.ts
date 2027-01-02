@@ -81,6 +81,24 @@ test("a trait and a narrower reader are both kept, whichever side has which", ()
   expect(merged(none, hide(calm), blunt)).toBe(JSON.stringify([hide(calm)]));
 });
 
+test("somebody's first tie or nickname here takes nothing back that was changed there", () => {
+  const plain = { id: "vera", name: "Vera", age: 29, sections: [section("a", "x")], links: [] as string[], spoiler: false };
+  const { id, name, age, ...rest } = plain;
+  const { sections, links, spoiler } = rest;
+  const tied = { id, name, age, sections, links, ties: [{ id: "t", what: "brother", reader: "everyone" }], spoiler };
+  const called = { id, name: "Vera Holm", age, nicknames: ["Vee"], sections, links, spoiler };
+  const both = { id, name: "Vera Holm", age, nicknames: ["Vee"], sections, links, ties: tied.ties, spoiler };
+  const merged = (base: object, mine: object, theirs: object) => JSON.stringify(merge(base, mine, theirs));
+  expect(merged(plain, tied, called)).toBe(JSON.stringify(both));
+  expect(merged(plain, called, tied)).toBe(JSON.stringify(both));
+  // The last one taken off there.
+  expect(merged(tied, both, plain)).toBe(JSON.stringify(called));
+  // What is to stay empty is such a list too.
+  const empty = { ...plain, left_empty: ["age"] };
+  expect(merged(plain, empty, called)).toBe(JSON.stringify({ ...called, left_empty: ["age"] }));
+  expect(merged(plain, called, empty)).toBe(JSON.stringify({ ...called, left_empty: ["age"] }));
+});
+
 test("lists keep what either side added, took out or moved", () => {
   expect(merge(["a", "b", "c"], ["b", "c", "d"], ["a", "x", "b"])).toEqual(["x", "b", "d"]);
   expect(merge(["a", "b", "c"], ["c", "a", "b"], ["a", "b", "x", "c"])).toEqual(["c", "a", "b", "x"]);

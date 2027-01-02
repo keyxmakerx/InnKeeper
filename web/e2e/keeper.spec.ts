@@ -528,7 +528,8 @@ for (const size of ["computer", "phone"] as const) {
     await expect(card).toContainText("Kept");
 
     const change = (ref: string) => ({ draft: { ref, sections: [{ title: "Personality", text: "Cheerful, and first to start a song." }] } });
-    ai.moves = [change("draft-1")];
+    // It gets the text as it stands first, and then writes it again.
+    ai.moves = [change("draft-1"), change("draft-1")];
     await ask(page, "Make her cheerful");
     const again = card.last();
     // What they picked on this card stays.
@@ -748,7 +749,7 @@ for (const size of ["computer", "phone"] as const) {
     await scene.getByRole("link", { name: "Open it" }).click();
     if (size === "phone") await button(page, "Ask Keeper").click();
     ai.moves = [{ ages: {} }, { ages: { give: [{ who: "Wren Ash", age: 34 }, { who: "Tolly Marsh", age: 61 }] } }, "Two guesses."];
-    await panel(page).getByRole("button", { name: "Fill in the missing ages" }).click();
+    await panel(page).getByRole("button", { name: "Fill in the missing ages of Wren Ash and Tolly Marsh" }).click();
     const card = panel(page).getByRole("region", { name: "Draft: Ages in The Quay" });
     await expect(card.getByText("Nothing says how old they are, this is a guess")).toHaveCount(2);
     await expect(card.getByRole("button", { name: /^Keep (all|the rest)/ })).toHaveCount(0);
@@ -756,7 +757,7 @@ for (const size of ["computer", "phone"] as const) {
     if (process.env.PICTURES) await panel(page).screenshot({ path: `${process.env.PICTURES}/ages-${size}.png` });
     await card.getByRole("button", { name: "Keep Age of Wren Ash" }).click();
     await card.getByRole("button", { name: "Keep Age of Tolly Marsh" }).click();
-    await expect(panel(page).getByRole("button", { name: "Fill in the missing ages" })).toHaveCount(0);
+    await expect(panel(page).getByRole("button", { name: /^Fill in the missing age/ })).toHaveCount(0);
   });
 }
 
@@ -1406,6 +1407,67 @@ test("after Keeper read text by others, only the changes that are ticked are kep
   await expect(mark("Watchtower")).toHaveCount(0);
 });
 
+for (const size of ["computer", "phone"] as const) {
+  test(`places with only a name are said, described on a press, or left empty, on a ${size}`, async ({ page }) => {
+    await page.setViewportSize(sizes[size]);
+    await enter(page);
+    await page.locator('[data-part="world"]').getByRole("link", { name: "Map" }).click();
+    await button(page, "Draw").click();
+    ai.moves = ["MAP\nadd place: Old Mill, north of The Lantern Inn\nadd place: Ferry Landing, east of The Lantern Inn\nEND"];
+    await button(page, "Say what to change").click();
+    await page.getByRole("textbox", { name: "Say what to change" }).fill("A mill and a ferry");
+    await page.keyboard.press("Enter");
+    await panel(page).getByRole("button", { name: "Let it read" }).click();
+    await page.getByRole("region", { name: "What Keeper would change" }).getByRole("button", { name: "Keep" }).click();
+    await button(page, "Done").click();
+    await button(page, "Ask Keeper").click();
+    const line = panel(page).getByRole("group", { name: "What is still empty" });
+    const both = /^(Old Mill and Ferry Landing|Ferry Landing and Old Mill) have no description yet\./;
+    const isSaid = async () => {
+      await panel(page).getByRole("button", { name: "Start over" }).click();
+      await expect(line).toContainText(both);
+    };
+    await isSaid();
+    await line.scrollIntoViewIfNeeded();
+    await settled(page);
+    await expectAccessible(page);
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/places-line-${size}.png` });
+
+    const before = ai.asked.length;
+    const describes = (name: string, line: string, text: string) => ({ kind: "place", name, line, sections: [{ title: "Description", text }] });
+    ai.moves = [{
+      draft: describes("Old Mill", "A watermill that has stood still for years.", "The wheel is green with moss, and swallows nest in the hopper. It smells of old flour and wet stone."),
+      "draft#2": describes("Ferry Landing", "Where the flat ferry ties up.", "A few planks on posts, a bell on a rope, and a bench for whoever waits. The river is loud here."),
+    }];
+    await line.getByRole("button", { name: "Fill in" }).click();
+    const question = panel(page).getByRole("button", { name: "Let it read" });
+    const card = panel(page).getByRole("region", { name: "Draft: Old Mill" });
+    await expect(question.or(card)).toBeVisible();
+    if (await question.isVisible()) await question.click();
+    await expect(card).toContainText("swallows nest in the hopper");
+    await expect(line).toHaveCount(0);
+    expect(ai.asked.length - before).toBe(1);
+    await settled(page);
+    await expectAccessible(page);
+    await card.scrollIntoViewIfNeeded();
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/places-card-${size}.png` });
+    await card.getByRole("button", { name: "Keep all", exact: true }).click();
+    await expect(card.getByRole("button", { name: /^Keep/ })).toHaveCount(0);
+
+    // The other one is offered again in a new conversation, and can stay without.
+    await panel(page).getByRole("button", { name: "Start over" }).click();
+    await expect(line).toContainText("Ferry Landing has no description yet.");
+    await line.getByRole("button", { name: "Leave empty" }).click();
+    await expect(line).toContainText("Stays empty.");
+    await button(page, "Close Keeper").click();
+
+    // Its description stands on the map, where the name was.
+    await page.locator("[data-mark]").filter({ hasText: "Old Mill" }).click();
+    await expect(page.locator("main")).toContainText("A watermill that has stood still for years.");
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/places-map-${size}.png` });
+  });
+}
+
 test("nothing of the map lies over Keeper’s window", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 850 });
   await enter(page);
@@ -1491,6 +1553,7 @@ test("on the page of a story a change stays in that story, and it leads to what 
 
 for (const size of ["computer", "phone"] as const) {
   test(`in the middle of a story it changes the Ledger and what is remembered, on a ${size}`, async ({ page }) => {
+    test.slow();
     await page.setViewportSize(sizes[size]);
     await enter(page);
     await page.goto(page.url().replace(/\/write$/, ""));
@@ -1533,6 +1596,17 @@ for (const size of ["computer", "phone"] as const) {
     await panel(page).getByRole("button", { name: "Start over" }).click();
     const line = panel(page).getByRole("group", { name: "What is still empty" });
     await expect(line).toContainText("Robin, Osric Vane, and Pim Hallow have no clothes in the Ledger yet.");
+    await expect(panel(page).getByRole("button", { name: "Fill in the missing age of Robin" })).toBeVisible();
+    // It starts below the edge, and the window says that there is more.
+    if (size === "phone") {
+      const more = panel(page).getByRole("button", { name: "More below" });
+      await expect(more).toBeVisible();
+      await expectAccessible(page);
+      if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/more-below-${size}.png` });
+      await more.click();
+      await expect(more).toBeHidden();
+      await expect(line.getByRole("button", { name: "Fill in" })).toBeInViewport();
+    }
     await expectAccessible(page);
     await line.scrollIntoViewIfNeeded();
     if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/clothes-line-${size}.png` });
@@ -1544,6 +1618,31 @@ for (const size of ["computer", "phone"] as const) {
     await expect(draft).toContainText("wet with snow");
     await expect(draft).not.toContainText("Not asked for");
     if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/clothes-card-${size}.png` });
+    expect(ai.asked.length - before).toBe(1);
+
+    // What they wear can be saved as an outfit, and no AI has a part in it.
+    await draft.getByRole("button", { name: "Keep all" }).click();
+    await expect(draft.getByRole("button", { name: /^Keep / })).toHaveCount(0);
+    const clothes = panel(page).getByRole("group", { name: "Clothes that are no outfit yet" });
+    await expect(clothes).toContainText("What Robin, Marta Quill, and Osric Vane wear here is not saved as an outfit yet.");
+    await settled(page);
+    await expectAccessible(page);
+    await clothes.scrollIntoViewIfNeeded();
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/outfit-line-${size}.png` });
+    await clothes.getByRole("button", { name: /^Save as/ }).click();
+    const outfit = panel(page).getByRole("group", { name: "Outfit of Osric Vane", exact: true });
+    await expect(outfit.getByLabel("Clothes")).toHaveValue("fur coat (wet with snow)");
+    await expect(outfit.getByRole("radio", { name: "This story" })).toBeChecked();
+    await outfit.getByLabel("Name", { exact: true }).fill("Winter");
+    await outfit.getByLabel("Clothes").fill("fur coat, tall boots");
+    await settled(page);
+    await expectAccessible(page);
+    await outfit.scrollIntoViewIfNeeded();
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/outfit-form-${size}.png` });
+    await outfit.getByRole("radio", { name: "Every story" }).check();
+    await expect(outfit).toContainText("Goes onto the page of Osric Vane in your collection.");
+    await outfit.getByRole("button", { name: "Save" }).click();
+    await expect(outfit).toContainText("Saved as “Winter”, for every story.");
     expect(ai.asked.length - before).toBe(1);
     await button(page, "Close Keeper").click();
 
@@ -1660,7 +1759,9 @@ test("where the old word still stands after a change, the card says so, and one 
   await expect(line).toHaveValue("An otter who keeps the inn.");
   await expect(draft).not.toContainText("Nothing changes");
 
-  ai.moves = [{ draft: { ref: "draft-1", sections: [{ title: "Tail", text: "A short badger tail." }] } }, "She is a badger now."];
+  // The first time it gets the text as it stands, and only the second one is drafted.
+  const badger = { draft: { ref: "draft-1", sections: [{ title: "Tail", text: "A short badger tail." }] } };
+  ai.moves = [badger, badger, "She is a badger now."];
   await ask(page, "Make her a badger");
   await expect(draft).toContainText("“otter” still stands in the line. An AI in the story reads that too.");
   await expect(draft).not.toContainText("“lantern”");
@@ -1979,6 +2080,7 @@ test("a village that was just drawn is in sight with its roofs", async ({ page }
 const BOATHOUSE = "INSIDE The Boathouse\nTaproom | large | fireplace, tables\nKitchen | usual | stove\nEND";
 for (const size of ["computer", "phone"] as const) {
   test(`a map for a scene is drawn from any page, on a ${size}`, async ({ page }) => {
+    test.slow();
     await page.setViewportSize(sizes[size]);
     await enter(page);
     await page.evaluate(() => (location.hash = "#/collection"));
@@ -2009,5 +2111,22 @@ for (const size of ["computer", "phone"] as const) {
     // The scene has other places too, so the boathouse stands among them.
     await expect(page.getByRole("main").locator("[data-mark]").filter({ hasText: "Boathouse" })).toBeVisible();
     if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/map-card-opened-${size}.png` });
+
+    // Whoever publishes the scene with it says yes to each name of Keeper's.
+    await page.goto("/#/library/publish");
+    await page.reload();
+    await page.getByRole("radio", { name: "Scenes" }).check();
+    await page.getByRole("button", { name: /Snowed In/ }).first().click();
+    await page.getByRole("switch", { name: "The map goes along" }).check();
+    const its = page.getByRole("region", { name: "Its map" });
+    const boathouse = its.getByRole("checkbox", { name: /Boathouse/ });
+    await expect(boathouse).not.toBeChecked();
+    await expect(its.locator("[data-mark]").filter({ hasText: "Boathouse" })).toHaveCount(0);
+    await its.scrollIntoViewIfNeeded();
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/publish-keeper-${size}.png`, fullPage: true });
+    // A room brings its house.
+    await its.getByRole("checkbox", { name: "Taproom" }).check();
+    await expect(boathouse).toBeChecked();
+    await expect(its.locator("[data-mark]").filter({ hasText: "Boathouse" })).toBeVisible();
   });
 }

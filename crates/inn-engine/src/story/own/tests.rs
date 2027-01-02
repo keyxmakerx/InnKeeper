@@ -1,6 +1,6 @@
 use inn_protocol::*;
 
-use super::super::testing::{id, piece, section, with_wishes};
+use super::super::testing::{id, piece, section, tie, with_wishes};
 use super::*;
 
 const STORY: u128 = 1;
@@ -223,6 +223,7 @@ fn two_who_are_the_same_become_one() {
         usage: None,
     }];
     story.books[0].pieces[1].links = vec![id(OSRIC), id(MARTA), id(QUAY)];
+    story.books[0].pieces[1].ties = vec![tie(90, Some(OSRIC), "Osric", "")];
     story.own = vec![same(20, OSRIC, MARTA, OwnKind::Character, Some(102))];
     let here = pieces_here(&story);
     assert_eq!(names(&here), ["Marta", "Sam", "Quay", "Harbour"]);
@@ -232,6 +233,7 @@ fn two_who_are_the_same_become_one() {
     assert_eq!(cast[0].place, Presence::Stage);
     assert!(here.roleplay.adjusted.is_empty());
     assert_eq!(here.books[0].pieces[1].links, [id(MARTA), id(QUAY)]);
+    assert_eq!(here.books[0].pieces[1].ties[0].to, Some(id(MARTA)));
     let joined = Same {
         piece: id(OSRIC),
         is: id(MARTA),

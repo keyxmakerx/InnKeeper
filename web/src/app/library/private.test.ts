@@ -92,7 +92,10 @@ test("titles are looked through as well", async () => {
 function* written(at: unknown, path: string[] = []): Iterable<string[]> {
   if (typeof at === "string") {
     const keys = path.join(".");
-    if (/(name|title|text|summary|examples|called|instructions|description|point|fact|time)$/.test(keys)) yield path;
+    if (/(name|title|text|summary|examples|called|instructions|description|point|fact|time|what|line)$/.test(keys)) {
+      // The second tie leads to somebody in the item, and takes its name from there.
+      if (!keys.endsWith("ties.1.name")) yield path;
+    }
     else if (/(stamp\.place|(any|also|tags)\.\d+)$/.test(keys)) yield path;
   } else if (typeof at === "object" && at !== null) {
     for (const [key, inside] of Object.entries(at)) yield* written(inside, [...path, key]);
@@ -152,4 +155,21 @@ test("a text and a chat that repeat themselves take no time", () => {
   const long = "la ".repeat(50_000);
   const found = new Passages([{ at: "x", text: long, prose: true }]).in(long);
   expect(found.length).toBeGreaterThan(0);
+});
+
+test("in a tie the player's name gives way only where all of it is theirs", async () => {
+  const mine = await readMine(store(["Robin"], []));
+  const wren = (name: string): PublicStory => {
+    const ties = [{ to: null, name, what: "Robin's sister", line: "Waits for Robin.", reader: "everyone" as const }];
+    return { body: { character: { ...piece(1, "Wren"), ties } }, kinds: [], books: [] };
+  };
+  const after = async (name: string) => {
+    const story = wren(name);
+    const canGive = (await findPrivate(mine, "sam.fenwick@inn.example", partsOf(story))).map((one) => one.canGive);
+    replaceNames(story, ["Robin"]);
+    const { ties } = typeof story.body === "object" && "character" in story.body ? story.body.character : {};
+    return [canGive, ties?.[0]?.name, ties?.[0]?.what, ties?.[0]?.line];
+  };
+  expect(await after("Robin")).toEqual([[true, true, true], "{{user}}", "{{user}}'s sister", "Waits for {{user}}."]);
+  expect(await after("Robin's aunt")).toEqual([[false, true, true], "Robin's aunt", "{{user}}'s sister", "Waits for {{user}}."]);
 });

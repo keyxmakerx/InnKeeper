@@ -61,6 +61,14 @@ fn piece() -> Piece {
         },
         place: PromptPlace::Auto,
         links: vec![id(9)],
+        ties: vec![Tie {
+            id: id(10),
+            to: Some(id(9)),
+            name: text("Tobias MARKER"),
+            what: text("brother MARKER"),
+            line: text("Rows out for her in any weather. MARKER"),
+            reader: Reader::Character,
+        }],
         spoiler: false,
         voice: Some(Voice {
             examples: text("MARKER"),
@@ -199,6 +207,7 @@ fn public_piece(number: u16) -> PublicPiece {
         usage: Usage::default(),
         place: PromptPlace::Auto,
         links: Vec::new(),
+        ties: Vec::new(),
         spoiler: false,
         voice: Some(PublicVoice {
             called: text(""),
@@ -265,6 +274,7 @@ fn public_scene() -> PublicStory {
                     description: text("A map"),
                 }],
             },
+            map: None,
         })),
         kinds: vec![PublicKind {
             number: 1,
@@ -447,6 +457,29 @@ fn limits_are_checked() {
     many.links = vec![id(1); 201];
     let part = StoryPart::Links;
     assert_eq!(many.check(), Err(StoryProblem::TooMany { part, most: 200 }));
+
+    let mut many = piece();
+    let tie = many.ties[0].clone();
+    many.ties = (0..41)
+        .map(|n| Tie {
+            id: id(100 + n),
+            ..tie.clone()
+        })
+        .collect();
+    let part = StoryPart::Ties;
+    assert_eq!(many.check(), Err(StoryProblem::TooMany { part, most: 40 }));
+    many.ties = vec![tie.clone(), tie.clone()];
+    assert_eq!(many.check(), Err(StoryProblem::Repeated { part }));
+    many.ties = vec![Tie {
+        line: text("One line.\nAnd another."),
+        ..tie.clone()
+    }];
+    assert_eq!(many.check(), Err(StoryProblem::NotOneLine { part }));
+    many.ties = vec![Tie {
+        what: text(&"a".repeat(61)),
+        ..tie
+    }];
+    assert_eq!(many.check(), Err(StoryProblem::TooLong { part, most: 60 }));
 
     let mut twice = piece();
     twice.sections.push(twice.sections[0].clone());
@@ -634,9 +667,18 @@ fn a_published_scene_is_complete_in_itself() {
     assert!(story.check(true, 1).is_err());
 
     type Change = fn(&mut PublicStory);
-    let broken: [(&str, Change); 10] = [
+    let broken: [(&str, Change); 11] = [
         ("owner of a book", |s| s.books[0].owner = Some(2)),
         ("link", |s| s.books[0].pieces[0].links = vec![9]),
+        ("tie", |s| {
+            s.books[0].pieces[0].ties = vec![PublicTie {
+                to: Some(9),
+                name: text("Tobias"),
+                what: text("brother"),
+                line: text(""),
+                reader: PublicReader::Everyone,
+            }];
+        }),
         ("same number", |s| s.books[0].pieces[0].number = 1),
         ("kind", |s| s.kinds.clear()),
         ("group", |s| scene_of(s).groups.clear()),

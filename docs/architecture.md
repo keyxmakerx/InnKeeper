@@ -1678,7 +1678,8 @@ of a place is a map of its own, with rooms and floors.
   opening names it. A story that begins takes a copy, with ids and pictures of its own and
   the seed that comes from the scene's id, so everything lies where it lay and neither
   changes with the other (`map/from-scene.ts`). If something of it cannot be copied, the
-  story begins all the same and says so. Publishing a scene leaves its map out for now.
+  story begins all the same and says so. A published scene brings its map only if the
+  person ticks it (section 13).
 - **A map can be drafted while its page is closed**, for a scene, one that nobody has saved
   yet, or a story (`map/off-page.svelte.ts`). It is the same draft as on the page, holds no
   more than the persona knows, and saves nothing before the person presses "Keep". What
@@ -2006,6 +2007,13 @@ private content in every way:
 - **Of a map** goes only what the user picked: maps, places, the ways between them and
   their texts. What only the story named begins unpicked, and a hidden place goes as a
   spoiler. Who is where, the user's own signs and a picture under a map never go.
+- **A scene brings its map** only if the user turns that on (`PublicScene.map`). Then the
+  places that are theirs are picked at first, with the maps inside. What is hidden, or
+  only named by an AI, waits for a tick. What is written about a place goes only with the
+  lorebook that it stands in, once. A hidden
+  place out of a lorebook that stays comes with nothing but its name. Whoever takes the
+  scene has the map below their copy, so stories that they begin start with it. An update
+  remembers what was picked.
 - Creators publish under a pen name. Other users never see the account behind
   it. The admin can.
 - The published copy does not carry the id of the private record. The link
@@ -2363,6 +2371,27 @@ same assistant with the open card in view.
     change nothing about it. "Fill in" takes along the Ledger and the end of the newest
     messages, without what is covered, and only clothes of those people get onto the card.
     "Leave empty" stands in the story there, as `clothes_left`, and leaves with nothing;
+  - below that it offers to save what somebody wears as an outfit, while they have none
+    (`assistant/worn.ts`, `OutfitLine.svelte`). No model has a part in it. Only what is worn
+    now counts, without secrets and without what the persona can't see, and a story with
+    others gets no offer. The person changes name and clothes before it is saved, and says
+    whether it is for this story alone or goes onto the original. Either way it gets
+    `drafted_from_outside` if others may have written something in the story or on its map.
+    It gets no `drafted_from_private`, because outfits leave with nothing. The same goes for
+    an outfit that is saved in the Ledger itself (`Story.saveOutfit`).
+    "Not now" is `clothes_left` too;
+  - the same line names places that are only a name on the map of the open scene or story
+    (`MapPage.undescribed`): only what the persona sees there, where somebody is first and then
+    what was named last. A spoiler is never named, a page with any text for anybody counts as
+    filled, and rooms that the story named with their house are left out. It is not offered
+    while others play, except to the host on the map itself. "Fill in" sends what any request
+    about that map sends, and with it the newest messages, unless others play in the story
+    too; the answer becomes a draft of a
+    page, which takes the place of the name where it lies (`Draft.place`). "Leave empty" is
+    `left_empty` on a page, and for a mere name `plain_left` on the first map. That list goes
+    into no published or shared map, no model is told of it, and a name that the story took
+    back leaves it with the next change of the map. Places to which somebody is heading and
+    those of the lorebooks are on the map by themselves, so they need no search of their own;
   - somebody new is drafted with what they wear when a story begins, in the same answer;
   - a map can be asked for from any page (`assistant/formap.ts`, `mapcard.svelte.ts`). The
     app itself finds the scene or story that the words mean, and asks on buttons when

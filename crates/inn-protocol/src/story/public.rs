@@ -66,6 +66,10 @@ pub struct PublicPiece {
     pub usage: Usage,
     pub place: PromptPlace,
     pub links: Vec<u16>,
+    /// See [`Piece::ties`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<PublicTie>>", optional)]
+    pub ties: Vec<PublicTie>,
     pub spoiler: bool,
     pub voice: Option<PublicVoice>,
     pub plan: Option<Plan<u16>>,
@@ -86,6 +90,22 @@ pub struct PublicSection {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(as = "Option<Vec<Trait>>", optional)]
     pub traits: Vec<Trait>,
+}
+
+/// See [`Tie`]. One that no AI may read is never published.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct PublicTie {
+    /// The number of a piece in the same item. None for somebody who is not in it.
+    pub to: Option<u16>,
+    #[ts(as = "String")]
+    pub name: Private<String>,
+    #[ts(as = "String")]
+    pub what: Private<String>,
+    #[ts(as = "String")]
+    pub line: Private<String>,
+    pub reader: PublicReader,
 }
 
 /// [`Reader`] without `nobody`. Such a section is never published.
@@ -182,6 +202,11 @@ pub struct PublicScene {
     pub turns: Turns,
     pub openings: Vec<PublicSceneOpening>,
     pub page: Page<u16>,
+    /// The scene's map, if the user chose to include it. Its own name, summary, picture
+    /// and tags stay empty, because those of the scene stand for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub map: Option<Box<PublicMaps>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -246,6 +271,15 @@ impl PublicStory {
             .into_iter()
             .chain(cast.iter().map(|member| &member.piece))
             .chain(self.books.iter().flat_map(|book| &book.pieces))
+    }
+
+    /// The maps that it is about, or that a scene brings along.
+    pub fn maps(&self) -> Option<&PublicMaps> {
+        match &self.body {
+            PublicBody::Map(maps) => Some(maps),
+            PublicBody::Scene(scene) => scene.map.as_deref(),
+            PublicBody::Character(_) | PublicBody::Lorebook => None,
+        }
     }
 
     /// What a list of published items shows: the item's own words, so the two
@@ -318,7 +352,12 @@ impl PublicStory {
                 known(StoryPart::Openings, piece.voice.is_some())?;
             }
             PublicBody::Lorebook => known(StoryPart::Books, !self.books.is_empty())?,
-            PublicBody::Scene(scene) => check.scene(scene)?,
+            PublicBody::Scene(scene) => {
+                check.scene(scene)?;
+                if let Some(maps) = &scene.map {
+                    check.map_of_scene(maps, &self.books)?;
+                }
+            }
             PublicBody::Map(maps) => check.maps(maps, &self.books)?,
         }
         self.pieces().try_for_each(|piece| check.piece(piece))?;
@@ -340,6 +379,11 @@ impl PublicStory {
         }
         Ok(())
     }
+}
+
+fn numbers(books: &[PublicBook]) -> Vec<u16> {
+    let pieces = books.iter().flat_map(|book| &book.pieces);
+    pieces.map(|piece| piece.number).collect()
 }
 
 struct Check<'a> {
@@ -400,6 +444,12 @@ impl Check<'_> {
         for link in &piece.links {
             known(StoryPart::Links, self.plans.contains_key(link))?;
         }
+        count(StoryPart::Ties, piece.ties.len(), limits.ties)?;
+        for tie in &piece.ties {
+            self.meter.tie(&tie.name, &tie.what, &tie.line)?;
+            let is_known = tie.to.is_none_or(|to| self.plans.contains_key(&to));
+            known(StoryPart::Ties, is_known)?;
+        }
         if let Some(voice) = &piece.voice {
             percent(StoryPart::Openings, voice.talkativeness)?;
             self.meter
@@ -440,14 +490,34 @@ impl Check<'_> {
         for picture in maps.pictures() {
             self.picture(Some(picture))?;
         }
-        let pieces = books.iter().flat_map(|book| &book.pieces);
-        let pieces: Vec<u16> = pieces.map(|piece| piece.number).collect();
+        let pieces = numbers(books);
         // A lorebook that says nothing would arrive for no reason.
         if !books.is_empty() && pieces.is_empty() {
             let part = StoryPart::Books;
             return Err(StoryProblem::Unused { part });
         }
-        maps.check(&mut self.meter, &pieces)
+        self.meter.heading(&maps.name, &maps.summary, &maps.tags)?;
+        maps.check(&mut self.meter, &pieces, true)
+    }
+
+    fn map_of_scene(
+        &mut self,
+        maps: &PublicMaps,
+        books: &[PublicBook],
+    ) -> Result<(), StoryProblem> {
+        // No screen would show these.
+        let is_bare = maps.name.expose().is_empty()
+            && maps.summary.expose().is_empty()
+            && maps.tags.is_empty()
+            && maps.picture.is_none();
+        if !is_bare {
+            let part = StoryPart::Map;
+            return Err(StoryProblem::Unused { part });
+        }
+        for picture in maps.pictures() {
+            self.picture(Some(picture))?;
+        }
+        maps.check(&mut self.meter, &numbers(books), false)
     }
 
     fn scene(&mut self, scene: &PublicScene) -> Result<(), StoryProblem> {

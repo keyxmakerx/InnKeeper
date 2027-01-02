@@ -1,4 +1,5 @@
 import type { OpenMap } from "../assistant/onmap.svelte";
+import type { MapPlace } from "../../protocol/MapPlace";
 import type { Data, Draft, Item } from "../data";
 import { MapDrafting } from "./drafting.svelte";
 import { MapPage, sceneMap } from "./page.svelte";
@@ -93,7 +94,20 @@ export class OffPageMap implements OpenMap {
     return done;
   };
 
+  undescribed(): ReturnType<OpenMap["undescribed"]> {
+    return this.drafting.undescribed();
+  }
+  leavePlain(places: MapPlace[], isPlain: boolean): Promise<boolean> {
+    return this.drafting.leavePlain(places, isPlain);
+  }
+
   // For the person
+
+  /** A place that was only a name has a page now, and stays where it lies. Open the map before
+   * that page is saved. */
+  async hasPage(place: MapPlace, piece: string): Promise<void> {
+    await this.page.becomes(place, piece);
+  }
 
   get draft(): MapDrafting["draft"] {
     return this.drafting.draft;
