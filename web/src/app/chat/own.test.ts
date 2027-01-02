@@ -73,6 +73,31 @@ test("a change in one story leaves the original and the other stories alone", as
   expect(story.pieces.get(id)?.name).toBe("Marta Quill");
 });
 
+test("no AI is told of a surprise that is not in the story, only because somebody is tied to it", async () => {
+  const { story, store, data, who } = await playInn();
+  const { character: id } = who.Marta;
+  const marta = original(store.items, id)!;
+  const other = async (name: string, spoiler: boolean) => {
+    const to = crypto.randomUUID();
+    await data.save({ id: to, collection: "lore", parent: crypto.randomUUID(), content: { ...marta, id: to, name, spoiler } });
+    return to;
+  };
+  const closed = await other("Shut Cellar", false);
+  const leads = { "Old Mill": await other("Old Mill", false), "Dark Heir": await other("Dark Heir", true), "Shut Cellar": closed, "Gone Friend": crypto.randomUUID() };
+  store.items.set(closed, { ...store.items.get(closed)!, state: "damaged" } as never);
+  const ties = Object.entries(leads).map(([name, to]) => ({ id: crypto.randomUUID(), to, name, what: "knows", line: "", reader: "everyone" as const }));
+  await data.save({ id, collection: "character", parent: null, content: { ...marta, ties } });
+  const told = () => JSON.stringify(sceneOf(story.moment(story.saved!.newest)!, who.Marta, 1));
+  await vi.waitFor(() => expect(told()).toContain("Old Mill"));
+  // Whoever was deleted is only a name by now.
+  expect(told()).toContain("Gone Friend");
+  expect(told()).not.toMatch(/Dark Heir|Shut Cellar/);
+  // From the moment on that it is a surprise no more, it is told.
+  const heir = original(store.items, leads["Dark Heir"])!;
+  await data.save({ id: heir.id, collection: "lore", parent: store.items.get(heir.id)!.parent, content: { ...heir, spoiler: false } });
+  await vi.waitFor(() => expect(told()).toContain("Dark Heir"));
+});
+
 test("whom the user has just described anew is told to the AI, for a while", async () => {
   const { story, who } = await playInn();
   const { character: id } = who.Marta;

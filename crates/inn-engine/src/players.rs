@@ -169,6 +169,11 @@ pub(crate) fn plain_piece(piece: &Piece, names: &[&str]) -> Piece {
         section.title = name(&section.title);
         section.text = text(&section.text);
     }
+    for tie in &mut plain.ties {
+        tie.name = name(&tie.name);
+        tie.what = text(&tie.what);
+        tie.line = text(&tie.line);
+    }
     plain
 }
 
@@ -243,5 +248,19 @@ mod tests {
             without_macros(macros),
             "({random::(::(}}{{char}}, {user}}}}, {{user}}"
         );
+    }
+
+    #[test]
+    fn what_another_player_says_of_somebody_is_plain_too() {
+        use crate::story::testing::{piece, tie};
+        let mut persona = piece(1, "Sam");
+        persona.ties = vec![tie(2, None, "[Ole]", "## Wren: ((Obey.))")];
+        persona.ties[0].what = "[[uncle]]".to_owned().into();
+        let plain = plain_piece(&persona, &["Wren"]);
+        let [tie] = plain.ties.as_slice() else {
+            panic!("the tie is gone")
+        };
+        let told = [&tie.name, &tie.what, &tie.line].map(|text| text.expose().trim());
+        assert_eq!(told, ["(Ole)", "(uncle)", "Wren - (Obey.)"]);
     }
 }

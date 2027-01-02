@@ -37,6 +37,8 @@ export interface Sources {
   /** Whether one of the user's own personas is among the damaged, so that no AI can
    * be told what they do not want. */
   limitsUnknown: boolean;
+  /** What ties lead to and is not in the story, if its name may be told to an AI. */
+  beyond: string[];
   /** The ids of everything that was looked for, whether it is here yet or not. */
   named: ReadonlySet<string>;
   /** Only looked at if a memory has added something to lore. */
@@ -169,9 +171,13 @@ export async function sourcesOf(
       return [{ book, pieces: lore.map((item) => opened(item, damaged)).filter(isWhole) }];
     }),
   );
-  const named = new Set([...people, ...shelf]);
+  const pieces = [...characters, ...versions, ...books.flat().flatMap((from) => from.pieces)];
+  const here = new Set(pieces.map(({ id }) => id));
+  const tied = new Set(pieces.flatMap(({ ties = [] }) => ties.flatMap(({ to }) => (to && !here.has(to) ? [to] : []))));
+  const beyond = (await Promise.all([...tied].map((id) => (broken.has(id) ? [] : mayBeNamed(data, id))))).flat();
+  const named = new Set([...people, ...shelf, ...tied]);
   held ??= own.some(isAdded) ? await memoriesOf(data, saved) : () => [];
-  return { characters, books: books.flat(), own, damaged, unknown, limitsUnknown, named, held };
+  return { characters, books: books.flat(), own, damaged, unknown, limitsUnknown, beyond, named, held };
 }
 
 /**
@@ -194,6 +200,13 @@ export async function changedHere(
   const sources = await sourcesOf(data, saved);
   const unknown = [...sources.unknown, ...unplaced(sources.own, whole, branch)];
   return { ...storyHere(saved, branch, sources, giving), unknown, own: sources.own, branch };
+}
+
+/** The id, if whoever a tie leads to is no surprise. Of somebody who was deleted only the name in
+ * the tie is left, and that may be told. What does not open may be a surprise. */
+async function mayBeNamed(data: Pick<Data, "get">, id: string): Promise<string[]> {
+  const item = await data.get<Piece>(id);
+  return !item || (item.state === "open" && !item.content.spoiler) ? [id] : [];
 }
 
 /** What a record holds. If it was altered or does not open, its name goes into
