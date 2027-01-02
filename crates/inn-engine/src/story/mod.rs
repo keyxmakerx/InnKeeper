@@ -48,6 +48,7 @@ pub use book::{
 };
 pub use card::{ExportedCard, ImportedCharacter, character_from_card, character_to_card};
 pub use clock::StoryTime;
+pub(crate) use clock::{Clock, clocks};
 pub use copy::{Copied, CopiedPicture, CopiedSubject, copy_story};
 pub use edit::{EditError, SectionEdit, edit_piece, edit_section};
 pub use events::{EventTurn, Reached, advance_events, event_states, remembered};
