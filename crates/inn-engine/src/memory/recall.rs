@@ -166,6 +166,43 @@ pub(crate) fn asks_something(text: &str) -> bool {
     text.contains(ASKS)
 }
 
+/// Whether an answer may need what was said long ago. More lenient than a question mark,
+/// because many write without one: "whats her name again". If in doubt it does, which costs
+/// a few tokens and nothing else. English only without the mark.
+pub(crate) fn may_look_back(text: &str) -> bool {
+    const BEGINS: [&str; 20] = [
+        "what", "whats", "who", "whos", "whose", "where", "wheres", "when", "why", "how", "hows",
+        "which", "did", "didnt", "do", "does", "was", "were", "have", "has",
+    ];
+    const ANYWHERE: [&str; 11] = [
+        "remember",
+        "remembers",
+        "remind",
+        "again",
+        "earlier",
+        "yesterday",
+        "forgot",
+        "forget",
+        "promised",
+        "told",
+        "said",
+    ];
+    asks_something(text)
+        || text.split(['.', '!', ',', ';', '\n']).any(|part| {
+            let words: Vec<String> = part
+                .split_whitespace()
+                .map(|word| {
+                    word.to_lowercase()
+                        .replace(|c: char| !c.is_alphanumeric(), "")
+                })
+                .collect();
+            words
+                .first()
+                .is_some_and(|word| BEGINS.contains(&word.as_str()))
+                || words.iter().any(|word| ANYWHERE.contains(&word.as_str()))
+        })
+}
+
 /// The sentences that ask something, if there are any beside others.
 fn questions(text: &str) -> Vec<&str> {
     let asks = |sentence: &&str| asks_something(sentence);
@@ -732,4 +769,28 @@ pub(super) fn root(word: &str) -> &str {
     let shorter = ending.iter().filter_map(|ending| word.strip_suffix(ending));
     let mut shorter = shorter.filter(|root| root.chars().count() >= 3);
     shorter.next().unwrap_or(word)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::may_look_back;
+
+    #[test]
+    fn a_question_needs_no_mark_to_look_back() {
+        for text in [
+            "whats her name again",
+            "ok. where did i leave the horse",
+            "Who was it?",
+            "you promised me an axe",
+        ] {
+            assert!(may_look_back(text), "{text}");
+        }
+        for text in [
+            "ok. i sit down",
+            "Good night.",
+            "i go up on the wall with aldric",
+        ] {
+            assert!(!may_look_back(text), "{text}");
+        }
+    }
 }

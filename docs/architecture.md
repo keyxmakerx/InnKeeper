@@ -1939,6 +1939,10 @@ which one.
   than such a number, thoughts included. If a service does not say how much a model
   reads, the user's own number for that model counts. Without one, a service on the
   internet is taken to read 32,768 and a program at home 8,192.
+- Whoever is asked about something from long ago gets up to 8,000 tokens more of old
+  messages and memories for that reply (4,000 with Less), if the model reads 64,000 or
+  more and no number was set for it by hand. It goes behind the chat, so what is kept
+  of the chat does not change and a service still knows it again.
 - Beside the memories, the prompt gets the old messages that fit the moment best,
   word for word. They bring back small details that no summary kept. They are
   found by comparing words, in the browser and without an AI. Three searches

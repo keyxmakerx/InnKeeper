@@ -11,6 +11,7 @@ const WREN: u128 = 1;
 const ROOM: Room = Room {
     context: 100_000,
     reply: 1_000,
+    looks_back: 0,
 };
 
 fn said(n: u128, from: Speaker, text: &str) -> SavedMessage {

@@ -438,6 +438,10 @@ pub struct Room {
     /// Kept free for the answer. Only a safety stop: the wording of the prompt
     /// decides how long a reply is.
     pub reply: usize,
+    /// What may be sent beyond `context` when somebody is asked about something of which
+    /// the messages are no longer sent.
+    #[serde(default)]
+    pub looks_back: usize,
 }
 
 impl Room {
@@ -454,6 +458,7 @@ impl Room {
         Self {
             context,
             reply: (context / 4).min(1_500),
+            looks_back: 0,
         }
     }
 }

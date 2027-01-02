@@ -10,6 +10,13 @@ use ts_rs::TS;
 use crate::story::Audience;
 use crate::{ModelSource, Room};
 
+/// What goes along on top when somebody is asked about something of long ago. In two stories
+/// of 600 messages the answer to a question in other words was then sent for 73 of 79, as
+/// with 24,000 tokens in every reply (72), and for 56 without it. 12,000 found no more.
+const LOOKS_BACK: usize = 8_000;
+/// Only a model that reads at least this much. One at home would take long to read it.
+const READS_MUCH: usize = 64_000;
+
 /// Taken for a model that does not say how much it reads. Most read more, and a
 /// request that is too long is refused or cut without a word.
 const UNKNOWN_CONTEXT: usize = 8_192;
@@ -117,6 +124,11 @@ pub fn settings_for(
             room.context = fits(room.context + more);
         }
         room.reply = (room.reply + more).min(room.context / 2);
+    }
+    // Not past a number that the user has typed in for the model.
+    if grows && by_hand.is_none() && taken >= READS_MUCH {
+        let most = if is_less { LOOKS_BACK / 2 } else { LOOKS_BACK };
+        room.looks_back = most.min(taken.saturating_sub(room.context));
     }
     let params = ChatParams {
         max_tokens: Some(u32::try_from(room.reply).unwrap_or(u32::MAX)),
@@ -305,6 +317,32 @@ mod tests {
         assert_eq!(room(Some(200_000), None, Some(4_000)), (4_000, 1_000));
         assert_eq!(room(Some(20_000), Some(3_000), None), (20_000, 3_000));
         assert_eq!(room(None, Some(9_000), Some(4_000)), (4_000, 2_000));
+    }
+
+    #[test]
+    fn only_a_model_that_reads_much_looks_back() {
+        let mut roleplay = roleplay();
+        let voice = Audience::Narrator;
+        let mut looks_back = |choice, own, context| {
+            roleplay.voice.settings.context_tokens = choice;
+            let own = Tuning {
+                context_tokens: own,
+                ..Tuning::default()
+            };
+            settings_for(&roleplay, voice, Some(&own), context, Thinks::No)
+                .room
+                .looks_back
+        };
+        assert_eq!(looks_back(None, None, Some(128_000)), 8_000);
+        assert_eq!(looks_back(Some(24_000), None, Some(128_000)), 8_000);
+        assert_eq!(looks_back(Some(10_000), None, Some(128_000)), 4_000);
+        assert_eq!(looks_back(Some(60_000), None, Some(64_000)), 4_000);
+        // The user's own number for a model is the most that is ever sent.
+        assert_eq!(looks_back(None, Some(20_000), Some(128_000)), 0);
+        assert_eq!(looks_back(Some(10_000), Some(20_000), Some(128_000)), 0);
+        for small in [None, Some(8_192), Some(32_768)] {
+            assert_eq!(looks_back(None, None, small), 0);
+        }
     }
 
     #[test]

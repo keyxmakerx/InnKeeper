@@ -311,6 +311,33 @@ fn words(text: &str) -> usize {
         .count()
 }
 
+/// "Tell me how you got here", and not "tell me when you're ready". English only.
+pub(crate) fn wants_it_told(text: &str) -> bool {
+    const ASKED: [&str; 14] = [
+        "tell me about",
+        "tell me how",
+        "tell me why",
+        "tell me more",
+        "tell me everything",
+        "tell me the story",
+        "tell me a story",
+        "tell me what happened",
+        "tell us about",
+        "tell us how",
+        "the whole story",
+        "explain",
+        "what happened",
+        "your story",
+    ];
+    let text = text.to_lowercase();
+    ASKED.iter().any(|asked| find_word(&text, asked).is_some())
+}
+
+/// Whether somebody other than the user says something in it. `*She nods.* Sure.` does.
+fn has_speech(text: &str) -> bool {
+    text.contains(QUOTES) || (text.contains('*') && said_and_told(text, true).0 > 0)
+}
+
 /// Words said and words told.
 fn said_and_told(text: &str, uses_quotes: bool) -> (usize, usize) {
     let all = words(text);
@@ -659,11 +686,7 @@ pub(crate) fn is_talk(scene: &Roleplay) -> bool {
     }
     // Something has happened in which nobody spoke.
     let mut others = story.iter().rev().filter(|line| line.from != Speaker::User);
-    if story.len() > 2
-        && others
-            .next()
-            .is_some_and(|line| !line.text.contains(QUOTES))
-    {
+    if story.len() > 2 && others.next().is_some_and(|line| !has_speech(&line.text)) {
         return false;
     }
     let marks: usize = (story.iter().rev().take(LOOK_BACK))

@@ -8,4 +8,9 @@ export type Room = { context: number,
  * Kept free for the answer. Only a safety stop: the wording of the prompt
  * decides how long a reply is.
  */
-reply: number, };
+reply: number, 
+/**
+ * What may be sent beyond `context` when somebody is asked about something of which
+ * the messages are no longer sent.
+ */
+looks_back: number, };
