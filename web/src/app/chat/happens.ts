@@ -207,11 +207,11 @@ export function whatHappened(story: Story, { events }: SavedMessage): string | u
   return said.length > 0 ? said.join(" ") : undefined;
 }
 
-/** Who is away and was called for by the last message. Asks no AI. `isNamed` is false
- * where only a word of what is written about them came up, and `isSpokenTo` is true where
- * the user spoke to them. */
-export function calledFor(story: Story): { id: string; isNamed: boolean; isSpokenTo: boolean }[] {
-  const moment = story.moment(story.branch.at(-1)?.id ?? null);
+/** Who is away and was called for by the last message, or by `message`. Asks no AI.
+ * `isNamed` is false where only a word of what is written about them came up, and
+ * `isSpokenTo` is true where the user spoke to them. */
+export function calledFor(story: Story, message = story.branch.at(-1)): { id: string; isNamed: boolean; isSpokenTo: boolean }[] {
+  const moment = story.moment(message?.id ?? null);
   const elsewhere = new Set(moment?.roleplay.elsewhere.flatMap(({ people }) => people));
   try {
     const arrivals = moment ? arrivalsIn(storyOf(moment, 0)) : [];
@@ -219,6 +219,19 @@ export function calledFor(story: Story): { id: string; isNamed: boolean; isSpoke
   } catch {
     return [];
   }
+}
+
+/** To whom the user's newest words in the story were said, although they are away. Not
+ * whoever heard them and has left since, and not whoever the user went away from with
+ * them, or a goodbye would call them back. */
+export function spokenToAway(story: Story): string[] {
+  const told = story.branch.filter(({ out_of_character }) => !out_of_character);
+  const at = told.findLastIndex(({ from }) => speakerId(from) === story.saved?.playing);
+  const [before, asked] = [told[at - 1], told[at]];
+  if (!asked || asked.hidden) return [];
+  const heard = ({ present }: SavedMessage, who: string) => present === "unknown" || present.known.includes(who);
+  const wasThere = (who: string) => heard(asked, who) || (!!asked.stamp?.by_hand && !!before && heard(before, who));
+  return calledFor(story, asked).flatMap(({ id, isSpokenTo }) => (isSpokenTo && !wasThere(id) ? [id] : []));
 }
 
 /** A secret that waits to come out, or has. */

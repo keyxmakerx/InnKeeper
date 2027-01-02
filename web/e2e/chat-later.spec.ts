@@ -334,6 +334,19 @@ test("somebody is sent out and called back, and others come in, all in one place
   // No AI was asked for any of it, and the next one is told who is left.
   expect(service.asked).toHaveLength(1);
   expect(JSON.stringify(service.asked[0])).not.toMatch(/\[Here: [^\]]*Marta/);
+
+  // A mere mention brings nobody up. Whoever the user speaks to can be let in.
+  service.answers = [say("“Marta would know,” Osric says.", YOURS), say("Only the wind answers.", YOURS)];
+  await write(page, "I think of what Marta said.");
+  await expect(newest(page)).toContainText("Marta would know");
+  await expect(page.getByText("Marta Quill was called.")).toHaveCount(0);
+  await write(page, '"Marta, come here!"');
+  await expect(newest(page)).toContainText("Only the wind answers.");
+  await expect(page.getByText("Marta Quill was called.")).toBeVisible();
+  await button(page, "Bring in Marta Quill").click();
+  await expect(page.getByText("Marta Quill was called.")).toHaveCount(0);
+  await button(page, "Here").click();
+  await expect(inScene.getByRole("listitem").filter(marta)).toBeVisible();
   expect(said.join("\n")).not.toMatch(/Marta|Osric/);
 });
 

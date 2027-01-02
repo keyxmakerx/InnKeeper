@@ -563,6 +563,32 @@ test("whoever the user goes away from stays behind, and the story is at the plac
   expect(places.news).toEqual([]);
 });
 
+test("whoever the user goes away from with a goodbye was not called, and whoever is called after that was", async () => {
+  const inn = await directed(["Dark.\n[Next: Sam]", "Gulls.\n[Next: Sam]"]);
+  const { says, places, story, marta } = inn;
+  says("somewhere else, without");
+  await say(inn, '"Wait here, Marta." I walk out into the night.');
+  expect(story.stage).not.toContain(marta);
+  expect(places.news).toContainEqual(expect.objectContaining({ what: "left", who: marta }));
+  expect(places.called).toEqual([]);
+
+  says("here");
+  await say(inn, '"Marta, come out here!"');
+  expect(places.called).toEqual([marta]);
+});
+
+test("whoever stays behind by hand with a goodbye was not called", async () => {
+  const inn = await inTheInn(["Gulls.\n[Next: Sam]"]);
+  const { playing, places, story, osric } = inn;
+  playing.draft = places.goTo("The harbour", '"Good night, Osric!"');
+  places.take(osric, false);
+  await say(inn);
+  expect(story.stage).not.toContain(osric);
+  // They did it themselves, so there is nothing to tell them, and nothing to offer.
+  expect(places.news).toEqual([]);
+  expect(places.called).toEqual([]);
+});
+
 test("whoever is called at the place where the user goes alone is not left behind", async () => {
   const inn = await directed([at("The harbour", "Gulls."), '"Show me."\n[Next: Sam]']);
   const { says, places, story, marta, osric } = inn;

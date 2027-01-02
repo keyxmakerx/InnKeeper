@@ -37,7 +37,7 @@
   import AloudNote from "../aloud/AloudNote.svelte";
   import VoicesPage from "../aloud/VoicesPage.svelte";
   import { NAME } from "../assistant/name";
-  import { calledFor, whatHappened } from "./happens";
+  import { whatHappened } from "./happens";
   import { opener } from "../assistant/opener.svelte";
   import type { Data } from "../data";
   import SearchStory from "../search/SearchStory.svelte";
@@ -367,12 +367,8 @@
   const happened = $derived(
     newest && saved && !isCovered(saved)(newest) ? whatHappened(story, newest) : undefined,
   );
-  const called_for = $derived(
-    offStage.length > 0
-      ? calledFor(story)
-          .filter(({ id }) => !places.isKeptOut(id))
-          .map((one) => ({ ...one, name: shown({ character: one.id }).name }))
-      : [],
+  const spokenTo = $derived(
+    (offStage.length > 0 ? places.called : []).map((id) => ({ id, name: shown({ character: id }).name })),
   );
   $effect(() => {
     const ids = hereOpen || wide.current ? (story.roleplay?.cast ?? []).map(({ piece }) => piece) : story.stage;
@@ -834,10 +830,10 @@
     {/if}
   {/each}
   {#if happened && isTold}<StoryNote text={happened} action={{ label: "Events", onclick: () => openSettings("events") }} />{/if}
-  {#each isTold ? called_for : [] as { id, name, isNamed } (id)}
+  {#each isTold ? spokenTo : [] as { id, name } (id)}
     <StoryNote
-      text={isNamed ? `${name} was called.` : `Bring in ${name}?`}
-      action={{ label: isNamed ? `Bring in ${name}` : `Yes, bring in ${name}`, onclick: () => story.bring(id) }}
+      text="{name} was called."
+      action={{ label: `Bring in ${name}`, onclick: () => story.bring(id) }}
     />
   {/each}
   {#if ledger.news.length > 0 && isTold}

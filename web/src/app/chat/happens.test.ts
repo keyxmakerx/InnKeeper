@@ -8,7 +8,7 @@ import type { Plan } from "../../protocol/Plan";
 import { planned } from "../assistant/events";
 import { initSync } from "../../wasm/inn_wasm";
 import Events from "./Events.svelte";
-import { addEvents, calledFor, plannedIn, todayIn, whatHappened } from "./happens";
+import { addEvents, calledFor, plannedIn, spokenToAway, todayIn, whatHappened } from "./happens";
 import { playInn } from "./testing";
 
 beforeAll(() => {
@@ -209,6 +209,45 @@ test("a word of somebody's lore is not their name", async () => {
   inn.answers[0] = "A chessboard stands in the corner.\n[Next: Sam]";
   await say(inn, "I look around.");
   expect(calledFor(inn.story)).toEqual([{ id, isNamed: false, isSpokenTo: false }]);
+  expect(spokenToAway(inn.story)).toEqual([]);
+  await say(inn, "Is that a chessboard?");
+  expect(spokenToAway(inn.story)).toEqual([]);
+});
+
+/** The inn with Osric somewhere else. */
+async function withoutOsric(answers: string[]) {
+  const inn = await playInn(answers);
+  const id = inn.who.Osric.character;
+  const place = (place: "stage" | "away") =>
+    inn.story.save([], (now) => ({ ...now, cast: now.cast.map((one) => (one.piece === id ? { ...one, place } : one)) }));
+  await place("away");
+  return { ...inn, id, place };
+}
+
+test("whoever the user speaks to while they are away can be brought in, until the user writes on", async () => {
+  const inn = await withoutOsric(["Nobody answers.\n[Next: Sam]", "Hm.\n[Next: Sam]"]);
+  await say(inn, '"Osric, come here!"');
+  expect(spokenToAway(inn.story)).toEqual([inn.id]);
+  await inn.story.bring(inn.id);
+  expect(spokenToAway(inn.story)).toEqual([]);
+  await inn.place("away");
+  await say(inn, "I wait.");
+  expect(spokenToAway(inn.story)).toEqual([]);
+});
+
+test("whoever is only talked about was not called, whoever says their name", async () => {
+  const inn = await withoutOsric(["Osric would know.\n[Next: Sam]"]);
+  await say(inn, "I saw Osric at the harbour.");
+  expect(calledFor(inn.story)).toEqual([{ id: inn.id, isNamed: true, isSpokenTo: false }]);
+  expect(spokenToAway(inn.story)).toEqual([]);
+});
+
+test("a goodbye does not call back whoever has left with it", async () => {
+  const inn = await withoutOsric(["Osric nods and leaves.\n[Next: Sam]"]);
+  await inn.place("stage");
+  await say(inn, '"Good night, Osric!"');
+  await inn.place("away");
+  expect(spokenToAway(inn.story)).toEqual([]);
 });
 
 test("the two events that Keeper writes with a scene start one after the other, and nobody presses anything", async () => {
