@@ -499,7 +499,11 @@ export class StoryPlaces {
     const called = calledFor(story)
       .filter(({ id, isSpokenTo }) => isSpokenTo && isClose(id) && !this.keptOut.has(id))
       .map(({ id }) => id);
-    const near = called.filter((who) => this.isKnownNear(who));
+    // "I go back to the kitchen. Marta, look at this." She is in the kitchen, so they are too.
+    const way = this.mayGo(message);
+    const isMet = (who: string) => way !== undefined && !this.isKnownNear(who) && this.isKnownAt(who, way, message.id);
+    if (way && called.some(isMet)) await this.arriveAt(message.id, way);
+    const near = called.filter((who) => !story.stage.includes(who) && this.isKnownNear(who));
     if (near.length > 0) await this.comeIn(message, null, near, near);
   }
 
@@ -510,7 +514,8 @@ export class StoryPlaces {
     const now = this.story.find(message.id);
     if (!now || this.options.isShared() || this.story.branch.at(-1)?.id !== message.id) return;
     const place = this.placeIn(now);
-    const stays = how === "alone" ? this.company.filter((one) => !this.isOthers(one)) : [];
+    const met = new Set(this.metOnTheWay.get(message.id)?.came.map(({ piece }) => piece));
+    const stays = how === "alone" ? this.company.filter((one) => !this.isOthers(one) && !met.has(one)) : [];
     if (stays.length > 0 && !(await this.behind(message.id, stays, null))) return;
     if (place) await this.arriveAt(message.id, place);
     // By the map they can be there as well.
@@ -597,6 +602,16 @@ export class StoryPlaces {
     // Where the map knows no place for the persona it says nothing about who is near.
     if (!here) return true;
     return !!there && (here === there || this.lies(here, there) || this.lies(there, here));
+  }
+
+  /** Whether the persona knows that they are at the place that this message names. */
+  private isKnownAt(who: string, place: string, message: string): boolean {
+    const question = this.map.question();
+    if (!question) return false;
+    const { people } = storyMap({ ...question, settings: { ...question.settings, everyone: false } });
+    const last = people.find(({ id }) => id === who);
+    const known = this.map.knownByName(message).filter(({ name }) => isSameName(name, place));
+    return known.some((one) => one.place === last?.at || one.place === last?.room);
   }
 
   /** `back` are those of them who were there all along, and have heard this message. */
