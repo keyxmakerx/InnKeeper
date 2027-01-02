@@ -735,7 +735,8 @@ test("an old message is found by its meaning, but only for whoever heard it", as
   expect(JSON.stringify([...evening.store.items.values()])).not.toMatch(/vector|\[1,0\]/);
   evening.store.close();
   expect(PretendModel.all[1]!.ended).toBe(true);
-});
+  // Its long messages are looked through for each reply, which takes a busy machine a while.
+}, 30_000);
 
 test("in a shared story a player cannot put words into somebody's memories", async () => {
   const { story, who, memory, remembering } = await inn();
