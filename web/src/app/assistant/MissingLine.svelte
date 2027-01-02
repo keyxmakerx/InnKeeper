@@ -1,7 +1,7 @@
 <script lang="ts">
   import Button from "../../ui/Button.svelte";
   import type { Screen } from "../shell/address";
-  import { type Missing, MOST_PEOPLE, saidOfAll } from "./missing";
+  import { inOrder, type Missing, MOST_PEOPLE, saidOfAll } from "./missing";
   import { onMap } from "./onmap.svelte";
   import OutfitLine from "./OutfitLine.svelte";
   import { opener } from "./opener.svelte";
@@ -24,8 +24,7 @@
   const isMap = $derived(screen.name === "map" || screen.name === "sceneMap");
   const shown = $derived.by(() => {
     if (talk.isFull) return [];
-    const places = talk.undescribed;
-    return (isMap ? [...places, ...all] : [...all, ...places]).slice(0, MOST_PEOPLE);
+    return inOrder(all, talk.undescribed, isMap).slice(0, MOST_PEOPLE);
   });
 
   /** What stands here can lie below the edge of the window, where nobody looks for it. */

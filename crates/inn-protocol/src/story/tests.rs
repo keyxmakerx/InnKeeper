@@ -1098,10 +1098,18 @@ fn a_record_from_before_a_field_was_added_still_opens() {
 fn a_part_is_left_empty_once_and_nothing_is_stored_without_one() {
     assert!(json!(piece()).get("left_empty").is_none());
     let mut left = piece();
-    left.left_empty = vec![EmptyPart::Appearance, EmptyPart::WayOfTalking];
+    left.left_empty = vec![
+        EmptyPart::Appearance,
+        EmptyPart::WayOfTalking,
+        EmptyPart::Ties,
+        EmptyPart::Home,
+    ];
     assert_eq!(left.check(), Ok(()));
     let saved = json!(left);
-    assert_eq!(saved["left_empty"], json!(["appearance", "way_of_talking"]));
+    assert_eq!(
+        saved["left_empty"],
+        json!(["appearance", "way_of_talking", "ties", "home"])
+    );
     assert_eq!(serde_json::from_value::<Piece>(saved).unwrap(), left);
     left.left_empty.push(EmptyPart::Appearance);
     let part = StoryPart::Sections;

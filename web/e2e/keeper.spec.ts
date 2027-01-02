@@ -483,7 +483,7 @@ for (const size of ["computer", "phone"] as const) {
     const line = panel(page).getByRole("group", { name: "What is still empty" });
     // They just said no to these.
     await expect(panel(page).getByText("What is missing here?")).toBeVisible();
-    await expect(line).toHaveCount(0);
+    await expect(line).toContainText("Ida Vance has no connections and no home yet.");
     await panel(page).getByRole("button", { name: "Start over" }).click();
     await expect(line).toContainText("Ida Vance has no Personality and no Appearance yet.");
     await expectAccessible(page);
@@ -507,6 +507,18 @@ for (const size of ["computer", "phone"] as const) {
     await expect(line).toContainText("Ida Vance has no Personality yet.");
     await line.getByRole("button", { name: "Leave empty" }).click();
     await expect(line).toContainText("Stays empty.");
+    // Who belongs to them comes once the rest is there.
+    await panel(page).getByRole("button", { name: "Start over" }).click();
+    await expect(line).toContainText("Ida Vance has no connections and no home yet.");
+    await expectAccessible(page);
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/alone-line-${size}.png` });
+    ai.moves = [{ draft: { ref: "character-1", ties: [{ who: "Corin", what: "brother", line: "Corin winds the clocks that Ida mends." }, { who: "Tallow Row", what: "lives here", line: "Two rooms over the clock shop." }] } }];
+    await line.getByRole("button", { name: "Fill in" }).click();
+    await expect(card).toContainText("Corin winds the clocks");
+    await settled(page);
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/alone-card-${size}.png` });
+    await card.getByRole("button", { name: "Keep all", exact: true }).click();
+    await expect(page.locator("main")).toContainText("Tallow Row");
     await panel(page).getByRole("button", { name: "Start over" }).click();
     await expect(panel(page).getByText("What is missing here?")).toBeVisible();
     await page.waitForTimeout(500);
@@ -1671,7 +1683,7 @@ for (const size of ["computer", "phone"] as const) {
     await draft.getByRole("button", { name: "Keep all" }).click();
     await expect(draft.getByRole("button", { name: /^Keep / })).toHaveCount(0);
     const clothes = panel(page).getByRole("group", { name: "Clothes that are no outfit yet" });
-    await expect(clothes).toContainText("What Robin, Marta Quill, and Osric Vane wear here is not saved as an outfit yet.");
+    await expect(clothes).toContainText("What Marta Quill, Osric Vane, and Pim Hallow wear here is not saved as an outfit yet.");
     await settled(page);
     await expectAccessible(page);
     await clothes.scrollIntoViewIfNeeded();

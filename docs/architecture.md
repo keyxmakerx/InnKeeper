@@ -2391,6 +2391,14 @@ same assistant with the open card in view.
     It gets no `drafted_from_private`, because outfits leave with nothing. The same goes for
     an outfit that is saved in the Ledger itself (`Story.saveOutfit`).
     "Not now" is `clothes_left` too;
+  - last on that line comes who has no connection to anybody, or no home (`tieGapsOf`), once
+    the rest of their page is there, and not on the map. A home on the story's map counts too. What only the
+    narrator knows, and whoever is hidden, count as not there, so neither the line nor its
+    absence tells of a secret. "Fill in" adds who is in the scene and the places of its
+    lorebooks, as far as the model may read them. Of the answer at most two connections to
+    people and one home get onto each card, no secret ones, and no love unless both are known
+    to be 18 or older. The other side is drafted only for whoever lacks one too. "Leave empty"
+    is `ties` and `home` in `left_empty`;
   - the same line names places that are only a name on the map of the open scene or story
     (`MapPage.undescribed`): only what the persona sees there, where somebody is first and then
     what was named last. A spoiler is never named, a page with any text for anybody counts as

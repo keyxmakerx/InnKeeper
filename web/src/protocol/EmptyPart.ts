@@ -3,4 +3,4 @@
 /**
  * A part of a character that can be empty.
  */
-export type EmptyPart = "line" | "age" | "profile" | "personality" | "appearance" | "background" | "way_of_talking" | "examples";
+export type EmptyPart = "line" | "age" | "profile" | "personality" | "appearance" | "background" | "way_of_talking" | "examples" | "ties" | "home";

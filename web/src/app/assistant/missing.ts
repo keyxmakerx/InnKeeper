@@ -1,9 +1,12 @@
 /** What is still empty on somebody's page. No AI works it out, and nothing is sent for it. */
 import type { EmptyPart } from "../../protocol/EmptyPart";
 import type { Piece } from "../../protocol/Piece";
+import type { Tie } from "../../protocol/Tie";
+import { leadsTo, LIVES_HERE, sortByWord, WHOEVER_PLAYS } from "../characters/ties";
 import { wholeText } from "../characters/whole";
 import { isStated, textsOf } from "./ages";
 import type { Wanted } from "./drafts.svelte";
+import { tieIn } from "./tied";
 
 /** What can be missing. Clothes are those in the Ledger of the open story, right now. `place` is
  * the description of a place on the map, and then the id is how the map names it. */
@@ -72,8 +75,66 @@ export function gapsOf({ summary, age, sections, voice, left_empty: left = [] }:
 export const isBare = ({ summary, sections, voice, age }: Piece): boolean =>
   age === null && ![summary, voice?.examples ?? "", ...sections.map(wholeText)].some((text) => text.trim());
 
+/** What the person's own screen shows of somebody's connections without a press. */
+const openTies = ({ ties = [] }: Piece): Tie[] => ties.filter(({ reader }) => reader !== "narrator");
+
+/** What there is around somebody. */
+export interface Company {
+  /** Everybody else whom the person knows of, as they are here. */
+  others: readonly Piece[];
+  /** Whom the person plays here. */
+  player?: string;
+  /** What has this id. Undefined if nothing is found, and then the word of the connection tells. */
+  sortOf: (id: string) => "person" | "other" | "hidden" | undefined;
+  /** They live somewhere by the map of the story. */
+  isHoused?: boolean;
+}
+
+/**
+ * Whether somebody belongs to nobody, or lives nowhere. What only the narrator knows, and whoever
+ * is hidden, count as not there, as in the window that shows all this while playing. So neither
+ * this nor its absence tells of a secret.
+ */
+export function tieGapsOf(piece: Piece, { others, player, sortOf, isHoused = false }: Company): Gap[] {
+  const { left_empty: left = [] } = piece;
+  const sortOfTie = (tie: Tie) => {
+    const to = leadsTo(tie, player);
+    return (to === undefined ? undefined : sortOf(to)) ?? (sortByWord(tie.what) === "people" ? "person" : "other");
+  };
+  const own = openTies(piece).map((tie) => ({ tie, sort: sortOfTie(tie) }));
+  const isNamed = others.some((one) => one.id !== piece.id && openTies(one).some((tie) => leadsTo(tie, player) === piece.id));
+  const livesSomewhere = isHoused || own.some(({ tie, sort }) => sort !== "hidden" && tie.what.trim().toLowerCase() === LIVES_HERE);
+  return [
+    ...(isNamed || own.some(({ sort }) => sort === "person") ? [] : [{ part: "ties" as const, title: "" }]),
+    ...(livesSomewhere ? [] : [{ part: "home" as const, title: "" }]),
+  ].filter(({ part }) => !left.includes(part));
+}
+
+/** Whether it is a secret that the two belong together: only the narrator knows it by the page of
+ * either, or only the other one. Such a one can count as not there above, so an AI that read of it
+ * could be asked to write it for everybody. */
+export function isSecretTie(piece: Piece, { to, title }: { to?: string; title: string }, { others, player }: Company): boolean {
+  const isSame = (one: string, two: string) => one.trim().toLowerCase() === two.trim().toLowerCase();
+  const leads = (from: Piece, id: string | undefined, name: string, readers: readonly string[]) =>
+    (from.ties ?? []).some((tie) => readers.includes(tie.reader) && ((id !== undefined && leadsTo(tie, player) === id) || isSame(tie.name, name)));
+  const id = to ?? (title === WHOEVER_PLAYS ? player : undefined);
+  const other = others.find((one) => (id === undefined ? isSame(one.name, title) : one.id === id));
+  return leads(piece, id, title, ["narrator"]) || (!!other && leads(other, piece.id, piece.name, ["narrator", "character"]));
+}
+
+/** Nobody but whom they belong to is missing, which can wait for everything else. */
+export const canWait = ({ gaps }: Missing): boolean => gaps.every(({ part }) => part === "ties" || part === "home");
+
+/** People and places in the order in which they are named. On a map its places come first, and
+ * nobody is looking for whom somebody belongs to. */
+export const inOrder = (people: readonly Missing[], places: readonly Missing[], isMap: boolean): Missing[] => {
+  const first = people.filter((one) => !canWait(one));
+  return isMap ? [...places, ...first] : [...first, ...places, ...people.filter(canWait)];
+};
+
 /** What a drafted part fills. */
-export const filledBy = ({ what, title }: { what: string; title: string }): EmptyPart | undefined =>
+export const filledBy = ({ what, title, text = "" }: { what: string; title: string; text?: string }): EmptyPart | undefined =>
+  what === "tie" ? (tieIn(text)?.what === LIVES_HERE ? "home" : "ties") :
   what === "section" ? partOf(title) : what === "line" || what === "age" || what === "examples" ? what : undefined;
 
 const NAMES: Partial<Record<Part, string>> = {
@@ -82,6 +143,8 @@ const NAMES: Partial<Record<Part, string>> = {
   line: "line under the name",
   age: "age",
   examples: "example lines",
+  ties: "connections",
+  home: "home",
 };
 const nameOf = ({ part, title }: Gap): string => NAMES[part] ?? title;
 
@@ -104,9 +167,10 @@ function lacksOf({ gaps, isBare }: Missing): string {
   return `${new Intl.ListFormat("en").format([...named, ...(more ? [`${more} more empty ${more === 1 ? "part" : "parts"}`] : [])])}${more ? "" : " yet"}`;
 }
 
+const TOLD: Partial<Record<Part, string>> = { line: "line", age: "age", examples: "examples", ties: "ties to people", home: "a tie to where they live" };
 /** For the AI, by the names that its tool has for them. */
 export const toFill = (gaps: readonly Gap[]): string =>
-  gaps.filter(({ part }) => part !== "clothes" && part !== "place").map(({ part, title }) => (part === "line" || part === "age" || part === "examples" ? part : `section “${title}”`)).join(", ");
+  gaps.filter(({ part }) => part !== "clothes" && part !== "place").map(({ part, title }) => TOLD[part] ?? `section “${title}”`).join(", ");
 
 /** Of what the AI wrote about a place, its line and what everybody may read. `name` is that of
  * a place that gets its page only now. */
