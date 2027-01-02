@@ -14,6 +14,7 @@
   import SettingsForm from "../../../ui/SettingsForm.svelte";
   import StoryFront from "../../../ui/StoryFront.svelte";
   import { showPicture } from "../../../ui/picture";
+  import { Beyond } from "../beyond.svelte";
   import inn from "../../../ui/scenes/inn.webp";
   import UndoButton from "../../../ui/UndoButton.svelte";
   import { SCRIBE } from "../../ai/jobs";
@@ -175,6 +176,17 @@
     [...page.cast.map(({ piece }) => piece), ...page.lore].map((piece) => ({ ...linkableOf(piece, page.kinds), name: surprises.nameOf(piece) })),
   );
 
+  const around = $derived({
+    pieces: [...page.cast.map(({ piece }) => piece), ...page.personas, ...page.lore],
+    kinds: page.kinds,
+    pictures,
+    yours: page.personas.map(({ id }) => id),
+    player: story?.playing,
+    covers: (id: string) => surprises.covers(id) || beyond.covers(id),
+  });
+  // svelte-ignore state_referenced_locally
+  const beyond = new Beyond(data, () => around.pieces);
+
   function visit(id: string | undefined) {
     const folded = people.find(({ line }) => line.id === id)?.folded;
     if (folded) unfolded[folded] = true;
@@ -279,6 +291,8 @@
       member={story?.cast.find((one) => one.piece === line.id)}
       persona={you.some((one) => one.id === line.id)}
       {linkable}
+      {around}
+      mindmap={address.mindmap(id, line.id)}
       onpicture={(id) => (painting = id)}
       onvisit={visit}
       onopen={visit}
@@ -368,6 +382,7 @@
           New character
         </Button>
         <Button small onclick={() => (bringing = true)}>From your collection</Button>
+        {#if people.length}<Button small icon="branch" href={address.mindmap(story.id)}>Mind map</Button>{/if}
       {/snippet}
       {#if people.length === 0}
         <Empty

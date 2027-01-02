@@ -41,6 +41,8 @@ export interface Plan {
   closed: readonly Closed[];
   /** Somebody or some lorebook of the person's does not open, which is as good a reason. */
   unreadable: boolean;
+  /** Somebody who stays has a connection to one of them, and it keeps the name. */
+  named: boolean;
 }
 
 /** What deleting some of these would mean. Nothing changes. */
@@ -236,8 +238,11 @@ function planWith({ homes, characters, books, personas, usedAs }: Looked, going:
   const leaving = homes.filter(({ id }) => goes.has(id));
   const closed = homes.filter((one) => one.closed).map(({ id, name }) => ({ id, name }));
   const unreadable = [...characters, ...books, ...personas].some(({ state }) => state !== "open");
+  const isNamed = ({ ties = [] }: Piece) => ties.some(({ to }) => to !== null && goes.has(to));
+  const named = [...characters, ...personas].some((one) => one.state === "open" && !goes.has(one.content.id) && isNamed(one.content));
   const none = {
     uses,
+    named,
     along: [],
     closed: leaving.length ? closed : [],
     unreadable: leaving.length > 0 && unreadable,

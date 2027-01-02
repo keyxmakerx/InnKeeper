@@ -30,6 +30,7 @@ mod shorter;
 mod since;
 mod stays;
 mod taste;
+mod ties;
 mod together;
 mod which;
 mod wishes;
@@ -84,6 +85,7 @@ pub use taste::{
     DueTaste, TasteKind, TasteLine, TasteOffer, ask_about_taste, read_about_taste, taste_due,
     taste_offers,
 };
+pub use ties::{Home, LIVES_HERE, WHOEVER_PLAYS, home_of, leads_to_whoever_plays};
 pub use together::{
     Arrived, Behind, Ids, Opened, SecretNotes, SharedMessage, TogetherError, ViewedStory, Views,
     Went, cast_of, met_in, persona_to_send, shared_messages, shared_story, stamps_to_hear,
@@ -131,6 +133,7 @@ pub(crate) mod testing {
             usage: Usage::default(),
             place: PromptPlace::default(),
             links: Vec::new(),
+            ties: Vec::new(),
             spoiler: false,
             voice: None,
             plan: None,
@@ -164,6 +167,18 @@ pub(crate) mod testing {
                 text: text(),
             }],
         }];
+    }
+
+    /// Everybody may know it, and the line is `line`.
+    pub fn tie(number: u128, to: Option<u128>, name: &str, line: &str) -> Tie {
+        Tie {
+            id: id(number),
+            to: to.map(id),
+            name: name.to_owned().into(),
+            what: "brother".to_owned().into(),
+            line: line.to_owned().into(),
+            reader: Reader::Everyone,
+        }
     }
 
     pub fn section(number: u128, title: &str, text: &str, reader: Reader) -> Section {

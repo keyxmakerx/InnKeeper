@@ -8,6 +8,7 @@ import LastStory from "../chat/LastStory.svelte";
 import type { Data } from "../data";
 import type { OpenVault } from "../vault";
 import Change from "../characters/collection/ChangeAny.svelte";
+import MindMap from "../characters/mindmap/MindMapPage.svelte";
 import Collection from "../characters/collection/Collection.svelte";
 import TrashPage from "../characters/trash/TrashPage.svelte";
 import Somebody from "../characters/somebody/Somebody.svelte";
@@ -63,6 +64,8 @@ interface Screens {
   /** Where the places of a story lie, or of the scene that `story` is then the id of.
    * Fills the window and has its own way back. */
   map?: Component<Inside & { story: string; isScene?: boolean; from?: "write"; map?: string | undefined }>;
+  /** Who belongs to whom. Fills the window and has its own way back. */
+  mindmap?: Component<Inside & { of: string; middle?: string; playing?: boolean }>;
   /** Every character, lorebook and scene of the person's own. */
   collection?: Component<Inside>;
   /** What was deleted and can still come back. */
@@ -119,6 +122,7 @@ export const screens: Screens = {
   followed: Followed,
   library: Library,
   map: MapOwn,
+  mindmap: MindMap,
   services: Services,
   share: Send,
   together: Invite,

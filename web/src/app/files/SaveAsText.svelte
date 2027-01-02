@@ -69,7 +69,7 @@
       });
       const type = format === "md" ? "text/markdown" : "text/plain";
       const file = new Blob([text], { type: `${type};charset=utf-8` });
-      download({ file, name: fileName(roleplay.name, format), leftOut: [], onlyHere: [] });
+      download({ file, name: fileName(roleplay.name, format), leftOut: [], tiesLeftOut: [], onlyHere: [] });
       missing = !whole;
     } catch {
       if (data.problem !== "closed") problem = "The story could not be read. Try again.";

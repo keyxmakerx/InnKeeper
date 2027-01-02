@@ -19,6 +19,8 @@ export const TOPICS = {
     "“Turns and settings” has parts that unfold: “How it is told”, “Who speaks when”, “Memory, Ledger and lore”, “What you see”, “Events” and “Who may read it”. “Who speaks when” has who answers and in which order, how many replies follow a message, the pause before each, and “Let them talk”, with which the characters talk among themselves until the scene comes to rest or a limit is reached. An optional scene director, a small and quick AI, picks who speaks next, and who answers a message that names nobody. It costs one small request more after most replies and messages. “Memory, Ledger and lore” also has how much characters keep in mind: More forgets less, and in a long story each reply costs about half as many tokens again. Less costs about 40% fewer and forgets sooner. Switches in the other parts: a Ledger, lore that fits, time and place, whether the group may split up. “What will be sent” above them shows what goes to the AI next.",
   characters:
     "A character has sections, each with a title and a text. For each section the person chooses who reads it: everyone, this character and the narrator, only the narrator, or no AI. A locked section cannot be changed by an AI. “Add a trait” under “Personality” suggests some while the person types, and takes their own. One or two show best, and more cost more tokens. A story can leave them out with “Traits” under “How they talk” in “Turns and settings”. Beside the sections stand outfits, how they begin a story, how much they say, how important they are, and tags. This assistant drafts that too, and picks, writes and takes off traits. A character can have nicknames, an AI model, lorebooks, openings and example lines of their own. “Somebody new” makes one in three steps, and an AI can write it from one sentence. The person plays a persona, made the same way. Characters are changed in the collection with “Change”, or on the page of a story, where a change counts only there.",
+  ties:
+    "“Connections” on the page of a character, a place or lore says who and what belongs to them: family, friends, a home, things. Each has a word, a line, and who may know it. The narrator and the character are told of them. The person can choose the persona they play, or type a name without a page. Each side has its own line, so what the brother says stands on the brother's page. What only the narrator knows is covered until the person looks. “Mind map” there, and beside “People” on the page of a story or scene, shows all of it as a picture or a list. While playing, “Who they are to each other” is under “Here”. Lore comes along with somebody only if the switch in its connection says so.",
   changes_in_a_story:
     "Each story keeps its own version of its people and lore. What is changed on the page of a story counts only there, and the original in the collection stays. “Also change the original” there makes the change for all, and “Back to the original” drops it. A change to an original shows in every story without a version of its own. An AI called the Scribe can also notice that lore changed in a story. Mostly it only suggests, “What the Scribe changed” lists it all, and each can be taken back.",
   lore:
@@ -69,7 +71,7 @@ export const TOPICS = {
     "Everything is on each device where the person signs in. If the same thing was changed on two devices at once, a notice leads to “Changed in two places”, where they see both and choose. Without a connection, changes stay on the device and are sent later. If the space on the server is full, whoever runs it can give more, or the person deletes something.",
   what_to_expect:
     "How good a story gets depends on the model. With the smallest ones that run at home, characters begin to sound alike after about 40 messages: an event, a nudge or a message of one's own helps, or a larger model. Secrets can slip through, limits are no guarantee, and memory, lore and the Ledger can miss something. Nothing happens while the app is closed. It was tried in Chromium on a computer, and not yet on a real phone, in Safari or in Firefox. No text is blocked or scanned by InnKeeper, but an AI service has rules of its own.",
-  running_a_server:
+  server:
     "For whoever runs the server: it is one Docker project, which a program such as Arcane or Portainer starts from a compose file, behind a proxy with https. The first start shows a setup code in its log, and the rest happens in the browser. Users, invites, offered AI models, email and backups are on the admin's pages at /admin. “Sign-up” there can let anyone make an account, once the server can send email. Those people are visitors: the admin decides whether they may use the shared AI, publish, and how much they can store. “People” makes a visitor a member. An admin account cannot play, so they invite themselves for an ordinary one. An update is a redeploy with the latest images. The scene director, voices and Maple are optional helpers in the same file. The full guide is docs/install.md in InnKeeper's public repository. This assistant sees nothing of the admin's pages or of other accounts.",
   assistant: `${NAME} finds things of the person and of the library, opens pages, explains the app and drafts of characters, their traits and outfits, scenes and lore, or changes to them. Somebody new comes whole, under a line on what was made up, with buttons for more. Once kept they are in the open story or the scene drafted with them, unless taken out. One yes lets it read a whole story or scene, but nothing hidden. In an open story it can change memories and the Ledger, set a mood and fill in missing ages. A change to people or lore there counts only there. It also drafts the map of any scene or story, voices, a level’s text or a note. Only “Keep” saves. Asked to delete, it shows a card, then the whole list. Only the person’s press deletes. It cannot publish, share, invite, spend money, or change passwords, keys or AI services, but it can open the page for it. The conversation is kept, locked, until “Start over” or until something in it is deleted. One about a story with others is not kept.`,
 } as const;
@@ -97,6 +99,7 @@ export const TOPIC_OF: Readonly<Record<Screen["name"], Topic>> = {
   trash: "collection",
   somebody: "characters",
   change: "characters",
+  mindmap: "ties",
   likes: "likes_and_limits",
   taste: "taste",
   tired: "taste",
@@ -117,6 +120,7 @@ const WORDS: Readonly<Record<Topic, readonly string[]>> = {
   playing: ["play", "reply", "replies", "suggest", "ooc", "undo", "message"],
   turns: ["turn", "order", "director", "let them talk", "pause", "narrator", "sent"],
   characters: ["character", "persona", "section", "secret", "who reads"],
+  ties: ["connect", "family", "relat", "lives", "mind map", "goes with"],
   changes_in_a_story: ["original", "version", "every story", "scribe", "only in this story"],
   lore: ["lore", "trigger", "world info", "importan"],
   events: ["event"],
@@ -142,7 +146,7 @@ const WORDS: Readonly<Record<Topic, readonly string[]>> = {
   security: ["password", "passkey", "recovery", "sign", "account", "backup", "2fa", "email"],
   two_devices: ["device", "sync", "phone", "two places", "offline", "space"],
   what_to_expect: ["alike", "same", "repeat", "bad", "safari", "firefox", "block", "bug"],
-  running_a_server: ["install", "docker", "arcane", "portainer", "server", "update", "admin"],
+  server: ["install", "docker", "arcane", "portainer", "server", "update", "admin"],
   assistant: ["you do", "can you", "help"],
 };
 const MOST_TOPICS = 3;

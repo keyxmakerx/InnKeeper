@@ -66,6 +66,11 @@ traits: number, trait_text: number,
  */
 nicknames: number, nickname: number, 
 /**
+ * Who and what belongs to one piece, and the letters in what they are to it and in
+ * the line about it.
+ */
+ties: number, tie_what: number, tie_line: number, 
+/**
  * All texts of one piece, lorebook or scene together, in bytes of UTF-8.
  * Leaves room for the rest within the 1 MB a record can hold.
  */

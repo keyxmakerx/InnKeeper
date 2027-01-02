@@ -34,6 +34,7 @@ const dot = () => new Uint8Array(Buffer.from(DOT, "base64"));
 const device = async () => (await Device.open(await server.signUp())).data;
 const chosen: Chosen = {
   books: [],
+  ties: [],
   messages: true,
   without_my_name: true,
   note: false,
