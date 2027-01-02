@@ -99,6 +99,7 @@ const FIELDS: Record<string, string> = {
   page: "How the page looks",
   kind: "Kind",
   for_story: "Made for a story",
+  shipped: "Came with InnKeeper",
   left_empty: "Parts that stay empty",
   clothes_left: "Whose clothes aren’t asked about",
   plain_left: "Places that stay without a description",

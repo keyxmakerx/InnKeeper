@@ -92,6 +92,7 @@ pub(super) fn read_book(
         drafted_from_private: false,
         drafted_from_outside: false,
         for_story: false,
+        shipped: false,
     };
     let pieces = lorebook
         .entries
@@ -341,6 +342,7 @@ fn read_entry(
         drafted_from_private: false,
         drafted_from_outside: false,
         for_story: false,
+        shipped: false,
         left_empty: Vec::new(),
         made: None,
     };

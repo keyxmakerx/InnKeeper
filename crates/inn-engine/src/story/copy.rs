@@ -306,6 +306,7 @@ impl Copier<'_> {
             drafted_from_private: false,
             drafted_from_outside: false,
             for_story: false,
+            shipped: false,
             left_empty: Vec::new(),
             made: None,
         };
@@ -437,6 +438,7 @@ impl Copier<'_> {
                 drafted_from_private: false,
                 drafted_from_outside: false,
                 for_story: false,
+                shipped: false,
             },
             pieces: pieces.iter().map(|piece| self.piece(piece)).collect(),
         }
@@ -537,6 +539,7 @@ impl Copier<'_> {
             note: None,
             drafted_from_private: false,
             drafted_from_outside: false,
+            shipped: false,
             made: None,
         };
         (scene, pieces)

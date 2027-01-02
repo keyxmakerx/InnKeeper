@@ -6,10 +6,13 @@ import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import { initSync } from "../../wasm/inn_wasm";
 import { isCovered } from "../chat/groups";
+import { newPersona } from "../characters/personas";
+import { beginOwn } from "../chat/begin";
 import { playAs } from "../chat/personas";
+import { pretendData } from "../chat/testing";
 import { Story } from "../chat/story.svelte";
 import type { Data } from "../data";
-import { keepCopy } from "./keep";
+import { keepCopy, takeBack } from "./keep";
 import { type Guest, openInn, reads } from "./testing";
 
 beforeAll(() => {
@@ -56,6 +59,12 @@ test("a copy reads the same and names nothing of the shared story", async () => 
   const persona = una.book.now.persona;
   await data.save({ id: persona.id, collection: "persona", content: persona });
   const before = new Set(own.items.keys());
+  // Somebody's app can say of anything that it came with the app.
+  const get = una.store.get.bind(una.store);
+  una.store.get = (async (id: string) => {
+    const one = await get<object>(id);
+    return one?.state === "open" && id !== una.store.id ? { ...one, content: { ...one.content, shipped: true } } : one;
+  }) as typeof una.store.get;
   const { story, lost } = await keepCopy(data, una.store, persona);
   expect(lost).toBe(0);
   const made = [...own.items.values()].filter(({ id }) => !before.has(id));
@@ -67,6 +76,7 @@ test("a copy reads the same and names nothing of the shared story", async () => 
   const there = new Set((JSON.stringify([shown, await una.store.list("message", una.store.id), una.store.cast, inn.server.sent, inn.book.now, una.book.now]).match(UUID) ?? []));
   const people = made.flatMap((one) => (one.collection === "character" && one.state === "open" ? [one.content as Piece] : []));
   expect(people.length > 0 && people.every((one) => one.for_story)).toBe(true);
+  expect(people.some((one) => one.shipped)).toBe(false);
   const written = JSON.stringify(made);
   expect((written.match(UUID) ?? []).filter((id) => there.has(id) && id !== persona.id)).toEqual([]);
   expect(written).not.toMatch(/signing|receiving|"hash"|"key"/);
@@ -85,4 +95,15 @@ test("a copy reads the same and names nothing of the shared story", async () => 
   // What Una missed stays covered, until she plays him.
   expect(isCovered(copy!.content)(last!.content)).toBe(true);
   expect(isCovered(playAs(copy!.content, toms!.content.id))(last!.content)).toBe(false);
+});
+
+test("a persona that somebody brought never says that it came with the app", async () => {
+  const { data } = pretendData();
+  const story = beginOwn("Inn", newPersona("Sam", ""), []);
+  await data.save({ id: story.id, collection: "chat", content: story });
+  const persona = { ...newPersona("Una", ""), shipped: true };
+  await takeBack(data, { id: crypto.randomUUID(), now: { chat: story.id, people: [{ persona, portrait: null }] } } as never);
+  const [una] = await data.list<Piece>("character");
+  expect(una).toMatchObject({ content: { name: "Una", for_story: true } });
+  expect(una).not.toHaveProperty("content.shipped");
 });

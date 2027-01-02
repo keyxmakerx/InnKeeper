@@ -53,7 +53,9 @@ export const isLastWord = ({ id, from }: OwnPiece) => from === id;
  * story follows the original again. */
 export function isOriginal({ now, own_picture, from, by }: OwnPiece, original: Piece | undefined): boolean {
   if (!original || !("piece" in now) || own_picture || from !== null || by !== "person") return false;
-  return same(inVersion(now.piece), inVersion(original));
+  // Two devices can disagree about where it came from. That is nothing that it says.
+  const said = (piece: Piece): Piece => ({ ...inVersion(piece), shipped: false });
+  return same(said(now.piece), said(original));
 }
 
 /** Without what a version leaves to the original: a picture that nobody chose here, and

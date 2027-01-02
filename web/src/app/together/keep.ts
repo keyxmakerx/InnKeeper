@@ -14,6 +14,9 @@ interface Kept {
   draft: (picture: string | null) => Draft & { id: string };
 }
 
+/** Somebody else's app sent it, and it can say anything of itself. */
+const theirs = ({ shipped: _, ...piece }: Piece): Piece => piece;
+
 /**
  * Makes a story of the player's own from what their screen shows. Everything gets a
  * new id, and nothing goes along that proves who wrote what: no signature, no key and
@@ -52,7 +55,7 @@ export async function keepCopy(
   const start = made - messages.length;
   const kept: Kept[] = [
     ...others.map((one): Kept => {
-      const piece = renamed(one);
+      const piece = theirs(renamed(one));
       return { shown: one.picture, draft: (picture) => ({ id: piece.id, collection: "character", content: { ...piece, picture, for_story: true, made } }) };
     }),
     { shown: shown.picture, draft: (picture) => ({ id: told.id, collection: "chat", content: JSON.parse(saveRoleplay({ ...told, picture })) }) },
@@ -103,7 +106,7 @@ export async function takeBack(data: Data, book: Bookmark<HostBook>): Promise<vo
       if (!persona) continue;
       const draft = { id: persona.id, collection: "character", parent: null } as const;
       if (await data.get(persona.id)) continue;
-      const content = { ...persona, for_story: true, made: Date.now() };
+      const content = { ...theirs(persona), for_story: true, made: Date.now() };
       await data.save({ ...draft, content: { ...content, picture: null } });
       if (!portrait) continue;
       try {

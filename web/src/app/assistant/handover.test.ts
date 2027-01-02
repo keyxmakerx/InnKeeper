@@ -967,11 +967,13 @@ test("a map that stops opening while it is looked at whose it is stays untold", 
   expect(tell).not.toHaveBeenCalled();
 });
 
+/** As an older version copied it, so that only its words say that it is ours. */
+const asBefore = ({ shipped: _, ...content }: { shipped?: boolean }) => content;
 /** A story from this example, after a few messages. `change` is what happened to its things before. */
-async function readyMade(example: (typeof examples)[number], change: (all: NewRecord[]) => NewRecord[] = (all) => all): Promise<SavedRoleplay> {
+async function readyMade(example: (typeof examples)[number], change: (all: NewRecord[]) => NewRecord[] = (all) => all, hasMark = false): Promise<SavedRoleplay> {
   const copied = await copyExample(example, []);
   if (typeof copied.subject === "string" || !("scene" in copied.subject)) throw new Error("a scene");
-  for (const { collection, parent, content } of change(recordsOf(copied))) store.put(collection, content as { id: string }, parent);
+  for (const { collection, parent, content } of change(hasMark ? recordsOf(copied) : recordsOf(copied).map((one) => ({ ...one, content: asBefore(one.content as object) })))) store.put(collection, content as { id: string }, parent);
   const [scene, cast] = copied.subject.scene;
   const robin = { ...newPersona("Robin", "") };
   store.put("persona", robin);
@@ -994,6 +996,16 @@ test.each(examples)("after the map of $name, as it came, the page comes", async 
   expect(talk.hasOnlyOwn).toBe(true);
   await write();
   expect(page.scenes).toHaveLength(1);
+});
+
+test.each<[string, object, boolean]>([
+  ["the person or Keeper changed somebody", { summary: "Now she keeps bees." }, true],
+  ["some of it was written from text by others", { summary: "Now she keeps bees.", drafted_from_outside: true }, false],
+  ["it says that somebody else made it", { creator: "Somebody" }, false],
+  ["it holds something of a file", { kept: { a: "b" } }, false],
+])("what came with the app stays by no stranger if %s: it does as it should", async (_, change, isOwn) => {
+  await draw(await readyMade(examples[0]!, changed("character", change), true));
+  expect(talk.hasOnlyOwn).toBe(isOwn);
 });
 
 const [lantern] = examples;

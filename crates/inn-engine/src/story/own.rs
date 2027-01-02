@@ -603,6 +603,7 @@ fn nameless(id: Uuid) -> Book {
         drafted_from_private: false,
         drafted_from_outside: false,
         for_story: false,
+        shipped: false,
         kept: Private::default(),
     }
 }
@@ -1278,13 +1279,14 @@ pub fn keep_originals(
 
 /// Tells one state of a piece from another. What is empty does not count, so that a
 /// field that is added later changes nothing. Where its picture is does not count
-/// either, nor do limits, wishes, what stays empty, whether it was made for a story and
-/// when it was made, because they are the same in every story.
+/// either, nor do limits, wishes, what stays empty, whether it was made for a story or came with
+/// the app and when it was made, because they are the same in every story.
 pub fn print_of(piece: &Piece) -> String {
     let mut piece = piece.clone();
     piece.limits = Vec::new();
     piece.wishes = Vec::new();
     piece.for_story = false;
+    piece.shipped = false;
     piece.left_empty = Vec::new();
     piece.made = None;
     let mut value = serde_json::to_value(piece).unwrap_or_default();

@@ -99,6 +99,7 @@ function objects(base: Fields, mine: Fields, theirs: Fields): Fields {
   for (const mark of ["drafted_from_private", "drafted_from_outside"]) {
     if (mark in merged) merged[mark] = mine[mark] || theirs[mark];
   }
+  if ("shipped" in merged) merged.shipped = mine.shipped && theirs.shipped;
   return merged;
 }
 

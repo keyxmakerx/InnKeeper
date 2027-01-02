@@ -22,7 +22,7 @@ import type { Section } from "../../protocol/Section";
 import type { ServiceRef } from "../../protocol/ServiceRef";
 import { sameService } from "../ai";
 import { inTurnFor } from "../chat/one-by-one";
-import { isOurThing, saysOurs, textOfThing } from "../characters/examples/ours";
+import { isPrinted, saysOurs, textOfThing } from "../characters/examples/ours";
 import { isFromOthers, type Named, type Origin } from "../characters/outside";
 import { type Using, whatStoriesUse } from "../characters/using";
 import { copiesIn, hasOwnMap, hasOwnSceneMap, whoWroteIn } from "../characters/whose-map";
@@ -73,6 +73,8 @@ export class Things {
   private readonly fromStrangers = new Map<string, boolean>();
   /** All that stands in each thing that a ready-made story of ours brought, unchanged. */
   private ours: ReadonlySet<string> = new Set();
+  /** Something came with the app, whatever it says now. */
+  private hasShipped = false;
   /** What came from the library. Undefined if nobody can say, or before it was looked up. */
   private taken: ReadonlySet<string | undefined> | undefined;
   /** A story, or somebody whose lorebooks a story uses, does not open. So what
@@ -129,7 +131,7 @@ export class Things {
     }
     // Read each time, because somebody may have come into a story in another window.
     if (!this.closed) await this.agreements.read();
-    this.taken = this.ours.size ? (await copiesIn(this.data))?.records : undefined;
+    this.taken = this.ours.size || this.hasShipped ? (await copiesIn(this.data))?.records : undefined;
   }
 
   private async load(): Promise<void> {
@@ -158,6 +160,7 @@ export class Things {
     // together, or for a moment it would seem to be in none.
     this.all = all;
     this.ours = ours;
+    this.hasShipped = [...all.values()].some(({ content }) => (content as Origin).shipped);
     this.users = this.countUsers(stories);
     this.apart = stories.flatMap(({ own }) => own.flatMap((one) => this.apartIn(one) ?? []));
     this.someUnread =
@@ -172,7 +175,7 @@ export class Things {
         const thing = things.get(item.id) as Named | undefined;
         if (item.state !== "open" || !thing || !saysOurs(thing)) return [];
         // What opens leaves out what this version does not know.
-        return (await isOurThing(item as Named)) && (await isOurThing(thing)) ? [textOfThing(thing)] : [];
+        return (await isPrinted(item as Named)) && (await isPrinted(thing)) ? [textOfThing(thing)] : [];
       }),
     ).catch(() => []);
     // Only what everybody can read in the app itself.
@@ -286,7 +289,7 @@ export class Things {
     return !!book && isStrange(book);
   }
   private isOurs(thing: Thing): boolean {
-    return !!this.taken && !this.taken.has(thing.id) && saysOurs(thing as Named) && this.ours.has(textOfThing(thing as Named));
+    return !!this.taken && !this.taken.has(thing.id) && saysOurs(thing as Named) && (!!(thing.content as Origin).shipped || this.ours.has(textOfThing(thing as Named)));
   }
 
   /** Whether nobody else can have named anything on the map of this story or scene. */

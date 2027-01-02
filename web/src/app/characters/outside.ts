@@ -9,6 +9,7 @@ export interface Origin {
   creator?: string;
   kept?: object;
   drafted_from_outside?: boolean;
+  shipped?: boolean;
 }
 
 export interface Named {

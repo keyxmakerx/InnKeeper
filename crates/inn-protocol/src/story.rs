@@ -102,6 +102,13 @@ pub struct Piece {
     /// this, and no AI is told.
     #[serde(default)]
     pub for_story: bool,
+    /// It came with the app, so the user and the app wrote all of it, unless it is marked
+    /// with `drafted_from_outside`. Only the app's own copy of a ready-made story sets it,
+    /// and whatever comes from outside loses it, because a file can say anything. It says
+    /// nothing of who made it or what may be published. It leaves as little as the others.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub shipped: bool,
     /// Parts that the user wants to stay empty, so that the assistant does not offer to
     /// fill them again. It goes as [`Piece::for_story`] goes, and leaves as little.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -858,6 +865,10 @@ pub struct Book {
     /// See [`Piece::for_story`].
     #[serde(default)]
     pub for_story: bool,
+    /// See [`Piece::shipped`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub shipped: bool,
     /// See [`Piece::kept`].
     #[serde(default)]
     #[ts(type = "Record<string, unknown>")]
@@ -920,6 +931,10 @@ pub struct Scene {
     /// See [`Piece::drafted_from_outside`].
     #[serde(default)]
     pub drafted_from_outside: bool,
+    /// See [`Piece::shipped`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub shipped: bool,
     /// See [`Piece::made`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(type = "number", optional)]

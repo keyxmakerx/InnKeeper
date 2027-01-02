@@ -252,7 +252,7 @@ test("the map of the scene of a ready-made story is by nobody else, until its wo
   for (const { collection, parent, content } of records) store.put(collection, content as { id: string }, parent);
   const scene = records.at(-1)!;
   await draw({ id: scene.id } as SavedRoleplay);
-  store.put("scene", { ...(scene.content as Scene), summary: "A trick." } as Scene);
+  store.put("scene", { ...(scene.content as Scene), summary: "A trick.", shipped: false } as Scene);
   talk.startOver();
   await draw({ id: scene.id } as SavedRoleplay);
   expect(told).toEqual([false, true]);

@@ -196,9 +196,19 @@ export async function readExample(example: Example): Promise<PublicStory> {
   return story;
 }
 
+/** The one place that says so. Whoever makes a copy of anything else must not come by here. */
+function shipped({ subject, books, ...rest }: Copied): Copied {
+  const ours = <T extends object>(one: T) => ({ ...one, shipped: true });
+  return {
+    ...rest,
+    books: books.map(({ book, pieces }) => ({ book: ours(book), pieces: pieces.map(ours) })),
+    subject: typeof subject !== "string" && "scene" in subject ? { scene: [ours(subject.scene[0]), subject.scene[1].map(ours)] } : subject,
+  };
+}
+
 /** Records for the caller to save. `kinds` are the user's own. */
 export async function copyExample(example: Example, kinds: Kind[]): Promise<Copied> {
-  const copied = copyStory(await readExample(example), MADE_BY, kinds);
+  const copied = shipped(copyStory(await readExample(example), MADE_BY, kinds));
   // Copies of what other people made leave this to whoever plays.
   if (example.level && typeof copied.subject !== "string" && "scene" in copied.subject) {
     copied.subject.scene[0].level = example.level;

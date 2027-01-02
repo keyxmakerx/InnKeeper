@@ -21,6 +21,10 @@ drafted_from_outside: boolean,
  */
 for_story: boolean, 
 /**
+ * See [`Piece::shipped`].
+ */
+shipped?: boolean, 
+/**
  * See [`Piece::kept`].
  */
 kept: Record<string, unknown>, };

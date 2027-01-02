@@ -223,7 +223,15 @@ test("each thing of an example is known by its own words", async () => {
   // stays, for stories that began before.
   expect(prints.filter((one) => !(things as string[]).includes(one))).toEqual([]);
 
-  for (const { collection, id, content } of records) {
+  for (const { collection, id, content: whole } of records) {
+    // What came with the app stays so, whatever the person makes of it. Anybody else's mark wins.
+    expect(whole.shipped).toBe(true);
+    const isStill = (change: object) => isOurThing({ collection, content: { ...whole, ...change } as Named["content"] });
+    expect(await isStill({ name: "Somebody else", summary: "Changed." })).toBe(true);
+    for (const change of [{ drafted_from_outside: true }, { creator: "Somebody" }, { creator: "" }, { kept: { a: "" } }]) expect(await isStill(change)).toBe(false);
+
+    // Without it, as older versions copied it, the words decide.
+    const { shipped: _, ...content } = whole;
     const is = (change: object, where = collection) => isOurThing({ collection: where, content: { ...content, ...change } as Named["content"] });
     expect(await is({})).toBe(true);
     // Another copy has other ids, and a picture.

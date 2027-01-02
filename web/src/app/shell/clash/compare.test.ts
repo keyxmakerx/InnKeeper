@@ -199,6 +199,17 @@ test("a secret added on one side is not opened up by the other", () => {
   }
 });
 
+test("something came with the app only if both devices say so", () => {
+  const was = { name: "A", summary: "x" };
+  for (const before of [was, { ...was, shipped: true }]) {
+    const one = compare(before, { ...was, shipped: true }, { ...was, summary: "y" });
+    expect(one).toMatchObject({ clashes: [] });
+    expect(one.joined).toEqual({ ...was, summary: "y" });
+  }
+  const both = { ...was, shipped: true };
+  expect(compare(both, { ...both, name: "B" }, { ...both, summary: "y" }).joined).toEqual({ name: "B", summary: "y", shipped: true });
+});
+
 test("the mark for a draft from private things wins", () => {
   const was = { name: "A", summary: "x", drafted_from_private: true, drafted_from_outside: true };
   const here = { ...was, drafted_from_private: false, drafted_from_outside: false };
@@ -321,7 +332,7 @@ test("somebody has decided about every field that could say who reads", () => {
 
 /** Switches and lists that let nobody read more. `both` keeps the mark of a private draft. */
 const HARMLESS = [
-  "also", "always", "any", "begins_stretch", "books", "by_hand", "covered", "drafted_from_private", "drafted_from_outside", "dropped", "exact_case", "for_story", "group", "known",
+  "also", "always", "any", "begins_stretch", "books", "by_hand", "covered", "drafted_from_private", "drafted_from_outside", "dropped", "exact_case", "for_story", "shipped", "group", "known",
   "links", "locked", "lore_fits", "marks", "may_split", "muted", "nicknames", "nudges", "on", "patterns", "people", "plan", "playable", "repeat",
   "skips_imported", "short_lines", "skip_dull", "traits", "moods", "clothes_left",
   "stage", "standing", "stop", "tags", "think_first", "voice", "watched", "when_it_fits", "when_linked",
