@@ -4,9 +4,9 @@ use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 use inn_protocol::{
-    Book, BuiltInKind, EventState, EventStep, Importance, KindRef, LedgerRuns, LibraryLevel,
-    NarratorStyle, NarratorTurn, PersonaKind, Piece, Private, PromptPlace, Reader, RoleplayMember,
-    SavedMessage, SavedRoleplay, Section, Shows, Tie, Triggers, Usage,
+    Book, BuiltInKind, CloseMenus, EventState, EventStep, Importance, KindRef, LedgerRuns,
+    LibraryLevel, NarratorStyle, NarratorTurn, PersonaKind, Piece, Private, PromptPlace, Reader,
+    RoleplayMember, SavedMessage, SavedRoleplay, Section, Shows, Tie, Triggers, Usage,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -14,6 +14,7 @@ use uuid::Uuid;
 
 use super::about::{About, Open, about};
 use super::apart::{as_seen, on_stage};
+use super::close::{close_here, stop_word};
 use super::kinds::is_the_apps;
 use super::near::{Now, OLDER, that_fit};
 use super::own::{ShortHere, has_no_secret};
@@ -109,6 +110,11 @@ pub struct Story {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub levels: Option<LevelNotes>,
+    /// The user's menus for close moments, empty ones where nothing was ever set. None where
+    /// other people play, and if they could not be read: then nothing of it counts.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub close: Option<CloseMenus>,
     /// New for every turn and every regeneration.
     pub turn_seed: u32,
 }
@@ -310,6 +316,7 @@ fn told_so_far(story: &Story, scene: &Roleplay) -> ToldSoFar {
 }
 
 fn scene_with(story: &Story, voice: Audience, secrets: &HashMap<Uuid, Begun>) -> Option<Roleplay> {
+    let whole = story;
     let story = &*as_seen(story, voice);
     let story = &*in_short(story, voice);
     let story = &*in_whole(story);
@@ -432,6 +439,8 @@ fn scene_with(story: &Story, voice: Audience, secrets: &HashMap<Uuid, Begun>) ->
                 .characters
                 .iter()
                 .all(|piece| piece.age.is_some_and(|age| age >= 18)),
+        stop_word: stop_word(story),
+        close: None,
         instructions: some(&saved.instructions),
         closing: some(&saved.closing),
         note: saved.note.as_ref().map(|note| DepthNote {
@@ -472,6 +481,7 @@ fn scene_with(story: &Story, voice: Audience, secrets: &HashMap<Uuid, Begun>) ->
         }
     });
     scene.cast = cast;
+    scene.close = close_here(whole, &scene, voice);
     let has_begun = states
         .values()
         .any(|state| *state != EventState::NotStarted);

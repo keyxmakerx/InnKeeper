@@ -28,7 +28,7 @@ export const CLOSE_LIMITS: CloseLimits = {
 
 /** Nothing chosen: as what stands above it, and at the top as the app does by itself. */
 export const NO_CHOICES: Readonly<CloseChoices> = {
-  first_move: null, pace: null, detail: null, afterwards: null, leads: null, dark: null, checks_in: null, calm_after: null,
+  first_move: null, pace: null, detail: null, afterwards: null, leads: null, checks_in: null,
 };
 const emptyMenu = (): CloseMenu => ({ choices: { ...NO_CHOICES }, fields: [], themes: [] });
 export const emptyMenus = (): CloseMenus => ({ word: "", nsfw: emptyMenu(), edge: emptyMenu() });
@@ -133,8 +133,9 @@ export class OwnClose {
     return this.waiting.length > 0;
   }
 
-  /** A change goes by the ids of what it changes, because it is made once more on what
-   * another device may have saved meanwhile. */
+  /** A change goes by the ids of what it changes, and made twice it does the same as once:
+   * it is made again on what is stored, which another device may have changed meanwhile,
+   * or which has it already. What is new goes in through `added`. */
   change(change: Change): void {
     if (!this.ready || this.problem) return;
     this.waiting = [...this.waiting, change];
@@ -180,6 +181,10 @@ export class OwnClose {
     this.ready = true;
   }
 }
+
+/** A list with something new at its end, unless it is there already or there is no room. */
+export const added = <T extends { id: string }>(all: readonly T[], one: T, most: number): T[] =>
+  all.length < most && !all.some(({ id }) => id === one.id) ? [...all, one] : [...all];
 
 /** What differs in one story, with everything in it also where nothing was set. */
 export const closeOf = ({ close }: Pick<SavedRoleplay, "close">): StoryClose => ({

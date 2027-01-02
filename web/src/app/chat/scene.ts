@@ -10,6 +10,7 @@ import type { ShortHere } from "../../engine/types/ShortHere";
 import type { Story } from "../../engine/types/Story";
 import type { StoryBook } from "../../engine/types/StoryBook";
 import type { Audience } from "../../protocol/Audience";
+import type { CloseMenus } from "../../protocol/CloseMenus";
 import type { OwnPiece } from "../../protocol/OwnPiece";
 import type { Piece } from "../../protocol/Piece";
 import type { SavedMessage } from "../../protocol/SavedMessage";
@@ -47,6 +48,9 @@ export interface Moment {
   /** What the user wants in all their stories of each level. The engine sends the one
    * that counts, and none where others play. */
   levels?: Readonly<LevelNotes> | undefined;
+  /** What the user set for close moments, empty menus too. Undefined where others play,
+   * and while they can't be read: then nothing of it counts. */
+  close?: Readonly<CloseMenus> | undefined;
 }
 
 /** For so many messages an AI is told that somebody was described anew. After that,
@@ -109,9 +113,16 @@ export function sceneOf(
 export const keptFrom = (moment: Moment, voice: Audience): KeptBack[] =>
   keptBack(storyOf(moment, 0), voice);
 
+/** A line about somebody who turned out to be another is about that one. */
+function asOne(close: Readonly<CloseMenus>, same: readonly Same[]): CloseMenus {
+  const who = (id: string | null) => same.find(({ piece }) => piece === id)?.is ?? id;
+  const menu = (one: CloseMenus["nsfw"]) => ({ ...one, fields: one.fields.map((field) => ({ ...field, who: who(field.who) })) });
+  return same.length ? { ...close, nsfw: menu(close.nsfw), edge: menu(close.edge) } : { ...close };
+}
+
 /** For the engine. */
 export const storyOf = (
-  { roleplay, branch, user, pieces, books, short = [], met, changed, ways, beyond, levels }: Omit<Moment, "same" | "short" | "whole" | "group"> & Partial<Pick<Moment, "short">>,
+  { roleplay, branch, user, pieces, books, short = [], met, changed, ways, beyond, levels, close, same = [] }: Omit<Moment, "same" | "short" | "whole" | "group"> & Partial<Pick<Moment, "same" | "short">>,
   seed: number,
 ): Story => ({
   roleplay,
@@ -124,6 +135,7 @@ export const storyOf = (
   ...(ways?.length && { ways: [...ways] }),
   ...(beyond?.length && { beyond: [...beyond] }),
   ...(levels && { levels: { ...levels } }),
+  ...(close && { close: asOne(close, same) }),
   user,
   turn_seed: seed,
 });

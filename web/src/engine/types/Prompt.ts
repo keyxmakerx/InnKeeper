@@ -53,4 +53,9 @@ window: Window,
  * How to store the reply, until the user opens it to others. It may hold
  * secrets.
  */
-out_of_character: OutOfCharacter | null, };
+out_of_character: OutOfCharacter | null, 
+/**
+ * Whoever writes this reply may make the first move in it. To be stored with the reply,
+ * as `first_move`, or it is asked for again.
+ */
+first_move: boolean, };

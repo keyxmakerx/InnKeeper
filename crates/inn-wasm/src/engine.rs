@@ -288,6 +288,12 @@ pub fn watch_for(story: &str, most: usize) -> Answer {
     write(&inn_engine::watch_for(&read::<Story>(story)?, most))
 }
 
+/// Null if there is no theme that the user should be asked about now.
+#[wasm_bindgen(js_name = closeAsks)]
+pub fn close_asks(story: &str) -> Answer {
+    write(&hints::close_asks(&read::<Story>(story)?))
+}
+
 /// Null if no hint is due for the reply of `voice`.
 #[wasm_bindgen(js_name = hintDue)]
 pub fn hint_due(story: &str, voice: &str) -> Answer {

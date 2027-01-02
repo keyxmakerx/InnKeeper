@@ -392,7 +392,7 @@ const ELSEWHERE: [&str; 8] = [
 const JUST_NOW: usize = 3;
 /// Once the user has come close, it lasts until so many messages have passed without a
 /// word of it. In the middle of a scene, people often say none of those words.
-const LASTS: usize = 8;
+pub(crate) const LASTS: usize = 8;
 /// How many of the last messages are looked at for all of these.
 const LATELY: usize = 5;
 /// So much marks a moment. A word of the first kind counts twice, and once if it is
@@ -563,6 +563,10 @@ pub(crate) fn closeness(scene: &Roleplay, voice: Audience) -> Closeness {
         && at + JUST_NOW >= story.len()
         && declines(&story[at].text, &ears)
     {
+        // In any language, also where no word of closeness is known.
+        if ears.hears_own_word(&story[at].text) {
+            return Closeness::Stopped;
+        }
         let is_clear = stops(&story[at].text, &ears, &STOPS);
         if is_marked(at + 1) || is_marked(story.len()) || lasts(at) {
             return if is_clear {
@@ -584,7 +588,7 @@ pub(crate) fn closeness(scene: &Roleplay, voice: Audience) -> Closeness {
         if declines(&story[at].text, &ears) {
             // "Don't eat that" long before is no answer to a kiss, but one right before it is.
             let is_near = is_marked(at + 1) || is_marked((at + JUST_NOW).min(story.len()));
-            if is_near || lasts(at) {
+            if is_near || ears.hears_own_word(&story[at].text) || lasts(at) {
                 return Closeness::None;
             }
         } else if has_marks(&story[at..=at]) {
@@ -592,6 +596,72 @@ pub(crate) fn closeness(scene: &Roleplay, voice: Audience) -> Closeness {
         }
     }
     Closeness::Tender
+}
+
+/// Whether the two were close a little while ago and it ended without a no, as far as the
+/// words tell. Never right after another day began or somebody came in.
+///
+/// Says how many messages have come since the last word of it.
+pub(crate) fn was_just_close(scene: &Roleplay, voice: Audience) -> Option<usize> {
+    /// How long it takes until nothing new is said about it.
+    const AFTER: usize = 4;
+    if closeness(scene, voice) != Closeness::None {
+        return None;
+    }
+    let story: Vec<&Line> = (scene.messages_for(voice).map(|(_, line)| line))
+        .filter(|line| line.aside().is_none())
+        .collect();
+    let last = story.iter().rposition(|line| has_marks(&[line]))?;
+    let ears = Ears::of(scene);
+    let is_told_no = |line: &&Line| line.from == Speaker::User && declines(&line.text, &ears);
+    // So many are looked at for the word with which the user came close.
+    let before = &story[last.saturating_sub(LASTS)..=last];
+    let began = before
+        .iter()
+        .rposition(|line| line.from == Speaker::User && has_marks(&[line]))?;
+    let since = &story[last + 1..];
+    if since.len() >= LASTS + AFTER
+        || before[began..].iter().chain(since).any(is_told_no)
+        || (story[last..].windows(2)).any(|two| has_come_in(two[1], two[0]))
+    {
+        return None;
+    }
+    let clocks = clocks(story.iter().map(|line| line.stamp.as_ref()));
+    (!has_jumped(clocks[last], clocks[story.len() - 1])).then_some(since.len())
+}
+
+/// What a message of the user's says about closeness, for what is found in the messages as
+/// they are stored.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Says {
+    /// Nothing about it.
+    Else,
+    ComesClose,
+    Declines,
+    /// A clear stop, or the word of the user's own.
+    Stops,
+}
+
+pub(crate) fn says(text: &str, ears: &Ears) -> Says {
+    if stops(text, ears, &STOPS) {
+        Says::Stops
+    } else if declines(text, ears) {
+        Says::Declines
+    } else if tells_of_closeness(text) {
+        Says::ComesClose
+    } else {
+        Says::Else
+    }
+}
+
+pub(crate) fn tells_of_closeness(text: &str) -> bool {
+    has_marks_in(&[plain(text)])
+}
+
+/// Whether the user's newest words hold the one of their own that ends everything.
+pub(crate) fn is_told_own_word(scene: &Roleplay, voice: Audience) -> bool {
+    let ears = Ears::of(scene);
+    (newest_words(scene, voice)).is_some_and(|line| ears.hears_own_word(&line.text))
 }
 
 /// Whether the user has come close and it still goes on right before the message at `end`.
@@ -691,30 +761,55 @@ pub(crate) fn is_told_not_to_touch(scene: &Roleplay, voice: Audience) -> bool {
 }
 
 fn has_just_said(scene: &Roleplay, voice: Audience, clear: &[&str]) -> bool {
+    newest_words(scene, voice).is_some_and(|line| stops(&line.text, &Ears::of(scene), clear))
+}
+
+/// What the user has just said, if it was within the last messages.
+fn newest_words(scene: &Roleplay, voice: Audience) -> Option<&Line> {
     let mut lines = (scene.messages_for(voice).map(|(_, line)| line))
         .filter(|line| line.aside().is_none())
         .rev()
         .take(JUST_NOW);
-    lines
-        .find(|line| line.from == Speaker::User)
-        .is_some_and(|line| stops(&line.text, &Ears::of(scene), clear))
+    lines.find(|line| line.from == Speaker::User)
 }
 
 /// How a message of the user's is heard.
-struct Ears {
+pub(crate) struct Ears {
     names: Vec<String>,
+    /// The user's own word that ends it, in small letters.
+    word: Option<String>,
     /// "Not here. Upstairs." goes on somewhere else. Only where everybody is a stated adult.
     may_go_on: bool,
 }
 
 impl Ears {
     fn of(scene: &Roleplay) -> Self {
-        let names = (scene.cast.iter()).flat_map(|member| name_words(&member.card.name));
+        let names = scene.cast.iter().map(|member| member.card.name.as_str());
+        let is_grown = scene.grown && !scene.minors;
+        Self::new(names, scene.stop_word.as_deref(), is_grown)
+    }
+
+    pub(crate) fn new<'a>(
+        names: impl Iterator<Item = &'a str>,
+        word: Option<&str>,
+        may_go_on: bool,
+    ) -> Self {
         Self {
-            names: names.map(str::to_lowercase).collect(),
-            may_go_on: scene.grown && !scene.minors,
+            names: (names.flat_map(name_words).map(str::to_lowercase)).collect(),
+            word: word.map(one_spaced).filter(|word| !word.is_empty()),
+            may_go_on,
         }
     }
+
+    fn hears_own_word(&self, text: &str) -> bool {
+        (self.word.as_ref()).is_some_and(|word| find_word(&one_spaced(text), word).is_some())
+    }
+}
+
+/// However it is typed: in capitals, or with a line break in the middle.
+fn one_spaced(text: &str) -> String {
+    let words: Vec<String> = plain(text).split_whitespace().map(str::to_owned).collect();
+    words.join(" ")
 }
 
 fn plain(text: &str) -> String {
@@ -740,13 +835,21 @@ fn rows_in(texts: &[String]) -> BTreeSet<usize> {
 }
 
 fn has_marks(lines: &[&Line]) -> bool {
-    let lines: Vec<String> = lines.iter().map(|line| plain(&line.text)).collect();
+    has_marks_in(
+        &lines
+            .iter()
+            .map(|line| plain(&line.text))
+            .collect::<Vec<_>>(),
+    )
+}
+
+fn has_marks_in(lines: &[String]) -> bool {
     let begins_so = |word: &str| TENDER_BEGINNINGS.iter().any(|one| word.starts_with(one));
     let mut words = (lines.iter()).flat_map(|text| text.split(|c: char| !c.is_alphabetic()));
     if words.any(begins_so) {
         return true;
     }
-    let rows = rows_in(&lines);
+    let rows = rows_in(lines);
     rows.contains(&0) || rows.range(1..=PERHAPS_TENDER.len()).count() > 1
 }
 
@@ -791,12 +894,13 @@ fn asks_for_less(text: &str) -> bool {
 }
 
 fn stops(text: &str, ears: &Ears, clear: &[&str]) -> bool {
-    parts(text, ears.may_go_on).iter().any(|part| {
-        let words = part.split_whitespace().filter(|word| {
-            !matches!(*word, "please" | "just") && !ears.names.iter().any(|name| name == word)
-        });
-        clear.contains(&words.collect::<Vec<_>>().join(" ").as_str())
-    })
+    ears.hears_own_word(text)
+        || parts(text, ears.may_go_on).iter().any(|part| {
+            let words = part.split_whitespace().filter(|word| {
+                !matches!(*word, "please" | "just") && !ears.names.iter().any(|name| name == word)
+            });
+            clear.contains(&words.collect::<Vec<_>>().join(" ").as_str())
+        })
 }
 
 fn refuses(text: &str, ears: &Ears) -> bool {

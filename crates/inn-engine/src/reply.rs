@@ -6,6 +6,7 @@ use serde::Serialize;
 use ts_rs::TS;
 use uuid::Uuid;
 
+use crate::copied::Copied;
 use crate::prompt::JUST_NAMED;
 use crate::stamp::{LastLine, StampReader};
 use crate::story::Audience;
@@ -111,6 +112,7 @@ struct Lines {
     who: Who,
     next: LineReader,
     last: LastLine,
+    copied: Copied,
     tired: Tired,
 }
 
@@ -133,6 +135,7 @@ impl ReplyReader {
             who: Who::new(scene, speaker),
             next: LineReader::new(scene, speaker),
             last: LastLine::new(asked),
+            copied: Copied::new(scene),
             tired: Tired::new(scene, speaker, tired),
         };
         Self {
@@ -183,9 +186,10 @@ impl ReplyReader {
         let (left, said) = lines.next.finish();
         story.push_str(&left);
         lines.who.said.push_str(&story);
-        let mut rest = held + &lines.tired.push(&lines.last.push(&story));
+        let story = lines.last.push(&story);
         let (left, later) = lines.last.finish();
-        rest.push_str(&lines.tired.push(&left));
+        let story = lines.copied.push(&story) + &lines.copied.push(&left) + &lines.copied.finish();
+        let mut rest = held + &lines.tired.push(&story);
         rest.push_str(&lines.tired.finish());
         // The story may have moved on inside the reply.
         let stamp = later.or(stamp);
@@ -215,7 +219,7 @@ impl Lines {
     fn read(&mut self, piece: &str) -> String {
         let story = self.next.push(&self.stamp.push(piece));
         self.who.said.push_str(&story);
-        self.tired.push(&self.last.push(&story))
+        self.tired.push(&self.copied.push(&self.last.push(&story)))
     }
 }
 
